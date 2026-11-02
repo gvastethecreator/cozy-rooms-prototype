@@ -1,85 +1,48 @@
 {
-  "_nota": "Consultado el 2026-11-02. Ninguna de las cuatro guías fija un tamaño mínimo en píxeles; todas piden no deformar ni recolorear y usar el archivo tal cual. La escena debe mostrar cada logo sin cambios, sobre un fondo liso que no le quite legibilidad, y con aire alrededor.",
+  "_nota": "Íconos de marca de Lobe Icons (lobehub/lobe-icons, paquete npm @lobehub/icons-static-svg 1.102.0, licencia MIT). Cambios respecto del original: height/width de 1em pasan a 24 y se quita el style; en openai y xai currentColor pasa a #111111; en google los ids de los degradados se acortaron. Consultado el 2026-11-02.",
   "anthropic": {
     "archivo": "anthropic.svg",
-    "estado": "requiere_aprobacion_previa",
-    "original": "Anthropic symbol - Slate.svg (color #141413)",
-    "sha256": "d55918884053460f24c958fca3fba8d10b48fdd86e73ba3cd1237713bc0a03bb",
-    "fuente": "https://www.anthropic.com/press-kit",
-    "zip": "Anthropic media resources/Anthropic logos/Anthropic logos/2 Anthropic symbol/SVG/",
-    "reglas_url": "https://www.anthropic.com/legal/trademark-guidelines",
-    "reglas": {
-      "tamano_minimo": "No lo fija: Anthropic dice que entregará imágenes con sus requisitos de tamaño y espacio.",
-      "no_deformar": "Sin alteraciones de color, tipografía ni proporción.",
-      "colores": "Se entrega en Slate (oscuro) e Ivory (claro); no se pueden cambiar.",
-      "otros": [
-        "Solo usos permitidos por Anthropic y en materiales que apruebe de antemano; puede retirar el permiso.",
-        "No colocarlo sobre fondos que dificulten leerlo; dejar espacio razonable a cada lado.",
-        "Sin símbolo ™ o ®.",
-        "No implicar patrocinio, respaldo ni relación con Anthropic salvo autorización expresa."
-      ],
-      "contacto": "marketing@anthropic.com"
-    },
-    "riesgo": "El kit es público, pero las reglas exigen aprobación previa del uso. Está incluido para la revisión del piloto; confirmar permiso antes de publicar."
+    "marca": "Claude",
+    "repositorio": "https://github.com/lobehub/lobe-icons",
+    "ruta_origen": "icons/claude-color.svg (paquete @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "licencia": "MIT",
+    "color": "#D97757",
+    "sha256": "ddda36e7378692506a05e011f88aa23c64850e9077a9407dc8173b179982b83a"
   },
   "openai": {
     "archivo": "openai.svg",
-    "estado": "uso_permitido_con_condiciones",
-    "original": "OAI_OpenAI-Blossom_Black.svg",
-    "sha256": "75c1e9fffa5e8c437bec1d67197a73992bca45d166c6ff23215185dea8fae92a",
-    "fuente": "https://openai.com/brand/",
-    "zip": "https://cdn.openai.com/brand/openai-logos.zip",
-    "reglas_url": "https://openai.com/brand/",
-    "reglas": {
-      "tamano_minimo": "No lo fija.",
-      "no_deformar": "No estirar ni alterar; sin efectos ni texturas; sin variantes no aprobadas.",
-      "colores": "No agregar colores al Blossom; versiones Black y White.",
-      "otros": [
-        "Usar el logo solo cuando se relacione directamente con servicios de OpenAI (aquí: indicar que un agente corre sobre un modelo de OpenAI).",
-        "No mostrarlo con más prominencia que la marca propia.",
-        "No usarlo como marca principal ni sobre imágenes recargadas; respetar el espacio indicado.",
-        "Sin mercadería, sin incorporarlo a marca propia, sin implicar respaldo.",
-        "Permisos y dudas: partnercomms@openai.com"
-      ],
-      "contacto": "partnercomms@openai.com"
-    }
+    "marca": "OpenAI",
+    "repositorio": "https://github.com/lobehub/lobe-icons",
+    "ruta_origen": "icons/openai.svg (paquete @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "licencia": "MIT",
+    "color": "#111111",
+    "sha256": "778bd14bf1ff9e8aca8691ae7fe3c6c1366f8060567d4297469f8c14329858d7"
   },
   "google": {
     "archivo": "google.svg",
-    "estado": "sin_logo_oficial_marcador_de_posicion",
-    "sha256": "42629cba332bf19c0c3bf94996d7bee267fc5e0bede11720f1157f18e32c9b76",
-    "fuente": "https://partnermarketinghub.withgoogle.com/brands/google-gemini/brand-introduction/",
-    "reglas_url": "https://about.google/brand-resource-center/brand-terms/",
-    "reglas": {
-      "tamano_minimo": "No consultable: el kit de Gemini está tras inicio de sesión de socios.",
-      "no_deformar": "No consultable.",
-      "colores": "No consultable.",
-      "otros": [
-        "Para usar logos de Google hay que enviar una solicitud y esperar aprobación expresa; deben ir con aviso de marca de Google LLC; Google puede revocar el permiso."
-      ]
-    },
-    "riesgo": "No se descargó ningún SVG oficial. google.svg es un marcador idéntico al emblema genérico, no el logo de Gemini. Pendiente: solicitud de permiso y kit."
+    "marca": "Gemini",
+    "repositorio": "https://github.com/lobehub/lobe-icons",
+    "ruta_origen": "icons/gemini-color.svg (paquete @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "licencia": "MIT",
+    "color": "degradado de marca de Gemini (#3186FF, #08B962, #F94543, #FABC12)",
+    "sha256": "bc4540ec72cc987c3136d4e7457bfe261be9b829052095d3046ca1946fdc6abd"
   },
   "xai": {
     "archivo": "xai.svg",
-    "estado": "uso_permitido_con_condiciones",
-    "original": "Grok_Logomark_Dark.svg (color #0A0A0A)",
-    "sha256": "a127a7cd42b0450f7d3827a331b0730aab49fd99c3fe920d172475b9ffc83992",
-    "fuente": "https://x.ai/legal/brand-guidelines",
-    "zip": "https://data.x.ai/logos/SpaceXAI_Grok_Assets.zip",
-    "reglas_url": "https://x.ai/legal/brand-guidelines",
-    "reglas": {
-      "tamano_minimo": "No lo fija.",
-      "no_deformar": "Usar los logos exactamente como se entregan, sin alteración ni ajuste.",
-      "colores": "Versiones Dark y Light; no cambiarlas.",
-      "otros": [
-        "Solo para referirse con exactitud a xAI/Grok o sus servicios.",
-        "No sugerir respaldo ni relación; no usarlo en nombres de app, dominio o producto; no combinarlo con nada cercano que cree una marca nueva.",
-        "Contenido generado con Grok: atribuir con 'Written with Grok' o 'Created with Grok'.",
-        "La página ahora figura como SpaceXSI; el kit se llama SpaceXAI_Grok_Assets."
-      ],
-      "contacto": "legal@x.ai"
-    }
+    "marca": "Grok",
+    "repositorio": "https://github.com/lobehub/lobe-icons",
+    "ruta_origen": "icons/grok.svg (paquete @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "licencia": "MIT",
+    "color": "#111111",
+    "sha256": "ed08d66710df1bb7d14b15c49ecd7ec5cbb596d97d6799b1f6608d0992253836"
   },
   "otro": {
     "archivo": "otro.svg",
