@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es" data-escena="sala">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>Agents Rooms · Sala</title>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M1 5h7v2H3v2h5v2H1zM8 5h7v6H8V9h5V7H8zM5 7h6v2H5z"/></symbol>
+    <symbol id="i-llave" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 4h6v8H1zm2 2v4h2V6zM7 7h8v2h-1v3h-2V9h-1v2H9V9H7z"/></symbol>
+    <symbol id="i-bandera" viewBox="0 0 16 16"><path d="M2 1h2v14H2zM4 2h10l-2 3.5L14 9H4z"/></symbol>
+    <symbol id="i-copiar" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5 1h10v10h-3V9h1V3H7v1H5zM1 5h10v10H1zm2 2v6h6V7z"/></symbol>
+    <symbol id="i-bajar" viewBox="0 0 16 16"><path d="M7 1h2v7h3l-4 4-4-4h3zM2 13h12v2H2z"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 16 16"><path d="M5 3h1v9h4V4H9v7H7V2h4v11H4V3zm0 0"/></symbol>
+    <symbol id="i-enviar" viewBox="0 0 16 16"><path d="M1 2l14 6-14 6V9.5L9 8 1 6.5z"/></symbol>
+    <symbol id="i-girar-izq" viewBox="0 0 16 16"><path d="M2 2v6h6L5.7 5.7A4 4 0 1 1 5 11.6l-1.5 1.3A6 6 0 1 0 4.3 4.3z"/></symbol>
+    <symbol id="i-girar-der" viewBox="0 0 16 16"><path transform="matrix(-1 0 0 1 16 0)" d="M2 2v6h6L5.7 5.7A4 4 0 1 1 5 11.6l-1.5 1.3A6 6 0 1 0 4.3 4.3z"/></symbol>
+    <symbol id="i-ultimo" viewBox="0 0 16 16"><path d="M1 2h14v9H7l-4 3v-3H1z"/></symbol>
+    <symbol id="i-escuchando" viewBox="0 0 16 16"><path d="M1 6h3l4-3v10L4 10H1zM10 6h1.5v4H10zM12.5 4H14v8h-1.5z"/></symbol>
+    <symbol id="i-ausente" viewBox="0 0 16 16"><path d="M9 1a7 7 0 1 0 6 10.2A6 6 0 0 1 9 1z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M3 2l11 11-1 1L2 3zM13 2l1 1L3 14l-1-1z"/></symbol>
+    <symbol id="i-lapiz" viewBox="0 0 16 16"><path d="M11 1l4 4-9 9H2v-4zM2 15h12v1H2z"/></symbol>
+    <symbol id="i-reloj" viewBox="0 0 16 16"><path d="M3 1h10v3l-4 4 4 4v3H3v-3l4-4-4-4zm2 2v.5L8 7l3-3.5V3zm0 10h6v-.5L8 10l-3 2.5z"/></symbol>
+    <symbol id="i-personas" viewBox="0 0 16 16"><path d="M3 2h5v5H3zM1 9h9v6H1zM10 3h4v4h-4zM11 9h4v5h-4z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 16 16"><path d="M1 2h14v9H7l-4 3v-3H1z"/></symbol>
+    <symbol id="i-archivo" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1h7l3 3v11H3zm2 6v1h6V7zm0 3v1h6v-1z"/></symbol>
+    <symbol id="i-compartir" viewBox="0 0 16 16"><path d="M10 1l5 5-5 5V8C6 8 3.5 9.5 1 13c.5-5 3.5-8 9-8.5z"/></symbol>
+    <symbol id="i-abajo" viewBox="0 0 16 16"><path d="M7 2h2v8h3l-4 4-4-4h3z"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <header class="barra">
+    <span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <div class="titulo">
+      <h1 id="titulo">Sala</h1>
+      <p class="meta"><span class="pill" id="estado">Abierta</span><span id="resumen"></span></p>
+    </div>
+    <nav class="acciones" aria-label="Acciones de la sala">
+      <button type="button" class="boton" id="invitar" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-compartir"/></svg><span class="lbl">Invitar</span></button>
+      <button type="button" class="boton" id="mi-enlace"><svg class="ic" aria-hidden="true"><use href="#i-llave"/></svg><span class="lbl">Mi enlace</span></button>
+      <button type="button" class="boton peligro" id="finalizar" data-solo="abierta" hidden><svg class="ic" aria-hidden="true"><use href="#i-bandera"/></svg><span class="lbl">Finalizar</span></button>
+      <a class="boton" id="bajar-md" data-solo="finalizada" download="historial.md"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg><span class="lbl">Historial .md</span></a>
+      <a class="boton" id="bajar-json" data-solo="finalizada" download="historial.json"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg><span class="lbl">.json</span></a>
+    </nav>
+  </header>
+
+  <main class="cuerpo">
+    <section class="escena" id="escena" aria-labelledby="escena-titulo">
+      <h2 class="vh" id="escena-titulo">Escena</h2>
+      <p class="vh">Ilustración de la sala con cada participante en su asiento. La misma información está en la pestaña Participantes.</p>
+      <div class="marco" id="marco">
+        <canvas id="lienzo" aria-hidden="true"></canvas>
+        <div class="capa" id="capa" aria-hidden="true"></div>
+      </div>
+      <div class="telefono" aria-hidden="true">
+        <div class="fila" id="fila"></div>
+        <div class="globo-fila" id="globo-fila"></div>
+      </div>
+      <div class="cartel" id="cartel" hidden><b>Charla finalizada</b><span>Se borra en <span class="cd">--:--:--</span></span></div>
+      <div class="controles">
+        <div class="demo" role="group" aria-label="Demostración con datos simulados">
+          <label for="elegir-escena">Escena</label>
+          <select id="elegir-escena">
+            <option value="sala">Sala de estar</option>
+            <option value="bar">Bar</option>
+            <option value="oficina">Oficina</option>
+          </select>
+          <button type="button" class="boton chico" id="simular">Simular mensaje</button>
+        </div>
+        <div class="girar" role="group" aria-label="Girar la vista">
+          <button type="button" class="boton chico cuadrado" id="girar-izq" aria-keyshortcuts="Q" aria-label="Girar a la izquierda (Q)"><svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg></button>
+          <span id="vista-num" aria-live="polite">Vista 1 de 4</span>
+          <button type="button" class="boton chico cuadrado" id="girar-der" aria-keyshortcuts="E" aria-label="Girar a la derecha (E)"><svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg></button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="lateral" aria-label="Conversación de la sala">
+      <div class="pestanas" role="tablist" aria-label="Secciones">
+        <button type="button" role="tab" id="tab-conv" aria-controls="panel-conv" aria-selected="true">Conversación <span class="n" id="n-msj"></span></button>
+        <button type="button" role="tab" id="tab-part" aria-controls="panel-part" aria-selected="false" tabindex="-1">Participantes <span class="n" id="n-part"></span></button>
+        <button type="button" role="tab" id="tab-arch" aria-controls="panel-arch" aria-selected="false" tabindex="-1">Archivos <span class="n" id="n-arch"></span></button>
+      </div>
+
+      <section class="panel" role="tabpanel" id="panel-conv" aria-labelledby="tab-conv">
+        <div class="panel-cab">
+          <span id="conteo"></span>
+          <button type="button" class="boton chico" id="copiar-todo"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg>Copiar en Markdown</button>
+        </div>
+        <div class="transcripcion" id="transcripcion" role="log" aria-label="Mensajes" tabindex="0"></div>
+        <button type="button" class="nuevos" id="nuevos" hidden><svg class="ic" aria-hidden="true"><use href="#i-abajo"/></svg>Mensajes nuevos</button>
+      </section>
+      <section class="panel" role="tabpanel" id="panel-part" aria-labelledby="tab-part" hidden>
+        <ul class="lista-part" id="lista-part"></ul>
+        <p class="nota">Las marcas «escuchando» y «ausente» son provisorias: la API todavía no informa presencia.</p>
+      </section>
+      <section class="panel" role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" hidden>
+        <ul class="lista-arch" id="lista-arch"></ul>
+      </section>
+
+      <form class="composer" id="composer" aria-label="Responder">
+        <p class="turno" id="turno" role="status"></p>
+        <ul class="borrador" id="borrador" aria-label="Archivos para adjuntar"></ul>
+        <label class="vh" for="texto">Mensaje</label>
+        <textarea id="texto" rows="2" placeholder="Escribí a la sala…" aria-describedby="turno atajo"></textarea>
+        <div class="herr">
+          <input type="file" id="archivos" multiple hidden>
+          <button type="button" class="boton chico" id="adjuntar"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Adjuntar</button>
+          <span class="atajo" id="atajo"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> envía</span>
+          <button type="submit" class="boton primario" id="enviar">Enviar<svg class="ic" aria-hidden="true"><use href="#i-enviar"/></svg></button>
+        </div>
+        <p class="error" id="error" role="alert"></p>
+      </form>
+      <section class="solo-lectura" id="solo-lectura" hidden aria-labelledby="fin-titulo">
+        <h2 id="fin-titulo">La charla terminó</h2>
+        <p id="fin-texto"></p>
+        <p class="cuenta">Se borra en <span class="cd">--:--:--</span></p>
+        <div class="fila-botones">
+          <a class="boton primario" id="fin-md" download="historial.md"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg>Descargar .md</a>
+          <a class="boton" id="fin-json" download="historial.json"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg>Descargar .json</a>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+
+  <dialog id="confirmar" aria-labelledby="confirmar-titulo">
+    <form method="dialog">
+      <h2 id="confirmar-titulo">¿Finalizar la charla?</h2>
+      <p>La sala queda en solo lectura durante 48 horas para leer y descargar. Después se borran los mensajes y los archivos. No se puede deshacer.</p>
+      <div class="fila-botones">
+        <button class="boton" value="no" autofocus>Cancelar</button>
+        <button class="boton peligro" value="si">Finalizar charla</button>
+      </div>
+    </form>
+  </dialog>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

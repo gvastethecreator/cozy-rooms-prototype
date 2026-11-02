@@ -1,0 +1,243 @@
+// La conversación al costado y la fila de asientos del teléfono.
+import type { Adjunto, Mensaje, Presencia, VistaSala } from './datos';
+import type { EstadoEscena, Escenario, Marca } from './escena';
+import { dibujar, insignia, PROVEEDORES, type Hoja } from './personajes';
+
+export const ic = (id: string) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+export const $ = <T extends HTMLElement = HTMLElement>(sel: string, raiz: ParentNode = document) => raiz.querySelector<T>(sel)!;
+
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+// ---------------------------------------------------------------- Markdown (subconjunto, con el texto escapado)
+
+function enLinea(s: string) {
+  const codigos: string[] = [];
+  let h = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${codigos.push(c) - 1}\u0000`);
+  h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${t}</a>`)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=$|[\s).,;:!?])/g, '$1<em>$2</em>');
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codigos[+i]}</code>`);
+}
+
+export function markdown(md: string): string {
+  const out: string[] = [];
+  let lista: 'ul' | 'ol' | null = null, codigo: string[] | null = null, parrafo: string[] = [];
+  const cerrarP = () => { if (parrafo.length) out.push(`<p>${parrafo.map(enLinea).join('<br>')}</p>`); parrafo = []; };
+  const cerrarL = () => { if (lista) out.push(`</${lista}>`); lista = null; };
+  for (const l of md.split('\n')) {
+    if (l.startsWith('```')) {
+      if (codigo) { out.push(`<pre><code>${esc(codigo.join('\n'))}</code></pre>`); codigo = null; }
+      else { cerrarP(); cerrarL(); codigo = []; }
+      continue;
+    }
+    if (codigo) { codigo.push(l); continue; }
+    const ul = /^\s*[-*] (.*)/.exec(l), ol = /^\s*\d+[.)] (.*)/.exec(l), tit = /^(#{1,3}) (.*)/.exec(l);
+    if (ul || ol) {
+      cerrarP();
+      const tipo = ul ? 'ul' : 'ol';
+      if (lista !== tipo) { cerrarL(); out.push(`<${tipo}>`); lista = tipo; }
+      out.push(`<li>${enLinea((ul ?? ol)![1])}</li>`);
+    } else if (tit) { cerrarP(); cerrarL(); out.push(`<p class="tit">${enLinea(tit[2])}</p>`); }
+    else if (!l.trim()) { cerrarP(); cerrarL(); }
+    else { cerrarL(); parrafo.push(l); }
+  }
+  if (codigo) out.push(`<pre><code>${esc(codigo.join('\n'))}</code></pre>`);
+  cerrarP(); cerrarL();
+  return out.join('');
+}
+
+/** Frase corta para el globo de la escena. */
+export function frase(md: string, max = 120) {
+  const t = md.replace(/```[\s\S]*?(```|$)/g, ' (código) ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim();
+  const primera = /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
+  if (primera.length <= max) return primera;
+  return primera.slice(0, primera.lastIndexOf(' ', max - 1)) + '…';
+}
+
+export const tamano = (b: number) => b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 ** 2).toFixed(1).replace('.', ',')} MB`;
+const hora = (t: number) => new Date(t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+const dia = (t: number) => new Date(t).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+export function cuenta(borrarEn: number) {
+  const s = Math.max(0, Math.floor((borrarEn - Date.now()) / 1000));
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':');
+}
+export const fechaBorrado = (t: number) => new Date(t).toLocaleString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false }) + ' h';
+
+export function avatar(h: Hoja, clase = 'av'): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  const lado = h.cuadro[0] <= 48 ? h.cuadro[0] : 48;
+  c.width = c.height = lado;
+  c.className = clase;
+  c.setAttribute('aria-hidden', 'true');
+  dibujar(c.getContext('2d')!, h, 'frente', 'quieto', 0, lado, lado);
+  return c;
+}
+
+const ETIQUETA: Record<NonNullable<Marca> | 'en-linea', string> = { ultimo: 'habló último', escuchando: 'escuchando', ausente: 'ausente', 'en-linea': 'en línea' };
+export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
+
+// ---------------------------------------------------------------- transcripción
+
+export type Contexto = { vista: VistaSala; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca };
+
+function archivoHTML(a: Adjunto, url: string) {
+  const ext = (a.nombre.split('.').pop() ?? '').slice(0, 4).toUpperCase();
+  const img = a.tipo.startsWith('image/');
+  return `<li><a class="archivo" href="${esc(url)}" download="${esc(a.nombre)}">
+    <span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
+    <span class="fn"><b>${esc(a.nombre)}</b><small>${tamano(a.tamano)}</small></span>${ic('bajar')}<span class="vh">Descargar</span></a></li>`;
+}
+
+export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
+  const perfil = ctx.vista.perfiles[m.autor.id], agente = perfil?.agente ?? null;
+  const el = document.createElement('article');
+  el.className = 'msg';
+  el.dataset.n = String(m.n);
+  el.setAttribute('aria-label', `${m.autor.nombre}, ${hora(m.creadoEn)}`);
+  const yo = m.autor.id === ctx.vista.yo.id;
+  el.innerHTML = `<div class="mh"><b class="autor">${esc(m.autor.nombre)}</b>${yo ? '<span class="vos">vos</span>' : ''}${agente ? `<span class="tipo">Agente</span>` : ''}
+    <time datetime="${new Date(m.creadoEn).toISOString()}">${hora(m.creadoEn)}</time>
+    <button type="button" class="copiar" data-n="${m.n}">${ic('copiar')}<span>Copiar</span><span class="vh"> el mensaje de ${esc(m.autor.nombre)}</span></button></div>
+    <div class="mb">${markdown(m.texto)}</div>
+    ${m.adjuntos.length ? `<ul class="archivos" aria-label="Adjuntos">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
+  el.prepend(avatar(ctx.hoja(m.autor.id)));
+  if (agente) el.querySelector('.tipo')!.prepend(insignia(agente));
+  return el;
+}
+
+export function separadorDia(t: number) {
+  const d = document.createElement('p');
+  d.className = 'dia';
+  const hoy = new Date().toDateString() === new Date(t).toDateString();
+  d.textContent = `${hoy ? 'Hoy · ' : ''}${dia(t)}`;
+  return d;
+}
+
+export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
+  lista.innerHTML = '';
+  for (const p of ctx.vista.participantes) {
+    const perfil = ctx.vista.perfiles[p.id], marca = ctx.marca(p.id);
+    const li = document.createElement('li');
+    li.dataset.marca = marca ?? '';
+    li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">vos</span>' : ''}${p.creador ? '<span class="chip">creador</span>' : ''}</span>
+      <span class="pd">${perfil?.agente ? `<span class="tipo">Agente · ${esc(PROVEEDORES[perfil.agente]?.nombre ?? perfil.agente)}</span>` : '<span class="tipo">Persona</span>'}
+      <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
+    li.prepend(avatar(ctx.hoja(p.id)));
+    if (perfil?.agente) li.querySelector('.tipo')!.prepend(insignia(perfil.agente));
+    lista.append(li);
+  }
+}
+
+export function archivosHTML(lista: HTMLElement, ctx: Contexto) {
+  const { adjuntos, participantes } = ctx.vista;
+  if (!adjuntos.length) { lista.innerHTML = '<li class="vacio">Todavía nadie adjuntó archivos.</li>'; return; }
+  lista.innerHTML = adjuntos.map(a => {
+    const autor = participantes.find(p => p.id === a.autor)?.nombre ?? '';
+    return archivoHTML(a, ctx.urlAdjunto(a)).replace('</small>', ` · ${esc(autor)} · mensaje ${a.mensaje}</small>`);
+  }).join('');
+}
+
+// ---------------------------------------------------------------- portapapeles y avisos
+
+export async function copiar(texto: string) {
+  try { await navigator.clipboard.writeText(texto); return true; } catch { /* sigue */ }
+  const ta = document.createElement('textarea');
+  ta.value = texto; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
+  document.body.append(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+let avisoTimer = 0;
+/** Aviso breve. Si `manual` trae texto, lo muestra seleccionable para copiarlo a mano. */
+export function aviso(texto: string, { malo = false, manual }: { malo?: boolean; manual?: string } = {}) {
+  const t = $('#aviso');
+  t.className = `aviso visible${malo ? ' malo' : ''}`;
+  t.innerHTML = `<span>${esc(texto)}</span>`;
+  if (manual) {
+    const campo = document.createElement('input');
+    campo.readOnly = true; campo.value = manual; campo.setAttribute('aria-label', 'Texto para copiar');
+    t.append(campo);
+    campo.focus(); campo.select();
+  }
+  clearTimeout(avisoTimer);
+  avisoTimer = window.setTimeout(() => t.classList.remove('visible'), manual ? 9000 : malo ? 5000 : 2000);
+}
+
+export const FALLO_COPIA = 'No se pudo copiar: el navegador bloqueó el portapapeles. Seleccioná el texto y usá Ctrl+C.';
+
+// ---------------------------------------------------------------- teléfono: fila de asientos
+
+export class FilaTelefono implements Escenario {
+  private asientos = new Map<string, { el: HTMLElement; ctx: CanvasRenderingContext2D; lado: number }>();
+  private estado: EstadoEscena | null = null;
+  private raf = 0;
+  movimiento = () => true;
+
+  constructor(private fila: HTMLElement, private globo: HTMLElement) {
+    const vuelta = (ms: number) => { this.raf = requestAnimationFrame(vuelta); this.dibujar(ms / 1000); };
+    this.raf = requestAnimationFrame(vuelta);
+  }
+
+  actualizar(e: EstadoEscena) {
+    this.estado = e;
+    const ids = e.figuras.map(f => f.id).join();
+    if (this.fila.dataset.ids !== ids) {
+      this.fila.dataset.ids = ids;
+      this.fila.innerHTML = '';
+      this.asientos.clear();
+      for (const f of e.figuras) {
+        const el = document.createElement('div');
+        el.className = 'asiento';
+        const lado = f.hoja.cuadro[0] <= 48 ? f.hoja.cuadro[0] : 48;
+        const c = document.createElement('canvas');
+        c.width = c.height = lado;
+        el.innerHTML = `<span class="marca"></span><span class="nombre"></span>`;
+        el.prepend(c);
+        this.fila.append(el);
+        this.asientos.set(f.id, { el, ctx: c.getContext('2d')!, lado });
+      }
+    }
+    for (const f of e.figuras) {
+      const a = this.asientos.get(f.id)!;
+      a.el.dataset.marca = f.marca ?? '';
+      a.el.classList.toggle('habla', f.estado === 'habla');
+      a.el.classList.toggle('apagado', f.estado === 'ausente');
+      const corto = f.nombre.replace(/ de .*/, '');
+      const n = a.el.querySelector('.nombre')!;
+      n.textContent = corto;
+      if (f.agente) n.prepend(insignia(f.agente));
+      a.el.querySelector('.marca')!.innerHTML = f.marca ? ic(f.marca) : '';
+    }
+    const habla = e.globo && this.asientos.get(e.globo.id);
+    if (e.globo && habla) {
+      const f = e.figuras.find(x => x.id === e.globo!.id)!;
+      this.globo.innerHTML = `<b></b><span></span>`;
+      this.globo.querySelector('b')!.textContent = f.nombre;
+      this.globo.querySelector('span')!.textContent = e.globo.texto;
+      this.globo.classList.add('visible');
+      habla.el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: this.movimiento() ? 'smooth' : 'auto' });
+      requestAnimationFrame(() => {
+        const r = habla.el.getBoundingClientRect(), pr = this.globo.parentElement!.getBoundingClientRect();
+        this.globo.style.setProperty('--cola', `${r.left + r.width / 2 - pr.left}px`);
+      });
+    } else this.globo.classList.remove('visible');
+  }
+
+  private dibujar(t: number) {
+    if (!this.estado) return;
+    const mov = this.movimiento();
+    for (const f of this.estado.figuras) {
+      const a = this.asientos.get(f.id);
+      if (a) dibujar(a.ctx, f.hoja, 'frente', f.estado, mov ? t : 0, a.lado, a.lado);
+    }
+  }
+
+  destruir() { cancelAnimationFrame(this.raf); this.fila.innerHTML = ''; this.fila.dataset.ids = ''; this.globo.classList.remove('visible'); }
+}
+
+export const presenciaTexto = (p: Presencia) => ({ 'en-linea': 'en línea', escuchando: 'escuchando', ausente: 'ausente' })[p];

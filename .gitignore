@@ -3,3 +3,8 @@ node_modules/
 .dev.vars
 dist/
 *.log
+
+# Capturas de revisión y builds autocontenidos (se regeneran)
+web/capturas/
+assets/personajes/capturas/
+design/sala-iso.html

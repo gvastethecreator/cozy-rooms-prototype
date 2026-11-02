@@ -1,0 +1,200 @@
+{
+  "id": "pato-depurador",
+  "nombre": "Pato Depurador",
+  "gracia": "Patito de goma con casco de obra y anteojos enormes: el programador que nadie pidió, siempre serio.",
+  "origen": "nuevo",
+  "licencia": "Original de este proyecto (sin licencia externa); imagen generada con Cozy Studio",
+  "hoja": "hoja.png",
+  "cuadro": [
+    64,
+    64
+  ],
+  "pivote": [
+    0.5,
+    0.953
+  ],
+  "pose": "sentado",
+  "vistas": {
+    "frente": {
+      "quieto": {
+        "fps": 2,
+        "cuadros": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "habla": {
+        "fps": 6,
+        "cuadros": [
+          [
+            2,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "escucha": {
+        "fps": 2,
+        "cuadros": [
+          [
+            3,
+            0
+          ],
+          [
+            4,
+            0
+          ]
+        ]
+      }
+    },
+    "espalda": {
+      "quieto": {
+        "fps": 2,
+        "cuadros": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      "habla": {
+        "fps": 6,
+        "cuadros": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      "escucha": {
+        "fps": 2,
+        "cuadros": [
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            1
+          ]
+        ]
+      }
+    },
+    "izquierda": {
+      "quieto": {
+        "fps": 2,
+        "cuadros": [
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "habla": {
+        "fps": 6,
+        "cuadros": [
+          [
+            2,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "escucha": {
+        "fps": 2,
+        "cuadros": [
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            2
+          ]
+        ]
+      }
+    },
+    "derecha": {
+      "espejo": "izquierda"
+    }
+  },
+  "generacion": {
+    "herramienta": "Cozy Studio (cozy-studio-mcp)",
+    "proveedor": "chatgpt",
+    "modelo": "gpt-image-2.5-flare",
+    "receta": "character-lab",
+    "receta_params": {
+      "mode": "spritesheets",
+      "task": "sprite_sheet",
+      "mediaType": "spritesheet",
+      "frames": 9,
+      "actionId": "spritesheets:seated-turnaround",
+      "actionLabel": "Seated turnaround: idle, talking, listening",
+      "category": "Idle",
+      "backgroundColor": "#FF00FF",
+      "labAspectRatio": "1:1",
+      "hasSource": false,
+      "referencesCount": 0
+    },
+    "task": "sprite_sheet",
+    "aspect": "1:1",
+    "imageSize": "2K",
+    "referencias": [],
+    "requestId": "batch-cozy-rooms-pato-v3",
+    "workspace": "Cozy Rooms",
+    "coleccion": "Personajes piloto",
+    "studioImageId": "9b209df3-2807-4fb2-bdf2-d8b40723bc2a",
+    "studioJobId": "2f1b7a23-4f96-4a5d-a6a2-2f293036990a",
+    "fecha": "2026-11-02T17:24:42.486Z",
+    "prompt": "CHARACTER: Pato Depurador, an original funny character: a chunky yellow rubber duck with an orange beak, a tiny yellow construction hard hat, oversized round glasses that magnify its eyes, short orange webbed feet and little stubby wing-hands, looking extremely serious and overworked. Cartoon sticker style with thick black outlines, like a quirky mascot.\n\nCharacter sprite sheet: a 3x3 grid of the SAME character SITTING on an invisible stool (thighs horizontal toward the viewer's side, lower legs hanging straight down, feet just above an imaginary ground line, hands resting on the knees). Columns, left to right: column 1 FRONT view facing the viewer; column 2 BACK view seen from directly behind (no face visible); column 3 SIDE PROFILE view, the character faces the LEFT edge of the image. Rows, top to bottom: row 1 IDLE (calm, mouth closed, eyes open); row 2 TALKING (mouth wide open, one hand raised in a lively gesture; in the back view the raised hand and tilted head show it is talking); row 3 LISTENING (eyes half closed, head tilted slightly, small attentive smile, hands still on the knees). Camera slightly above eye level, like a cozy isometric pixel game. Every cell: same character scale, same seat height, figure centered in its cell with generous empty margin; figures never touch or overlap. Flat solid magenta #FF00FF background everywhere. No floor, no stool or chair drawn, no cast shadows, no text, no labels, no numbers, no grid lines, no borders. Bold clean black outlines, flat colors with one shade, chunky simple shapes and a big expressive face so it stays readable when shrunk to 48 pixels tall.",
+    "post": "herramientas/pixelizar.py <fuente> <carpeta> 48 18 (recorte 3x3, magenta->alfa, reducción BOX a 48 px, 18 colores, contorno 1 px)"
+  }
+}
