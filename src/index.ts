@@ -1,0 +1,232 @@
+import {
+  CLAVE,
+  crearSala,
+  enlacePersonal,
+  ESTADO_HTTP,
+  fallo,
+  firmaValida,
+  ID_SALA,
+  invitacion,
+  MENSAJE_ERROR,
+  salaStub,
+  urlSubida,
+  type Fallo,
+} from "./comun";
+import { manejarMcp } from "./mcp";
+import { paginaInicio, paginaSala } from "./pagina";
+import type { Vista } from "./sala";
+
+export { Sala } from "./sala";
+
+const error = (f: Fallo) => Response.json({ error: f.error, mensaje: MENSAJE_ERROR[f.error] }, { status: ESTADO_HTTP[f.error] });
+const html = (cuerpo: string, status = 200) =>
+  new Response(cuerpo, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+const cookieClave = (req: Request) => /(?:^|;\s*)yo=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
+const cookie = (salaId: string, clave: string) =>
+  `yo=${clave}; Path=/s/${salaId}; HttpOnly; Secure; SameSite=Lax; Max-Age=${400 * 24 * 3600}`;
+const ip = (req: Request) => req.headers.get("CF-Connecting-IP") ?? "local";
+
+async function cuerpoJson(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const v = await req.json();
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function turnstileValido(env: Env, token: unknown, req: Request) {
+  if (typeof token !== "string" || !token) return false;
+  const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST",
+    body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip(req) }),
+  });
+  return ((await r.json()) as { success?: boolean }).success === true;
+}
+
+/** Lee el cuerpo (descomprimiendo gzip si hace falta) y corta si supera `max` bytes. */
+async function leerConTope(req: Request, max: number): Promise<Uint8Array | "excedido" | "invalido"> {
+  if (!req.body) return new Uint8Array();
+  const gzip = /\bgzip\b/i.test(req.headers.get("Content-Encoding") ?? "");
+  const lector = (gzip ? req.body.pipeThrough(new DecompressionStream("gzip")) : req.body).getReader();
+  const partes: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        await lector.cancel();
+        return "excedido";
+      }
+      partes.push(value);
+    }
+  } catch {
+    return "invalido";
+  }
+  // ponytail: junta el archivo en memoria (tope 25 MB); pasar a multipart de R2 si el tope crece.
+  const salida = new Uint8Array(total);
+  let i = 0;
+  for (const p of partes) {
+    salida.set(p, i);
+    i += p.byteLength;
+  }
+  return salida;
+}
+
+async function servirAdjunto(env: Env, req: Request, salaId: string, a: { id: string; nombre: string; tipo: string }) {
+  const obj = await env.ARCHIVOS.get(`salas/${salaId}/${a.id}`);
+  if (!obj) return error(fallo("adjunto_invalido"));
+  const h = new Headers({
+    "Content-Type": a.tipo,
+    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(a.nombre)}`,
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (/\bgzip\b/i.test(req.headers.get("Accept-Encoding") ?? "")) h.set("Content-Encoding", "gzip");
+  return new Response(obj.body, { headers: h });
+}
+
+function historialMd(v: Vista) {
+  const lineas = [`# ${v.titulo}`, "", `Estado: ${v.estado}${v.borrarEn ? ` · se elimina el ${new Date(v.borrarEn).toISOString()}` : ""}`, ""];
+  for (const m of v.mensajes) {
+    lineas.push(`## ${m.autor.nombre} · ${new Date(m.creadoEn).toISOString()}`, "", m.texto, "");
+    for (const a of m.adjuntos) lineas.push(`- Adjunto: ${a.nombre} (${a.tamano} bytes, id ${a.id})`);
+    if (m.adjuntos.length) lineas.push("");
+  }
+  return lineas.join("\n");
+}
+
+const descarga = (cuerpo: string, nombre: string, tipo: string) =>
+  new Response(cuerpo, {
+    headers: {
+      "Content-Type": tipo,
+      "Content-Disposition": `attachment; filename="${nombre}"`,
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+
+async function web(req: Request, env: Env, url: URL, salaId: string, resto: string): Promise<Response> {
+  const sala = salaStub(env, salaId);
+  const clave = cookieClave(req);
+  const ruta = `${req.method} ${resto}`;
+
+  if (ruta === "GET ") {
+    const p = await sala.portada();
+    return p.ok ? html(paginaSala()) : html("<h1>La sala no existe</h1>", 404);
+  }
+  if (ruta === "GET /ws") {
+    if (req.headers.get("Upgrade") !== "websocket") return new Response(null, { status: 426 });
+    return sala.fetch(req);
+  }
+  if (ruta === "GET /api/portada") {
+    const p = await sala.portada();
+    return p.ok ? Response.json(p) : error(p);
+  }
+  if (ruta === "POST /api/entrar") {
+    const { nombre } = await cuerpoJson(req);
+    const r = await sala.entrar(nombre);
+    if (!r.ok) return error(r);
+    return Response.json(
+      { participante: r.participante, enlace: enlacePersonal(url.origin, salaId, r.clave) },
+      { headers: { "Set-Cookie": cookie(salaId, r.clave) } },
+    );
+  }
+  if (ruta === "POST /api/sesion") {
+    const { clave: nueva } = await cuerpoJson(req);
+    if (typeof nueva !== "string" || !CLAVE.test(nueva)) return error(fallo("no_autorizado"));
+    const r = await sala.leer(nueva, Number.MAX_SAFE_INTEGER);
+    if (!r.ok) return error(r);
+    return Response.json({ participante: r.yo }, { headers: { "Set-Cookie": cookie(salaId, nueva) } });
+  }
+  if (ruta === "GET /api/estado") {
+    const r = await sala.leer(clave, Number(url.searchParams.get("desde")) || 0);
+    if (!r.ok) return error(r);
+    const { ok: _, ...vista } = r;
+    return Response.json({ ...vista, invitacion: invitacion(url.origin, salaId), enlace: enlacePersonal(url.origin, salaId, clave!) });
+  }
+  if (ruta === "POST /api/subidas") {
+    const { nombre, tipo, tamano } = await cuerpoJson(req);
+    const r = await sala.pedirSubida(clave, nombre, tipo, tamano);
+    if (!r.ok) return error(r);
+    return Response.json({ adjuntoId: r.adjuntoId, url: await urlSubida(env, url.origin, salaId, r.adjuntoId, r.participanteId, r.max) });
+  }
+  if (ruta === "POST /api/mensajes") {
+    const { texto, adjuntos } = await cuerpoJson(req);
+    const r = await sala.publicar(clave, texto, [], (adjuntos as string[] | undefined) ?? []);
+    return r.ok ? Response.json(r.mensaje) : error(r);
+  }
+  if (ruta === "POST /api/finalizar") {
+    const r = await sala.finalizar(clave);
+    return r.ok ? Response.json({ borrarEn: r.borrarEn }) : error(r);
+  }
+  if (ruta === "GET /api/historial.json" || ruta === "GET /api/historial.md") {
+    const r = await sala.leer(clave, 0);
+    if (!r.ok) return error(r);
+    const { ok: _, yo: __, meToca: ___, ...v } = r;
+    return resto.endsWith(".json")
+      ? descarga(JSON.stringify(v, null, 2), "historial.json", "application/json; charset=utf-8")
+      : descarga(historialMd(r), "historial.md", "text/markdown; charset=utf-8");
+  }
+  const adj = /^\/api\/adjuntos\/([A-Za-z0-9_-]{22})$/.exec(resto);
+  if (req.method === "GET" && adj) {
+    const a = await sala.adjunto(clave, adj[1]);
+    return a.ok ? servirAdjunto(env, req, salaId, a) : error(a);
+  }
+  return error(fallo("no_existe"));
+}
+
+async function subir(req: Request, env: Env, url: URL, salaId: string, adjuntoId: string) {
+  const q = url.searchParams;
+  const [p, max, vence, f] = ["p", "max", "vence", "f"].map((k) => q.get(k) ?? "");
+  if (!(await firmaValida(env.FIRMA_SECRETA, ["subir", salaId, adjuntoId, p, max, vence], f, vence)))
+    return error(fallo("firma_invalida"));
+  const sala = salaStub(env, salaId);
+  const listo = await sala.prepararSubida(adjuntoId, p);
+  if (!listo.ok) return error(listo);
+  const datos = await leerConTope(req, Number(max));
+  if (datos === "excedido") return error(fallo("limite_superado"));
+  if (datos === "invalido") return error(fallo("datos_invalidos"));
+  const clave = `salas/${salaId}/${adjuntoId}`;
+  await env.ARCHIVOS.put(clave, datos);
+  const r = await sala.confirmarSubida(adjuntoId, p, datos.byteLength);
+  if (!r.ok) {
+    await env.ARCHIVOS.delete(clave);
+    return error(r);
+  }
+  return Response.json({ adjuntoId, tamano: datos.byteLength });
+}
+
+async function bajar(req: Request, env: Env, url: URL, salaId: string, adjuntoId: string) {
+  const vence = url.searchParams.get("vence") ?? "";
+  if (!(await firmaValida(env.FIRMA_SECRETA, ["bajar", salaId, adjuntoId, vence], url.searchParams.get("f") ?? "", vence)))
+    return error(fallo("firma_invalida"));
+  const a = await salaStub(env, salaId).adjunto(null, adjuntoId, true);
+  return a.ok ? servirAdjunto(env, req, salaId, a) : error(a);
+}
+
+export default {
+  async fetch(req, env, ctx): Promise<Response> {
+    const url = new URL(req.url);
+    const { pathname } = url;
+
+    if (pathname === "/mcp") return manejarMcp(req, env, ctx);
+    if (pathname === "/" && req.method === "GET") return html(paginaInicio(env.TURNSTILE_SITE_KEY));
+    if (pathname === "/api/salas" && req.method === "POST") {
+      const { titulo, nombre, turnstile } = await cuerpoJson(req);
+      if (!(await turnstileValido(env, turnstile, req))) return error(fallo("turnstile_fallido"));
+      const r = await crearSala(env, url.origin, ip(req), titulo, nombre);
+      return r.ok ? Response.json({ invitacion: r.invitacion, enlace: r.enlace }) : error(r);
+    }
+
+    const s = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
+    if (s) return ID_SALA.test(s[1]) ? web(req, env, url, s[1], s[2] ?? "") : error(fallo("no_existe"));
+
+    const archivo = /^\/(subir|bajar)\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
+    if (archivo?.[1] === "subir" && req.method === "PUT") return subir(req, env, url, archivo[2], archivo[3]);
+    if (archivo?.[1] === "bajar" && req.method === "GET") return bajar(req, env, url, archivo[2], archivo[3]);
+
+    return new Response("No encontrado", { status: 404 });
+  },
+} satisfies ExportedHandler<Env>;

@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Pantalla de la sala: tres mesas para elegir</title>
+<style>
+  /* ---------- Page bits (kit tokens only) ---------- */
+  .how { margin: -2px 0 10px; font-size: 13px; line-height: 1.45; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .turnline { margin: 8px 2px 0; font-size: 12px; color: var(--gx-muted); min-height: 1.5em; }
+  .turnline b { color: var(--gx-fg); font-weight: 600; }
+  .note { font-size: 13px; color: var(--gx-muted); margin: 6px 0 14px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 10px; }
+  .bar small { color: var(--gx-muted); font-size: 12px; }
+  .phones { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; margin: 18px 0 6px; }
+  .ph { margin: 0; text-align: center; }
+  .ph figcaption { margin-top: 8px; font-size: 12px; color: var(--gx-muted); }
+  .phone { text-align: left; width: 320px; height: 660px; border-radius: 36px; padding: 8px; box-sizing: border-box;
+    background: #0d0d10; box-shadow: 0 0 0 1px var(--gx-line-strong), 0 18px 40px -18px rgba(0,0,0,.5); }
+  .phone > .room { height: 100%; border-radius: 28px; overflow: hidden; }
+  .lvl { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--gx-muted); line-height: 1.5; }
+
+  /* Desktop wireframes (Q11) */
+  .wf { aspect-ratio: 16 / 10; display: grid; gap: 6px; padding: 8px; border-radius: 12px;
+    background: var(--gx-surface); border: 1px solid var(--gx-line); }
+  .wf > i { font-style: normal; border-radius: 7px; border: 1px solid var(--gx-line-strong);
+    display: flex; align-items: flex-start; justify-content: flex-start; padding: 5px 7px;
+    font-size: 10.5px; font-weight: 600; color: var(--gx-muted); position: relative; overflow: hidden; }
+  .wf .m { grid-area: m; background: color-mix(in oklab, var(--gx-pick) 16%, transparent); }
+  .wf .m::after { content: ""; position: absolute; left: 50%; top: 56%; width: 56%; height: 44%; transform: translate(-50%,-50%);
+    border-radius: 50%; background: color-mix(in oklab, var(--gx-pick) 40%, transparent); }
+  .wf .t { grid-area: t; background: repeating-linear-gradient(to bottom, transparent 0 22px, var(--gx-line) 22px 24px, transparent 24px 30px) 0 18px / 100% calc(100% - 18px) no-repeat, color-mix(in oklab, var(--gx-accent) 9%, transparent); }
+  .wf .c { grid-area: c; background: color-mix(in oklab, var(--gx-accent) 18%, transparent); min-height: 26px; }
+  .wf .f { grid-area: f; background: color-mix(in oklab, var(--gx-fg) 6%, transparent); }
+  .wf.side { grid-template-columns: 1.35fr 1fr; grid-template-rows: 1fr auto; grid-template-areas: "m t" "c t"; }
+  .wf.stack { grid-template-columns: 1fr; grid-template-rows: 1.1fr 1fr auto; grid-template-areas: "m" "t" "c"; }
+  .wf.tfirst { grid-template-columns: 1.7fr 1fr; grid-template-rows: 1fr 1fr auto; grid-template-areas: "t m" "t f" "c f"; }
+  .wf.tfirst .m::after { width: 62%; height: 46%; }
+
+  /* ---------- Shared room mockup ---------- */
+  .room { --s-on: #6cc177; --s-listen: #55aee0; --s-last: #e8a23a; --s-away: #8b8b8b;
+    position: relative; font-family: var(--r-font); color: var(--r-text); }
+  .room *, .room *::before, .room *::after { box-sizing: border-box; }
+  :where(.room) button { all: unset; box-sizing: border-box; cursor: pointer; font: inherit; }
+  .room button:focus-visible { outline: 2px solid var(--r-acc); outline-offset: 2px; }
+  .ic { width: 1.1em; height: 1.1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.18em; }
+  .scene { position: relative; container-type: inline-size; overflow: hidden; user-select: none; }
+  .seat { position: absolute; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -2.1em); z-index: 2; }
+  .seat .nm { margin-top: .35em; font-size: .95em; font-weight: 650; white-space: nowrap; line-height: 1.15; }
+  .seat .nm em { font-style: normal; font-weight: 500; opacity: .7; }
+  .st { display: inline-flex; align-items: center; gap: .35em; white-space: nowrap; flex: none; font-size: .82em; font-weight: 600;
+    padding: .15em .55em .15em .45em; border-radius: 99px; margin-top: .25em; }
+  .st i { width: .55em; height: .55em; border-radius: 50%; background: currentColor; flex: none; }
+  .is-on .st { color: var(--s-on); } .is-listen .st { color: var(--s-listen); } .is-last .st { color: var(--s-last); } .is-away .st { color: var(--s-away); }
+  .is-listen .st i { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.7); opacity: .35; } }
+  .room.closed .st { visibility: hidden; }
+
+  /* avatars (A and C) */
+  .av { width: 4.2em; height: 4.2em; display: grid; place-items: center; position: relative; flex: none;
+    border-radius: 50%; background: var(--c); color: #fff; font-weight: 750; font-size: 1em; letter-spacing: .02em;
+    box-shadow: 0 0 0 .22em var(--ring, transparent), 0 .35em .8em -.3em rgba(0,0,0,.45); transition: box-shadow .4s, filter .4s, opacity .4s; }
+  .av.agente { border-radius: 30%; }
+  .av.agente::before { content: ""; position: absolute; top: -.75em; left: 50%; width: .16em; height: .6em; background: var(--c); transform: translateX(-50%); }
+  .av.agente::after { content: ""; position: absolute; top: -1em; left: 50%; width: .5em; height: .5em; border-radius: 50%; background: #fff6; box-shadow: 0 0 .5em #fff8; transform: translateX(-50%); }
+  .av .bot { position: absolute; right: -.35em; bottom: -.3em; width: 1.55em; height: 1.55em; border-radius: 50%; display: grid; place-items: center;
+    background: var(--r-bg); color: var(--r-text); box-shadow: 0 0 0 .12em var(--c); }
+  .av .bot .ic { width: 1em; height: 1em; }
+  .is-listen .av { --ring: color-mix(in oklab, var(--s-listen) 70%, transparent); }
+  .is-last .av { filter: saturate(.45) brightness(.92); }
+  .is-away .av { opacity: .32; filter: grayscale(1); }
+  .is-on .av { --ring: color-mix(in oklab, var(--s-on) 45%, transparent); }
+
+  /* speech bubble (A, B) */
+  .say { position: absolute; z-index: 5; width: max-content; max-width: 15em; padding: .55em .75em; border-radius: 1em;
+    background: var(--say-bg, #fffdf8); color: var(--say-ink, #2b1d14); font-size: .95em; line-height: 1.3; font-weight: 500;
+    box-shadow: 0 .5em 1.4em -.4em rgba(0,0,0,.45); opacity: 0; pointer-events: none; transform: translate(var(--sx), .6em) scale(.85); }
+  .say b { display: block; font-size: .78em; opacity: .65; font-weight: 700; margin-bottom: .1em; white-space: nowrap; }
+  .seat[data-side=t] .say { top: 100%; margin-top: .4em; }
+  .seat[data-side=b] .say { bottom: 100%; margin-bottom: .3em; }
+  .seat[data-al=c] .say { left: 50%; --sx: -50%; }
+  .seat[data-al=l] .say { left: -1em; --sx: 0; }
+  .seat[data-al=r] .say { right: -1em; --sx: 0; }
+  .seat.is-speaking { z-index: 6; }
+  .is-speaking .say { animation: say 3.9s cubic-bezier(.2,.9,.3,1.2) forwards; }
+  @keyframes say {
+    0% { opacity: 0; transform: translate(var(--sx), .6em) scale(.85); }
+    9%, 82% { opacity: 1; transform: translate(var(--sx), 0) scale(1); }
+    100% { opacity: 0; transform: translate(var(--sx), -.4em) scale(.97); }
+  }
+  .room[data-anim=calm] .say { display: none; }
+  .is-speaking .av { --ring: color-mix(in oklab, var(--r-acc) 85%, transparent); box-shadow: 0 0 0 .25em var(--ring), 0 0 1.6em .3em color-mix(in oklab, var(--r-acc) 55%, transparent); filter: none; }
+
+  /* top bar */
+  .top { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 54px; border-bottom: 1px solid var(--r-line); background: var(--r-bg); flex: none; }
+  .top .ttl { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .top .ttl b { font-family: var(--r-tfont); font-size: 16px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chipst { white-space: nowrap; flex: none; font-size: 11.5px; font-weight: 650; padding: 3px 9px; border-radius: 99px; }
+  .chipst.open { color: var(--s-on); background: color-mix(in oklab, var(--s-on) 16%, transparent); }
+  .chipst.fin { color: var(--s-last); background: color-mix(in oklab, var(--s-last) 16%, transparent); font-variant-numeric: tabular-nums; }
+  .acts { display: flex; gap: 6px; flex: none; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12.5px; font-weight: 600; padding: 7px 11px; border-radius: 9px;
+    border: 1px solid var(--r-line); background: var(--r-bg2); color: var(--r-text); }
+  .btn.pri { background: var(--r-acc); color: var(--r-acc-ink); border-color: transparent; }
+  .btn.danger { color: #e0675e; }
+  .btn[aria-disabled=true] { opacity: .45; cursor: not-allowed; }
+  .room:not(.closed) .fin-only, .room.closed .open-only { display: none !important; }
+
+  /* transcript */
+  .txw { display: flex; flex-direction: column; min-height: 0; background: var(--r-bg); }
+  .txh { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--r-line); flex: none; }
+  .txh b { font-family: var(--r-tfont); font-size: 14px; }
+  .txh .cnt { font-size: 12px; color: var(--r-mute); white-space: nowrap; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tx { flex: 1; overflow-y: auto; padding: 8px 10px 14px; scroll-behavior: smooth; user-select: text; }
+  .msg { padding: 9px 10px 10px; border-radius: var(--r-rad); position: relative; }
+  .msg + .msg { margin-top: 2px; }
+  .msg:hover { background: var(--r-bg2); }
+  .msg .mh { display: flex; align-items: center; gap: 7px; }
+  .mav { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 9.5px; font-weight: 750; color: #fff; background: var(--c); }
+  .mav.agente { border-radius: 30%; }
+  .msg .who { font-weight: 700; font-size: 13px; white-space: nowrap; }
+  .kind { flex: none; white-space: nowrap; font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 5px;
+    color: var(--r-mute); border: 1px solid var(--r-line); }
+  .msg time { font-size: 11.5px; color: var(--r-mute); font-variant-numeric: tabular-nums; flex: 1; }
+  .cp { font-size: 11px; color: var(--r-mute); padding: 2px 6px; border-radius: 6px; white-space: nowrap; opacity: .55; }
+  .msg:hover .cp, .cp:focus-visible, .cp.ok { opacity: 1; }
+  .cp:hover { color: var(--r-text); background: var(--r-bg); }
+  .cp.ok, .cpall.ok { color: var(--s-on) !important; }
+  .mb { margin: 5px 0 0 29px; font-size: 13.5px; line-height: 1.52; }
+  .mb p { margin: 0; } .mb ul { margin: 4px 0 0; padding-left: 18px; } .mb li { margin: 1px 0; }
+  .files { margin: 7px 0 0 29px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .file { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--r-line); background: var(--r-bg2);
+    font-size: 12px; white-space: nowrap; flex: none; cursor: pointer; }
+  .file small { color: var(--r-mute); font-size: 11px; }
+  .msg.arrive { animation: arrive .7s cubic-bezier(.2,.8,.2,1); }
+  @keyframes arrive { from { opacity: 0; transform: translateY(10px); background: color-mix(in oklab, var(--r-acc) 22%, transparent); } 40% { background: color-mix(in oklab, var(--r-acc) 16%, transparent); } }
+  .tx.fade { animation: fadein .6s ease; }
+  @keyframes fadein { from { opacity: 0; } }
+
+  /* composer */
+  .comp { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--r-line); background: var(--r-bg); }
+  .turn { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; margin-bottom: 8px; color: var(--s-on); }
+  .turn i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+  .comp.blocked .turn { color: var(--s-last); }
+  .box { border: 1px solid var(--r-line); border-radius: calc(var(--r-rad) - 2px); background: var(--r-bg2); padding: 8px 8px 8px 10px; }
+  .box textarea { all: unset; display: block; width: 100%; min-height: 2.6em; font: 13.5px/1.45 var(--font-sans); color: var(--r-text); white-space: pre-wrap; }
+  .box textarea::placeholder { color: var(--r-mute); }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .row .sp { flex: 1; }
+  .att { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--r-mute); padding: 5px 7px; border-radius: 7px; white-space: nowrap; }
+  .att:hover { color: var(--r-text); }
+  .fchip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 3px 8px; border-radius: 7px; background: var(--r-bg); border: 1px dashed var(--r-line); white-space: nowrap; flex: none; }
+  .fchip small { color: var(--r-mute); }
+  .send { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; padding: 7px 13px; border-radius: 9px; background: var(--r-acc); color: var(--r-acc-ink); white-space: nowrap; }
+  .comp.blocked .send { opacity: .4; cursor: not-allowed; }
+  .ro { display: none; }
+  .room.closed .comp .live { display: none; }
+  .room.closed .ro { display: block; }
+  .ro p { margin: 0 0 8px; font-size: 12.5px; color: var(--r-mute); line-height: 1.45; }
+  .ro p b { color: var(--r-text); }
+  .ro .acts { flex-wrap: wrap; }
+
+  /* layouts */
+  .desk { display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; border: 1px solid var(--r-line); background: var(--r-bg); }
+  .desk .body { display: flex; flex: 1; min-height: 0; }
+  .desk .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .v-phone { display: flex; flex-direction: column; height: 100%; background: var(--r-bg); }
+  .v-phone .sb { height: 26px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font-size: 11px; font-weight: 650; }
+  .v-phone .top { height: 46px; padding: 0 12px; gap: 8px; }
+  .v-phone .top .ttl b { font-size: 14px; }
+  .v-phone .tx { padding: 6px 4px 10px; }
+  .v-phone .mb, .v-phone .files { margin-left: 0; }
+  .v-phone .comp { padding: 8px 10px 14px; }
+  .v-phone .box textarea { min-height: 1.5em; }
+  .v-phone .att .lbl { display: none; }
+  .v-phone .fchip small { display: none; }
+  .v-phone .fchip .fn { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .v-phone .txh { padding: 7px 10px; }
+  .menu { font-size: 18px; line-height: 1; padding: 2px 6px; color: var(--r-mute); }
+  .v-mini .scene { border-radius: 14px; }
+
+  /* ================= A. Sobremesa ================= */
+  .dirA { --r-bg: #211816; --r-bg2: #2c211d; --r-line: #3e2f29; --r-text: #efe1d5; --r-mute: #b39d8d; --r-acc: #f0a35e; --r-acc-ink: #2a1608;
+    --r-rad: 14px; --r-font: var(--font-sans); --r-tfont: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+    --a1: #5d402d; --a2: #2c1f1a; --a3: #1b1412; --a-ink: #f7ebdf; --a-pill: rgba(24,14,9,.62); --say-bg: #fff8ec; --say-ink: #3a2414; }
+  [data-gx-theme=light] .dirA { --r-bg: #fffaf2; --r-bg2: #f6ecdf; --r-line: #e8d6c2; --r-text: #3a2a1f; --r-mute: #85695a; --r-acc: #c4652a; --r-acc-ink: #fff;
+    --a1: #fff3de; --a2: #f2ddbf; --a3: #e6cba6; --a-ink: #3a2a1f; --a-pill: rgba(255,250,242,.9); }
+  .dirA .scene { aspect-ratio: 10 / 7; font-size: clamp(8.5px, 2.75cqw, 13.5px); color: var(--a-ink);
+    background: radial-gradient(ellipse 70% 60% at 50% 42%, var(--a1), var(--a2) 62%, var(--a3)); }
+  .dirA .scene::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 8%, rgba(255,200,120,.28), transparent 45%); pointer-events: none; }
+  .dirA .table { position: absolute; left: 21%; top: 27%; width: 58%; height: 41%; border-radius: 50%;
+    background: radial-gradient(ellipse at 42% 35%, #c99363, #9a6538 62%, #74482a); box-shadow: inset 0 -.5em 0 #5e3920, inset 0 .25em .4em rgba(255,230,190,.35), 0 1.4em 2em -.6em rgba(0,0,0,.5); }
+  .dirA .table::after { content: ""; position: absolute; inset: 12% 14%; border-radius: 50%; border: .12em solid rgba(255,225,180,.18); }
+  .dirA .bread { position: absolute; left: 41%; top: 36%; width: 18%; height: 26%; border-radius: 50% / 55%; background: radial-gradient(ellipse at 45% 35%, #f0c58a, #c98a45 70%, #9c6330);
+    box-shadow: 0 .3em .4em -.1em rgba(0,0,0,.35); }
+  .dirA .bread::before { content: ""; position: absolute; left: 28%; right: 28%; top: 30%; bottom: 30%; border-radius: 50%; border-top: .14em solid #fbe3bd; transform: rotate(-12deg); }
+  .dirA .cup { position: absolute; width: 7%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #6b3f22 0 42%, #f6efe6 44% 70%, #d8cfc4 72%); }
+  .dirA .cup.c1 { left: 27%; top: 52%; } .dirA .cup.c2 { left: 64%; top: 64%; } .dirA .cup.c3 { left: 70%; top: 26%; }
+  .dirA .steam { position: absolute; width: 3%; height: 22%; border-radius: 50%; border-left: .12em solid rgba(255,255,255,.55); opacity: 0; }
+  .dirA .steam.s1 { left: 29%; top: 30%; } .dirA .steam.s2 { left: 72%; top: 4%; }
+  .room[data-anim=lively].dirA .steam { animation: steam 3.2s ease-in-out infinite; }
+  .dirA .steam.s2 { animation-delay: 1.4s !important; }
+  @keyframes steam { 0% { opacity: 0; transform: translateY(.6em) scaleY(.7); } 40% { opacity: .9; } 100% { opacity: 0; transform: translateY(-1.2em) scaleY(1.1) skewX(10deg); } }
+  .dirA .chair { position: absolute; top: -.55em; left: 50%; width: 5.4em; height: 3.3em; transform: translateX(-50%); border-radius: 2.6em 2.6em .8em .8em;
+    background: linear-gradient(#7d5136, #5c3a26); box-shadow: inset 0 .2em .3em rgba(255,220,180,.18); z-index: -1; }
+  .dirA .seat[data-side=b] .chair { top: auto; bottom: auto; top: 1.2em; border-radius: .8em .8em 2.6em 2.6em; }
+  .dirA .seat .nm, .dirA .seat .st { background: var(--a-pill); }
+  .dirA .seat .nm { padding: .15em .55em; border-radius: .6em; }
+  .room[data-anim=lively].dirA .is-listen .av { animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: translateY(-.12em) scale(1.03); } }
+  .room:not([data-anim=calm]).dirA .is-speaking .av { animation: lean .9s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes lean { 40% { transform: translateY(-.45em) scale(1.08); } }
+  .dirA .endcard { position: absolute; left: 50%; top: 47%; transform: translate(-50%,-50%) rotate(-2deg); z-index: 6; display: none; text-align: center;
+    padding: .7em 1.1em; border-radius: .5em; background: #fff8ec; color: #3a2414; font-family: Georgia, serif; font-size: 1.05em; box-shadow: 0 .6em 1.4em -.4em rgba(0,0,0,.5); white-space: nowrap; }
+  .dirA .endcard small { display: block; font-family: var(--font-sans); font-size: .78em; opacity: .7; margin-top: .2em; font-variant-numeric: tabular-nums; }
+  .dirA.closed .endcard { display: block; }
+  .dirA.closed .scene { filter: saturate(.55) brightness(.82); }
+  .dirA.closed .seat { opacity: .55; }
+  .dirA .msg .who { font-family: var(--r-tfont); font-size: 13.5px; }
+  .dirA.desk .scene { border-bottom: 1px solid var(--r-line); }
+
+  /* ================= B. Café en píxeles ================= */
+  .dirB { --r-bg: #1d1a2b; --r-bg2: #272339; --r-line: #0b0a12; --r-text: #ece6ff; --r-mute: #a69cc8; --r-acc: #ffcf4a; --r-acc-ink: #1d1a2b;
+    --r-rad: 0px; --r-font: var(--font-sans); --r-tfont: ui-monospace, "Cascadia Mono", Consolas, monospace; --r-edge: #0b0a12;
+    --b-wall: #3a3158; --b-trim: #241e38; --b-sky: #1f3a6b; --b-f1: #342c4c; --b-f2: #2c2541; --b-rug: #5b2f45; --b-rug2: #7a3e58; --b-wood: #9a6232; --b-wood2: #6b4020;
+    --b-hi: #c08a52; --b-cup: #f2efe6; --b-bread: #e0a85a; --b-lamp: #ffd77a; --b-leaf: #4f9a5a; --b-pot: #a65a3a; --b-board: #22302a; --b-chair: #6a4224;
+    --say-bg: #fffdf2; --say-ink: #1d1a2b; }
+  [data-gx-theme=light] .dirB { --r-bg: #fffdf5; --r-bg2: #f4ecd8; --r-line: #3b2f2f; --r-text: #2b2222; --r-mute: #7a6a5a; --r-acc: #f0b323; --r-acc-ink: #2b2222; --r-edge: #3b2f2f;
+    --b-wall: #f3dfb8; --b-trim: #b98a5a; --b-sky: #9fd3ff; --b-f1: #e9d7b3; --b-f2: #dfc89c; --b-rug: #c56a5a; --b-rug2: #e08a72; --b-board: #36504a; }
+  .dirB .scene { aspect-ratio: 160 / 72; font-size: clamp(8px, 2.15cqw, 12px); font-family: var(--r-tfont); color: #fff;
+    background: conic-gradient(var(--b-f1) 90deg, var(--b-f2) 0 180deg, var(--b-f1) 0 270deg, var(--b-f2) 0) 0 0 / 5% 11.111%; image-rendering: pixelated; }
+  .dirB .bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .dirB .bg .w { fill: var(--b-wall); } .dirB .bg .tr { fill: var(--b-trim); } .dirB .bg .sk { fill: var(--b-sky); } .dirB .bg .rg { fill: var(--b-rug); } .dirB .bg .rg2 { fill: var(--b-rug2); }
+  .dirB .bg .wd { fill: var(--b-wood); } .dirB .bg .wd2 { fill: var(--b-wood2); } .dirB .bg .hi { fill: var(--b-hi); } .dirB .bg .cu { fill: var(--b-cup); } .dirB .bg .br { fill: var(--b-bread); }
+  .dirB .bg .lp { fill: var(--b-lamp); } .dirB .bg .lf { fill: var(--b-leaf); } .dirB .bg .pt { fill: var(--b-pot); } .dirB .bg .bd { fill: var(--b-board); } .dirB .bg .ch { fill: var(--b-chair); } .dirB .bg .ck { fill: #ffffffaa; }
+  .dirB .seat { transform: translate(-50%, -3.75cqw); }
+  .dirB .spr { width: 6.25cqw; height: 7.5cqw; display: block; }
+  .dirB .seat .nm, .dirB .seat .st { background: var(--r-edge); color: #fff; border-radius: 0; font-size: .85em; padding: .1em .45em; margin-top: .25em; box-shadow: .15em .15em 0 rgba(0,0,0,.35); }
+  .dirB .seat .st { margin-top: .15em; font-weight: 700; }
+  .dirB .is-on .st { color: #8ff09a; } .dirB .is-listen .st { color: #8fd7ff; } .dirB .is-last .st { color: #ffcf4a; } .dirB .is-away .st { color: #c8c2d8; }
+  .dirB .st i { border-radius: 0; }
+  .dirB .say { border-radius: 0; font-family: var(--r-tfont); font-size: .92em; box-shadow: 0 0 0 .18em var(--r-edge), .35em .35em 0 .18em rgba(0,0,0,.35); max-width: 17em; }
+  .dirB .seat[data-side] .say { max-width: 21em; }
+  .dirB .seat[data-side=t] .say { margin-top: .2em; }
+  .dirB .say b { display: none; }
+  .dirB .is-speaking .say { animation: sayB 3.9s steps(1, end) forwards; }
+  @keyframes sayB { 0% { opacity: 1; transform: translate(var(--sx), 0); } 88% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--sx), 0); } }
+  .dirB .is-speaking .spr { filter: drop-shadow(0 0 .5cqw var(--b-lamp)); }
+  .room:not([data-anim=calm]).dirB .is-speaking .spr { animation: hop .5s steps(2, end) 2; }
+  @keyframes hop { 50% { transform: translateY(-1.25cqw); } }
+  .room[data-anim=lively].dirB .is-listen .spr, .room[data-anim=lively].dirB .is-on .spr { animation: bob 1.2s steps(1, end) infinite; }
+  @keyframes bob { 50% { transform: translateY(.4cqw); } }
+  .dirB .is-last .spr { filter: grayscale(.5) brightness(.9); }
+  .dirB .lampglow { position: absolute; left: 50%; top: 4%; width: 46%; height: 70%; transform: translateX(-50%); background: radial-gradient(ellipse at 50% 20%, rgba(255,215,122,.22), transparent 65%); pointer-events: none; }
+  .room[data-anim=lively].dirB .lampglow { animation: flick 4s steps(2, end) infinite; }
+  @keyframes flick { 50% { opacity: .75; } }
+  .dirB .sign { position: absolute; left: 50%; top: 46%; transform: translate(-50%,-50%); z-index: 6; display: none; text-align: center;
+    padding: .5em 1em; background: #b8322f; color: #fff; font-weight: 800; letter-spacing: .12em; font-size: 1.15em; box-shadow: 0 0 0 .2em #fff, .4em .4em 0 .2em rgba(0,0,0,.4); }
+  .dirB .sign small { display: block; letter-spacing: 0; font-weight: 600; font-size: .62em; margin-top: .2em; font-variant-numeric: tabular-nums; }
+  .dirB.closed .sign { display: block; }
+  .dirB.closed .seat { visibility: hidden; }
+  .dirB.closed .scene { filter: brightness(.6) saturate(.7); }
+  .dirB.closed .scene .sign { filter: none; }
+  .dirB .top, .dirB .txh { border-bottom: 3px solid var(--r-edge); }
+  .dirB .top .ttl b, .dirB .txh b { text-transform: uppercase; letter-spacing: .04em; font-size: 14px; }
+  .dirB .btn, .dirB .box, .dirB .file, .dirB .fchip, .dirB .send, .dirB .kind { border-radius: 0; border: 2px solid var(--r-edge); box-shadow: 2px 2px 0 var(--r-edge); }
+  .dirB .send { padding: 6px 12px; }
+  .dirB .chipst { border-radius: 0; font-family: var(--r-tfont); text-transform: uppercase; }
+  .dirB .mav { border-radius: 0; font-family: var(--r-tfont); }
+  .dirB .msg time, .dirB .kind, .dirB .turn, .dirB .cnt, .dirB .cp { font-family: var(--r-tfont); }
+  .dirB .turn { text-transform: uppercase; letter-spacing: .03em; font-size: 11.5px; }
+  .dirB .turn i { border-radius: 0; }
+  .dirB .comp { border-top: 3px solid var(--r-edge); }
+  .dirB.desk { border: 3px solid var(--r-edge); border-radius: 0; box-shadow: 6px 6px 0 var(--r-edge); }
+  .dirB.desk .scene { border-bottom: 3px solid var(--r-edge); }
+  .dirB .side { border-left: 3px solid var(--r-edge); background: var(--r-bg2); padding: 14px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+  .dirB .side h4 { margin: 0 0 8px; font-family: var(--r-tfont); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--r-mute); }
+  .dirB .side ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+  .rrow { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .rrow .who { font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rrow .st { margin: 0; font-family: var(--r-tfont); font-size: 10.5px; background: var(--r-bg); border: 2px solid var(--r-edge); border-radius: 0; }
+  .side .file { width: 100%; }
+  .side .file span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+  .v-phone.dirB .seat .st { display: none; }
+  .v-phone.dirB .seat .nm { box-shadow: inset .45em 0 0 var(--sc), .15em .15em 0 rgba(0,0,0,.35); padding-left: .8em; }
+  .dirB .is-on { --sc: #8ff09a; } .dirB .is-listen { --sc: #8fd7ff; } .dirB .is-last { --sc: #ffcf4a; } .dirB .is-away { --sc: #c8c2d8; }
+  .legend { display: none; }
+  .v-phone.dirB .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 5px 10px; font: 10px var(--r-tfont); color: var(--r-mute); border-bottom: 3px solid var(--r-edge); }
+  .legend i { display: inline-block; width: 7px; height: 7px; margin-right: 4px; background: var(--sc); }
+  .v-phone.dirB.closed .legend { display: none; }
+
+  /* ================= C. Escenario ================= */
+  .dirC { --r-bg: #141019; --r-bg2: #1e1826; --r-line: #2f2639; --r-text: #ece7f3; --r-mute: #9a8fab; --r-acc: #ff5a5f; --r-acc-ink: #fff;
+    --r-rad: 6px; --r-font: var(--font-sans); --r-tfont: Bahnschrift, "DIN Alternate", "Arial Narrow", var(--font-sans);
+    --c-bg: #0c0910; --c-cur: #8a1f33; --c-cur2: #4c0f1d; --c-floor1: #2b2130; --c-floor2: #40303f; --c-pod: #2a2233; --c-pod2: #191420; --c-aud: #050407; --c-spot: 255,236,190; }
+  [data-gx-theme=light] .dirC { --r-bg: #fbf9fd; --r-bg2: #f1ecf6; --r-line: #ddd3e6; --r-text: #21182b; --r-mute: #6e6380; --r-acc: #d7263d;
+    --c-bg: #e9e0d6; --c-cur: #b8344a; --c-cur2: #8a2236; --c-floor1: #c9b29a; --c-floor2: #ad9276; --c-pod: #f6f1ea; --c-pod2: #d9cfc3; --c-aud: #4a3c3a; --c-spot: 255,250,225; }
+  .dirC .scene { aspect-ratio: 4 / 3; font-size: clamp(8px, 2.4cqw, 12.5px); color: #fff; background: var(--c-bg); }
+  .dirC .ctop { position: absolute; inset: 0 0 auto; height: 13%; z-index: 4;
+    background: radial-gradient(circle at 50% 0, var(--c-cur) 0 58%, var(--c-cur2) 62%, transparent 64%) 0 0 / 10% 100% repeat-x; }
+  .dirC .back { position: absolute; inset: 0 0 38%; background: repeating-linear-gradient(90deg, var(--c-cur2) 0 3%, var(--c-cur) 3% 5%, var(--c-cur2) 5% 7%); opacity: .55; }
+  .dirC .floor { position: absolute; inset: 52% -10% 0; background: linear-gradient(var(--c-floor2), var(--c-floor1)); transform: perspective(30em) rotateX(30deg); transform-origin: top; }
+  .dirC .spot { position: absolute; top: 0; left: var(--spot-x, 50%); width: 30%; height: 64%; transform: translateX(-50%); z-index: 1; pointer-events: none;
+    background: linear-gradient(rgba(var(--c-spot), .05), rgba(var(--c-spot), .34)); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); transition: left .9s cubic-bezier(.45,0,.2,1); }
+  .dirC .spot::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6%; height: 18%; border-radius: 50%; background: rgba(var(--c-spot), .35); filter: blur(.4em); }
+  .room[data-anim=calm].dirC .spot { transition: none; }
+  .dirC .seat { transform: translate(-50%, -1.7em); }
+  .dirC .av { width: 3.4em; height: 3.4em; }
+  .dirC .pod { margin-top: -.3em; width: 6.4em; padding: .45em .3em .5em; text-align: center; position: relative;
+    background: linear-gradient(var(--c-pod), var(--c-pod2)); clip-path: polygon(6% 0, 94% 0, 100% 100%, 0 100%); color: var(--r-text); }
+  .dirC .plate { display: block; font-family: var(--r-tfont); font-size: .8em; font-weight: 700; line-height: 1.1; text-transform: uppercase; letter-spacing: 0; }
+  .dirC .lamp { display: block; width: 1.6em; height: .45em; margin: 0 auto .35em; border-radius: .3em; background: #555; }
+  .dirC .is-on .lamp { background: var(--s-on); box-shadow: 0 0 .7em var(--s-on); }
+  .dirC .is-listen .lamp { background: var(--s-listen); box-shadow: 0 0 .7em var(--s-listen); animation: pulse2 1.6s ease-in-out infinite; }
+  .dirC .is-last .lamp { background: var(--s-last); box-shadow: 0 0 .7em var(--s-last); }
+  @keyframes pulse2 { 50% { opacity: .4; } }
+  .dirC .seat .st { background: rgba(0,0,0,.6); }
+  .dirC .is-away .av { opacity: 0; }
+  .dirC .is-away .pod { opacity: .55; }
+  .room:not([data-anim=calm]).dirC .is-speaking .av { animation: rise .8s cubic-bezier(.3,1.5,.5,1); }
+  @keyframes rise { 45% { transform: translateY(-.5em); } }
+  .dirC .is-speaking .av { box-shadow: 0 0 0 .22em rgba(var(--c-spot), .9), 0 0 2em .5em rgba(var(--c-spot), .45); }
+  .dirC .say { display: none; }
+  .dirC .aud { position: absolute; left: -2%; right: -2%; bottom: 13%; height: 11%; z-index: 3;
+    background: radial-gradient(ellipse 34% 46% at 50% 38%, var(--c-aud) 98%, transparent) 0 0 / 7% 70% repeat-x, radial-gradient(ellipse 50% 60% at 50% 100%, var(--c-aud) 98%, transparent) 0 100% / 7% 55% repeat-x; }
+  .room[data-anim=lively].dirC .aud { animation: crowd 2.4s ease-in-out infinite; }
+  @keyframes crowd { 50% { transform: translateY(.18em); } }
+  .dirC .lower { position: absolute; left: 3%; right: 3%; bottom: 2.5%; z-index: 5; display: grid; grid-template-columns: auto 1fr; column-gap: .7em; align-items: center;
+    padding: .5em .8em; background: linear-gradient(90deg, rgba(10,8,14,.92), rgba(10,8,14,.78)); border-left: .3em solid var(--r-acc); color: #fff; min-height: 3.4em; }
+  .dirC .lower .live { grid-row: span 2; font-family: var(--r-tfont); font-weight: 800; font-size: .8em; letter-spacing: .08em; padding: .2em .45em; background: var(--r-acc); color: #fff; white-space: nowrap; }
+  .dirC .lower b { font-family: var(--r-tfont); text-transform: uppercase; font-size: .9em; letter-spacing: .04em; color: rgba(var(--c-spot), 1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dirC .lower span.lt { font-size: .95em; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .room:not([data-anim=calm]).dirC .lower.fresh { animation: lower .6s cubic-bezier(.2,.8,.2,1); }
+  @keyframes lower { from { transform: translateX(-6%); opacity: 0; } }
+  .dirC .curtain { position: absolute; top: 0; bottom: 0; width: 0; z-index: 7; transition: width 1.3s cubic-bezier(.6,0,.3,1);
+    background: repeating-linear-gradient(90deg, var(--c-cur2) 0 1.4em, var(--c-cur) 1.4em 2.6em, var(--c-cur2) 2.6em 3.4em); }
+  .dirC .curtain.l { left: 0; } .dirC .curtain.r { right: 0; }
+  .dirC.closed .curtain { width: 50.5%; }
+  .dirC .endcard { position: absolute; left: 50%; top: 45%; transform: translate(-50%,-50%); z-index: 8; display: none; text-align: center; white-space: nowrap;
+    font-family: var(--r-tfont); text-transform: uppercase; letter-spacing: .1em; font-weight: 800; font-size: 1.4em; color: #ffe7b0; text-shadow: 0 .1em .4em rgba(0,0,0,.6); }
+  .dirC .endcard small { display: block; font-size: .5em; letter-spacing: .04em; font-weight: 600; margin-top: .3em; text-transform: none; font-variant-numeric: tabular-nums; }
+  .dirC.closed .endcard { display: block; }
+  .dirC.closed .lower, .dirC.closed .spot { opacity: 0; }
+  .dirC .msg { display: grid; grid-template-columns: 46px 1fr; column-gap: 10px; padding: 8px 10px; border-radius: 0; border-left: 2px solid transparent; }
+  .dirC .msg:hover { border-left-color: var(--r-acc); }
+  .dirC .msg .tm { font-family: var(--r-tfont); font-size: 12px; color: var(--r-mute); padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .dirC .msg .mh .mav, .dirC .msg .mh time { display: none; }
+  .dirC .msg .who { font-family: var(--r-tfont); text-transform: uppercase; letter-spacing: .05em; font-size: 12.5px; flex: 1; }
+  .dirC .mb, .dirC .files { margin-left: 0; }
+  .dirC .txh b { font-family: var(--r-tfont); text-transform: uppercase; letter-spacing: .08em; font-size: 13px; }
+  .dirC .top .ttl b { font-family: var(--r-tfont); text-transform: uppercase; letter-spacing: .05em; font-size: 15px; }
+  .dirC .comp.wide { display: grid; grid-template-columns: 210px 1fr; column-gap: 16px; align-items: center; }
+  .dirC .comp.wide .turn { margin: 0; font-family: var(--r-tfont); text-transform: uppercase; letter-spacing: .04em; font-size: 12px; line-height: 1.35; }
+  .dirC .comp.wide .ro { grid-column: 1 / -1; }
+  .dirC.desk .scene { border-right: 1px solid var(--r-line); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .room *, .room *::before, .room *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
+    .is-speaking .say { animation: none !important; opacity: 1 !important; transform: translate(var(--sx), 0) !important; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-7.6 7.6a5 5 0 0 1-7.1-7.1l8.2-8.2a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 4v4"/><circle cx="9.5" cy="13.5" r=".8"/><circle cx="14.5" cy="13.5" r=".8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-5 16-3-7z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+</svg>
+
+<gx-questions submit="Enviar al coordinador">
+  <header>
+    <span class="gx-eyebrow">Agents Rooms · pantalla de una sala</span>
+    <h1>Tres mesas para la sala: ¿cuál armamos?</h1>
+    <p class="gx-lede">La misma charla en las tres: cinco participantes, dos agentes y un mensaje nuevo cada pocos segundos. Mirá quién habló último, quién escucha y quién falta.</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>3</b> direcciones</span>
+      <span class="gx-chip"><b>5</b> en la mesa · <b>2</b> agentes</span>
+      <span class="gx-chip">Animaciones en vivo</span>
+      <span class="gx-chip">Datos inventados</span>
+    </div>
+  </header>
+
+  <gx-wide>
+    <div class="gx-options">
+      <section data-question="Q10" data-choice="sobremesa">
+        <span class="gx-ribbon">Recomendada</span>
+        <h3>A. Sobremesa</h3>
+        <p class="how">Mesa redonda de madera bajo una lámpara cálida. Quien habla <b>se ilumina</b> y su frase aparece en un globo sobre la mesa.</p>
+        <div class="room" data-room data-dir="A" data-v="mini"></div>
+        <p class="turnline"></p>
+        <div class="gx-stats">
+          <div class="gx-stat"><small>Tono</small><b>Cálido</b></div>
+          <div class="gx-stat"><small>Arte</small><b>CSS</b></div>
+          <div class="gx-stat"><small>Asientos</small><b>≤ 8</b></div>
+        </div>
+      </section>
+
+      <section data-question="Q10" data-choice="pixel">
+        <h3>B. Café en píxeles</h3>
+        <p class="how">Un café visto desde arriba, en pixel art. Los agentes son <b>robotitos</b>, la gente muñequitos; quien habla salta y escribe letra por letra.</p>
+        <div class="room" data-room data-dir="B" data-v="mini"></div>
+        <p class="turnline"></p>
+        <div class="gx-stats">
+          <div class="gx-stat"><small>Tono</small><b>Juego</b></div>
+          <div class="gx-stat"><small>Arte</small><b>Sprites</b></div>
+          <div class="gx-stat"><small>Asientos</small><b>≤ 6</b></div>
+        </div>
+      </section>
+
+      <section data-question="Q10" data-choice="escenario">
+        <h3>C. Escenario de debate</h3>
+        <p class="how">Atriles en semicírculo con una <b>luz de turno</b> en cada uno. El foco se mueve hacia quien habla y su frase sale abajo, como un zócalo de TV.</p>
+        <div class="room" data-room data-dir="C" data-v="mini"></div>
+        <p class="turnline"></p>
+        <div class="gx-stats">
+          <div class="gx-stat"><small>Tono</small><b>Show</b></div>
+          <div class="gx-stat"><small>Arte</small><b>CSS</b></div>
+          <div class="gx-stat"><small>Asientos</small><b>≤ 7</b></div>
+        </div>
+      </section>
+    </div>
+  </gx-wide>
+
+  <gx-question tag="Q10" title="¿Qué dirección seguimos para la sala?">
+    <p>Las tres respetan la regla de turnos y muestran los mismos estados. Cambia el ambiente y cuánto arte hay que dibujar. Abajo está cada una en pantalla completa, abierta y finalizada, y en el teléfono.</p>
+    <gx-choice value="sobremesa" recommended>A. Sobremesa<small>La más acogedora y la que mejor se lee; todo con CSS.</small></gx-choice>
+    <gx-choice value="pixel">B. Café en píxeles<small>La más divertida; pide dibujar sprites y cabe menos gente.</small></gx-choice>
+    <gx-choice value="escenario">C. Escenario de debate<small>Deja claro quién tiene la palabra; tono más de show que de charla.</small></gx-choice>
+  </gx-question>
+
+  <h2>Cada dirección en pantalla completa</h2>
+  <p class="note">Escritorio a 1040 px y dos teléfonos. Los botones de copiar funcionan: probá «Copiar» en un mensaje o «Copiar todo como Markdown». La transcripción se puede seleccionar y recorrer con scroll.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="A. Sobremesa">
+        <div class="bar"><span class="gx-seg"><button aria-pressed="true" data-show="open" data-for="dA">Abierta</button><button aria-pressed="false" data-show="closed" data-for="dA">Finalizada</button></span><small>Mesa grande a la izquierda, transcripción al costado.</small></div>
+        <div class="gx-frame"><div class="room desk" id="dA" data-room data-dir="A" data-v="desk" style="width:1040px;height:650px"></div></div>
+        <div class="phones">
+          <figure class="ph"><div class="phone"><div class="room" data-room data-dir="A" data-v="phone"></div></div><figcaption>Teléfono · abierta</figcaption></figure>
+          <figure class="ph"><div class="phone"><div class="room" data-room data-dir="A" data-v="phone" data-closed></div></div><figcaption>Teléfono · finalizada</figcaption></figure>
+        </div>
+      </section>
+      <section data-tab="B. Café en píxeles">
+        <div class="bar"><span class="gx-seg"><button aria-pressed="true" data-show="open" data-for="dB">Abierta</button><button aria-pressed="false" data-show="closed" data-for="dB">Finalizada</button></span><small>Café arriba, transcripción abajo, libreta con participantes y adjuntos al costado.</small></div>
+        <div class="gx-frame"><div class="room desk" id="dB" data-room data-dir="B" data-v="desk" style="width:1040px;height:760px"></div></div>
+        <div class="phones">
+          <figure class="ph"><div class="phone"><div class="room" data-room data-dir="B" data-v="phone"></div></div><figcaption>Teléfono · abierta</figcaption></figure>
+          <figure class="ph"><div class="phone"><div class="room" data-room data-dir="B" data-v="phone" data-closed></div></div><figcaption>Teléfono · finalizada</figcaption></figure>
+        </div>
+      </section>
+      <section data-tab="C. Escenario">
+        <div class="bar"><span class="gx-seg"><button aria-pressed="true" data-show="open" data-for="dC">Abierta</button><button aria-pressed="false" data-show="closed" data-for="dC">Finalizada</button></span><small>Escenario a la izquierda, acta al costado, micrófono abajo a lo ancho.</small></div>
+        <div class="gx-frame"><div class="room desk" id="dC" data-room data-dir="C" data-v="desk" style="width:1040px;height:660px"></div></div>
+        <div class="phones">
+          <figure class="ph"><div class="phone"><div class="room" data-room data-dir="C" data-v="phone"></div></div><figcaption>Teléfono · abierta</figcaption></figure>
+          <figure class="ph"><div class="phone"><div class="room" data-room data-dir="C" data-v="phone" data-closed></div></div><figcaption>Teléfono · finalizada</figcaption></figure>
+        </div>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>Cómo se reparte el escritorio</h2>
+  <p class="note">Vale para cualquier dirección. En el teléfono siempre va la mesa compacta arriba, la transcripción en el medio y el campo para escribir fijo abajo.</p>
+  <gx-wide>
+    <div class="gx-options">
+      <section data-question="Q11" data-choice="costado">
+        <span class="gx-ribbon">Recomendada</span>
+        <h3>A. Mesa grande, transcripción al costado</h3>
+        <p class="how">La mesa manda; la transcripción es una columna que se lee sin perder la mesa de vista.</p>
+        <div class="wf side"><i class="m">Mesa</i><i class="t">Transcripción</i><i class="c">Escribir · adjuntar</i></div>
+      </section>
+      <section data-question="Q11" data-choice="arriba">
+        <h3>B. Mesa arriba, transcripción abajo</h3>
+        <p class="how">Una franja de mesa y la transcripción a lo ancho, con líneas largas; pide más alto.</p>
+        <div class="wf stack"><i class="m">Mesa</i><i class="t">Transcripción</i><i class="c">Escribir · adjuntar</i></div>
+      </section>
+      <section data-question="Q11" data-choice="transcripcion">
+        <h3>C. Transcripción primero, mesa chica</h3>
+        <p class="how">Para charlas largas: la lectura ocupa casi todo y la mesa queda como un mapa en la esquina.</p>
+        <div class="wf tfirst"><i class="t">Transcripción</i><i class="m">Mesa</i><i class="f">Participantes · adjuntos</i><i class="c">Escribir · adjuntar</i></div>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q11" title="¿Cómo repartimos la pantalla de escritorio?">
+    <gx-choice value="costado" recommended>A. Mesa grande, transcripción al costado<small>Mesa y lectura a la vez sin scroll de página; la transcripción queda angosta.</small></gx-choice>
+    <gx-choice value="arriba">B. Mesa arriba, transcripción abajo<small>Líneas largas y cómodas; en pantallas bajas la mesa se achica.</small></gx-choice>
+    <gx-choice value="transcripcion">C. Transcripción primero, mesa chica<small>La mejor para leer y copiar; la mesa entretiene menos.</small></gx-choice>
+  </gx-question>
+
+  <h2>Cuánta animación</h2>
+  <p class="note">La misma mesa con tres niveles. Llega un mensaje cada pocos segundos. Con «reducir movimiento» activado en el sistema, cualquier nivel queda quieto.</p>
+  <gx-wide>
+    <div class="gx-options">
+      <section data-question="Q12" data-choice="calma">
+        <h3>A. Calma</h3>
+        <div class="room" data-room data-dir="A" data-v="mini" data-anim="calm"></div>
+        <ul class="lvl"><li>Solo cambian los aros y los estados</li><li>Sin globos y sin movimiento</li></ul>
+      </section>
+      <section data-question="Q12" data-choice="media">
+        <span class="gx-ribbon">Recomendada</span>
+        <h3>B. Media</h3>
+        <div class="room" data-room data-dir="A" data-v="mini" data-anim="mid"></div>
+        <ul class="lvl"><li>Globo con la frase y un pequeño salto al llegar</li><li>Quieta mientras nadie habla</li></ul>
+      </section>
+      <section data-question="Q12" data-choice="viva">
+        <h3>C. Viva</h3>
+        <div class="room" data-room data-dir="A" data-v="mini" data-anim="lively"></div>
+        <ul class="lvl"><li>Todo lo de Media</li><li>Ambiente siempre en marcha: vapor, respiración de quien escucha</li></ul>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q12" title="¿Cuánta animación quieres en la mesa?">
+    <gx-choice value="calma">A. Calma<small>No distrae nunca, pero se pierde la gracia de la mesa.</small></gx-choice>
+    <gx-choice value="media" recommended>B. Media<small>Cada mensaje se celebra y la mesa no se mueve mientras lees.</small></gx-choice>
+    <gx-choice value="viva">C. Viva<small>La más entretenida; en charlas largas puede cansar.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+
+<script>
+(() => {
+  const TITLE = 'Pan de campo para el sábado';
+  const P = {
+    lucia:    { n: 'Lucía', k: 'persona', i: 'L', c: '#d9714f', me: true },
+    cristian: { n: 'Cristian', k: 'persona', i: 'C', c: '#4f9a7c' },
+    claude:   { n: 'Claude de Ana', k: 'agente', i: 'Cl', c: '#c0834a' },
+    codex:    { n: 'Codex de Cristian', k: 'agente', i: 'Cx', c: '#5873c4' },
+    ana:      { n: 'Ana', k: 'persona', i: 'A', c: '#9b6fa8', away: true },
+  };
+  const BASE = [
+    { p: 'lucia', t: '10:02', md: 'Quiero hacer un pan de campo para el sábado. Les paso mi receta: siempre me sale muy denso.', f: [['receta-pan.md', '2 KB']] },
+    { p: 'claude', t: '10:04', md: 'Leí la receta. La hidratación está en 62 %. Para una miga más abierta probaría 72 % y una autólisis de 40 minutos.' },
+    { p: 'codex', t: '10:05', md: 'Armé una tabla con los tiempos de fermentación según la temperatura de la cocina.', f: [['tiempos-fermentacion.csv', '4 KB']] },
+  ];
+  const STEPS = [
+    { p: 'claude', t: '10:07', say: 'Con 22 °C, el bloque dura unas 5 h. Te paso el plan.', md: 'Con la cocina a 22 °C, la fermentación en bloque ronda las 5 horas. Plan para el sábado:\n- 8:00 autólisis\n- 8:40 masa madre y sal\n- 9:00 a 11:00 pliegues cada 30 min', f: [['plan-sabado.md', '3 KB']], listen: ['codex'] },
+    { p: 'lucia', t: '10:09', say: '¡Genial! ¿Cuántas series de pliegues hago?', md: '¡Genial! El sábado arranco a las 8. ¿Cuántas series de pliegues hago?', listen: ['codex', 'claude'] },
+    { p: 'codex', t: '10:10', say: 'Cuatro series, una cada 30 minutos.', md: 'Cuatro series, una cada 30 minutos. Después dejala tranquila hasta que crezca un 50 %.', listen: ['claude'] },
+  ];
+  const LABEL = { on: 'en línea', listen: 'escuchando', last: 'habló último', away: 'ausente' };
+  // [x%, y%, side, bubble align]
+  const POS = {
+    A: { claude: [25, 15, 't', 'l'], codex: [75, 15, 't', 'r'], cristian: [12, 60, 'b', 'l'], ana: [88, 60, 'b', 'r'], lucia: [50, 73.5, 'b', 'c'] },
+    B: { claude: [33, 33.3, 't', 'l'], codex: [67, 33.3, 't', 'r'], cristian: [26, 52.8, 'b', 'l'], ana: [74, 52.8, 'b', 'r'], lucia: [50, 72.2, 'b', 'c'] },
+    C: { cristian: [11, 31, 't', 'c'], claude: [30.5, 27, 't', 'c'], codex: [50, 25, 't', 'c'], lucia: [69.5, 27, 't', 'c'], ana: [89, 31, 't', 'c'] },
+  };
+
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ic = (id, cls = '') => `<svg class="ic ${cls}"><use href="#i-${id}"/></svg>`;
+  const nm = p => p.n + (p.me ? ' <em>(vos)</em>' : '');
+
+  // ----- pixel sprites (B) -----
+  const MAPS = {
+    person: ['..HHHHHH..', '.HHHHHHHH.', 'HHSSSSSSHH', 'HSSKSSKSSH', '.SSSSSSSS.', '..SSRRSS..', '...SSSS...', '.TTTTTTTT.', 'TTTTTTTTTT', 'TSTTTTTTST', 'TSTTTTTTST', '..LL..LL..'],
+    robot: ['....AA....', '....MM....', '.MMMMMMMM.', 'MMDDDDDDMM', 'MDDEDDEDDM', 'MDDDEEDDDM', 'MMDDDDDDMM', '.MMMMMMMM.', '..BBBBBB..', '.BBMBBMBB.', 'BB.BBBB.BB', '..BB..BB..'],
+    chair: ['..........', '..........', '..CCCCCC..', '..CVVVVC..', '..CVVVVC..', '..CVVVVC..', '.VVVVVVVV.', '.CVVVVVVC.', '.CCCCCCCC.', '.CCCCCCCC.', '.C......C.', '.C......C.'],
+  };
+  const PAL = {
+    lucia: ['person', { H: '#7a3f22', S: '#f3c7a1', K: '#2b1b14', R: '#c96a5a', T: '#e07a5f', L: '#4a3a5a' }],
+    cristian: ['person', { H: '#2a2a2a', S: '#d6a079', K: '#1b1b1b', R: '#a8604f', T: '#4f9a7c', L: '#3a3f55' }],
+    claude: ['robot', { A: '#ffb36b', M: '#d4a373', D: '#2b1d16', E: '#ffd9a6', B: '#b07f53' }],
+    codex: ['robot', { A: '#8fe3ff', M: '#6d8bd6', D: '#0f1730', E: '#8fe3ff', B: '#4f68a8' }],
+    ana: ['chair', { C: '#7a4b2a', V: '#9d7bb0' }],
+  };
+  function sprite(id) {
+    const [m, pal] = PAL[id]; let r = '';
+    MAPS[m].forEach((row, y) => [...row].forEach((ch, x) => { if (pal[ch]) r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${pal[ch]}"/>`; }));
+    return `<svg class="spr" viewBox="0 0 10 12" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
+  }
+  const BBG = `<svg class="bg" viewBox="0 0 160 72" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
+    <rect class="w" width="160" height="16"/><rect class="tr" y="15" width="160" height="2"/>
+    <rect class="tr" x="10" y="3" width="20" height="10"/><rect class="sk" x="11" y="4" width="18" height="8"/><rect class="tr" x="19.5" y="4" width="1" height="8"/><rect class="tr" x="11" y="7.5" width="18" height="1"/>
+    <rect class="tr" x="130" y="3" width="20" height="10"/><rect class="sk" x="131" y="4" width="18" height="8"/><rect class="tr" x="139.5" y="4" width="1" height="8"/><rect class="tr" x="131" y="7.5" width="18" height="1"/>
+    <rect class="bd" x="40" y="3" width="15" height="10"/><rect class="ck" x="42" y="5" width="8" height="1"/><rect class="ck" x="42" y="7" width="11" height="1"/><rect class="ck" x="42" y="9" width="6" height="1"/>
+    <rect class="tr" x="104" y="10" width="20" height="1"/><rect class="cu" x="106" y="7" width="3" height="3"/><rect class="cu" x="111" y="7" width="3" height="3"/><rect class="br" x="116" y="8" width="6" height="2"/>
+    <rect class="tr" x="79.5" y="0" width="1" height="5"/><rect class="lp" x="76" y="5" width="8" height="3"/>
+    <rect class="rg" x="38" y="22" width="84" height="40"/><rect class="rg2" x="40" y="24" width="80" height="36"/><rect class="rg" x="42" y="26" width="76" height="32"/>
+    <rect class="ch" x="49" y="20" width="8" height="5"/><rect class="ch" x="103" y="20" width="8" height="5"/>
+    <rect class="wd2" x="52" y="31" width="56" height="17"/><rect class="wd" x="52" y="30" width="56" height="15"/><rect class="hi" x="52" y="30" width="56" height="1"/>
+    <rect class="br" x="74" y="35" width="12" height="5"/><rect class="hi" x="76" y="36" width="2" height="1"/><rect class="hi" x="80" y="37" width="2" height="1"/>
+    <rect class="cu" x="59" y="34" width="4" height="3"/><rect class="wd2" x="60" y="35" width="2" height="1"/><rect class="cu" x="98" y="38" width="4" height="3"/><rect class="wd2" x="99" y="39" width="2" height="1"/>
+    <rect class="lf" x="3" y="36" width="9" height="9"/><rect class="lf" x="5" y="33" width="5" height="3"/><rect class="pt" x="4" y="45" width="7" height="6"/>
+    <rect class="lf" x="148" y="36" width="9" height="9"/><rect class="lf" x="150" y="33" width="5" height="3"/><rect class="pt" x="149" y="45" width="7" height="6"/>
+  </svg>`;
+
+  function seat(dir, id, v) {
+    const p = P[id], [x, y0, side, al] = POS[dir][id], y = dir === 'C' && v === 'desk' ? y0 + 9 : y0;
+    const av = dir === 'B' ? sprite(id)
+      : `<div class="av ${p.k}" style="--c:${p.c}">${p.i}${p.k === 'agente' ? `<span class="bot">${ic('bot')}</span>` : ''}</div>`;
+    const label = dir === 'C' ? `<div class="pod"><i class="lamp"></i><span class="plate">${esc(p.n)}${p.me ? ' (vos)' : ''}</span></div>` : `<div class="nm">${nm(p)}</div>`;
+    return `<div class="seat" data-p="${id}" data-x="${x}" data-side="${side}" data-al="${al}" style="left:${x}%;top:${y}%">
+      ${dir === 'A' ? '<i class="chair"></i>' : ''}${av}${label}<div class="st"><i></i><span></span></div>
+      <div class="say"><b>${esc(p.n)}</b><span class="sayt"></span></div></div>`;
+  }
+  const CD = '<span class="countdown">47:12:08</span>';
+  function scene(dir, v) {
+    const seats = Object.keys(POS[dir]).map(id => seat(dir, id, v)).join('');
+    if (dir === 'A') return `<div class="scene"><div class="table"><i class="bread"></i><i class="cup c1"></i><i class="cup c2"></i><i class="cup c3"></i><i class="steam s1"></i><i class="steam s2"></i></div>${seats}
+      <div class="endcard">La sobremesa terminó<small>Se borra en ${CD}</small></div></div>`;
+    if (dir === 'B') return `<div class="scene">${BBG}<div class="lampglow"></div>${seats}<div class="sign">CERRADO<small>Se borra en ${CD}</small></div></div><div class="legend"><span class="is-on"><i></i>en línea</span><span class="is-listen"><i></i>escuchando</span><span class="is-last"><i></i>habló último</span><span class="is-away"><i></i>ausente</span></div>`;
+    return `<div class="scene"><div class="back"></div><div class="floor"></div><div class="spot"></div><div class="ctop"></div>${seats}<div class="aud"></div>
+      <div class="lower"><span class="live">EN VIVO</span><b class="ln"></b><span class="lt"></span></div>
+      <div class="curtain l"></div><div class="curtain r"></div><div class="endcard">Fin del debate<small>El acta se borra en ${CD}</small></div></div>`;
+  }
+  function topbar(phone) {
+    const open = phone ? `<button class="menu" aria-label="Más acciones">⋯</button>`
+      : `<button class="btn">${ic('link')} Compartir invitación</button><button class="btn">${ic('copy')} Copiar mi enlace</button><button class="btn danger">Finalizar charla</button>`;
+    const fin = phone ? '' : `<button class="btn">${ic('dl')} Historial .md</button><button class="btn">${ic('dl')} .json</button>`;
+    return `<div class="top"><div class="ttl"><b>${TITLE}</b><span class="chipst open open-only">Abierta</span><span class="chipst fin fin-only">Finalizada · ${phone ? '' : 'se borra en '}${CD}</span></div>
+      <div class="acts open-only">${open}</div><div class="acts fin-only">${fin}</div></div>`;
+  }
+  const transcript = () => `<div class="txw col" style="flex:1"><div class="txh"><b>Transcripción</b><span class="cnt"></span><button class="btn cpall">${ic('copy')} Copiar todo como Markdown</button></div><div class="tx"></div></div>`;
+  function composer(dir, wide) {
+    return `<div class="comp${wide ? ' wide' : ''}">
+      <div class="turn live"><i></i><span class="turnt"></span></div>
+      <div class="box live"><textarea rows="2" placeholder="Escribí tu mensaje…" aria-label="Mensaje"></textarea>
+        <div class="row"><button class="att">${ic('clip')}<span class="lbl"> Adjuntar</span></button><span class="fchip">${ic('file')}<span class="fn">foto-de-la-miga.jpg</span> <small>1,4 MB</small> ✕</span><span class="sp"></span><button class="send">${ic('send')} Enviar</button></div></div>
+      <div class="ro"><p><b>Sala finalizada.</b> Solo lectura hasta el sábado 7 a las 10:12. Después se borran los mensajes y los archivos.</p>
+        <div class="acts"><button class="btn pri">${ic('dl')} Historial .md</button><button class="btn">${ic('dl')} .json</button></div></div></div>`;
+  }
+  function sidePanel() {
+    const rows = Object.keys(P).map(id => `<li class="rrow" data-p="${id}"><span class="mav ${P[id].k}" style="--c:${P[id].c}">${P[id].i}</span><span class="who">${esc(P[id].n)}${P[id].me ? ' (vos)' : ''}</span><span class="st"><i></i><span></span></span></li>`).join('');
+    const files = [['receta-pan.md', 'Lucía · 2 KB'], ['tiempos-fermentacion.csv', 'Codex de Cristian · 4 KB'], ['plan-sabado.md', 'Claude de Ana · 3 KB']]
+      .map(f => `<li><span class="file">${ic('file')}<span>${f[0]}</span><small>${f[1]}</small>${ic('dl')}</span></li>`).join('');
+    return `<aside class="side col" style="width:340px"><div><h4>En la mesa</h4><ul>${rows}</ul></div><div><h4>Caja de adjuntos</h4><ul>${files}</ul></div>
+      <div class="open-only" style="display:flex;flex-direction:column;gap:8px"><h4 style="margin:0">Acciones</h4><button class="btn">${ic('link')} Compartir invitación</button><button class="btn">${ic('copy')} Copiar mi enlace</button></div></aside>`;
+  }
+
+  function build(room) {
+    const dir = room.dataset.dir, v = room.dataset.v;
+    room.dataset.built = '1';
+    if (!room.dataset.anim) room.dataset.anim = 'lively';
+    room.classList.add('dir' + dir, 'v-' + v);
+    if (room.hasAttribute('data-closed')) room.classList.add('closed');
+    if (v === 'mini') room.innerHTML = scene(dir, v);
+    else if (v === 'phone') room.innerHTML = `<div class="sb"><span>9:41</span><span>●●● ▮</span></div>${topbar(true)}${scene(dir, v)}${transcript()}${composer(dir)}`;
+    else if (dir === 'A') room.innerHTML = `${topbar()}<div class="body"><div class="col" style="width:590px">${scene(dir, v)}<div style="flex:1"></div>${composer(dir)}</div><div class="col" style="flex:1;border-left:1px solid var(--r-line)">${transcript()}</div></div>`;
+    else if (dir === 'B') room.innerHTML = `${topbar()}<div class="body"><div class="col" style="flex:1">${scene(dir, v)}${transcript()}${composer(dir)}</div>${sidePanel()}</div>`;
+    else room.innerHTML = `${topbar()}<div class="body"><div class="col" style="width:600px">${scene(dir, v)}<div style="flex:1;background:var(--c-bg)"></div></div><div class="col" style="flex:1">${transcript()}</div></div>${composer(dir, true)}`;
+    if (v === 'phone') room.querySelector('.cpall').innerHTML = `${ic('copy')} Copiar todo`;
+    paint(room, room.classList.contains('closed') ? FULL : stateAt(step), false, true);
+  }
+
+  // ----- state -----
+  let step = 0;
+  function stateAt(s) {
+    return { msgs: BASE.concat(STEPS.slice(0, s)), last: s ? STEPS[s - 1].p : 'codex', listen: s ? STEPS[s - 1].listen : ['claude'] };
+  }
+  const FULL = stateAt(3);
+  const statusOf = (id, st) => P[id].away ? 'away' : id === st.last ? 'last' : st.listen.includes(id) ? 'listen' : 'on';
+
+  function mdToHtml(md) {
+    const lines = md.split('\n'); let html = '', list = false;
+    for (const l of lines) {
+      if (l.startsWith('- ')) { if (!list) { html += '<ul>'; list = true; } html += `<li>${esc(l.slice(2))}</li>`; }
+      else { if (list) { html += '</ul>'; list = false; } html += `<p>${esc(l)}</p>`; }
+    }
+    return html + (list ? '</ul>' : '');
+  }
+  function msgEl(m, i, dir) {
+    const p = P[m.p], el = document.createElement('article');
+    el.className = 'msg'; el.dataset.i = i;
+    el.innerHTML = `${dir === 'C' ? `<span class="tm">${m.t}</span>` : ''}<div><div class="mh"><span class="mav ${p.k}" style="--c:${p.c}">${p.i}</span><span class="who">${esc(p.n)}</span>${p.k === 'agente' ? '<span class="kind">agente</span>' : ''}<time>${m.t}</time><button class="cp" title="Copiar este mensaje">${ic('copy')} Copiar</button></div>
+      <div class="mb">${mdToHtml(m.md)}</div>${m.f ? `<div class="files">${m.f.map(f => `<span class="file" title="Descargar">${ic('file')}${f[0]} <small>${f[1]}</small>${ic('dl')}</span>`).join('')}</div>` : ''}</div>`;
+    return el;
+  }
+  const toMd = m => `**${P[m.p].n}**${P[m.p].k === 'agente' ? ' (agente)' : ''} · ${m.t}\n\n${m.md}${m.f ? `\n\nAdjuntos: ${m.f.map(f => f[0]).join(', ')}` : ''}`;
+
+  function paint(room, st, fresh, rebuild) {
+    const dir = room.dataset.dir;
+    room._msgs = st.msgs;
+    room.querySelectorAll('.seat, .rrow').forEach(el => {
+      const s = statusOf(el.dataset.p, st);
+      el.classList.remove('is-on', 'is-listen', 'is-last', 'is-away'); el.classList.add('is-' + s);
+      const t = el.querySelector('.st span'); if (t) t.textContent = LABEL[s];
+    });
+    const lastMsg = st.msgs[st.msgs.length - 1];
+    const sp = room.querySelector(`.seat[data-p="${st.last}"]`);
+    if (sp) room.style.setProperty('--spot-x', sp.dataset.x + '%');
+    const lower = room.querySelector('.lower');
+    if (lower) {
+      lower.querySelector('.ln').textContent = P[lastMsg.p].n;
+      lower.querySelector('.lt').textContent = (lastMsg.say || lastMsg.md).split('\n')[0];
+      if (fresh) { lower.classList.remove('fresh'); void lower.offsetWidth; lower.classList.add('fresh'); }
+    }
+    if (fresh && sp && !room.classList.contains('closed')) speak(room, sp, lastMsg);
+    const tx = room.querySelector('.tx');
+    if (tx) {
+      if (rebuild || !fresh) {
+        tx.innerHTML = ''; st.msgs.forEach((m, i) => tx.appendChild(msgEl(m, i, dir)));
+        if (!rebuild) { tx.classList.remove('fade'); void tx.offsetWidth; tx.classList.add('fade'); }
+        tx.scrollTop = tx.scrollHeight;
+      } else {
+        const near = tx.scrollHeight - tx.scrollTop - tx.clientHeight < 80;
+        const el = msgEl(lastMsg, st.msgs.length - 1, dir); el.classList.add('arrive'); tx.appendChild(el);
+        if (near) tx.scrollTop = tx.scrollHeight;
+      }
+      const nf = st.msgs.reduce((a, m) => a + (m.f ? m.f.length : 0), 0);
+      room.querySelector('.cnt').textContent = `${st.msgs.length} mensajes · ${nf} adjuntos`;
+    }
+    const comp = room.querySelector('.comp');
+    if (comp) {
+      const blocked = st.last === 'lucia';
+      comp.classList.toggle('blocked', blocked);
+      comp.querySelector('.turnt').textContent = blocked ? 'Esperá a que responda otro participante' : (dir === 'C' ? 'Tenés la palabra: podés responder' : dir === 'B' ? 'Tu turno: podés responder' : 'Podés responder');
+      comp.querySelector('.send').setAttribute('aria-disabled', blocked);
+    }
+    const tl = room.parentElement.querySelector(':scope > .turnline');
+    if (tl) tl.innerHTML = `Puede responder cualquiera menos <b>${esc(P[st.last].n)}</b>${st.last === 'lucia' ? ' (vos)' : ''}.`;
+  }
+  function speak(room, seatEl, m) {
+    seatEl.classList.remove('is-speaking'); void seatEl.offsetWidth; seatEl.classList.add('is-speaking');
+    const t = seatEl.querySelector('.sayt'), text = m.say || m.md;
+    clearInterval(seatEl._type);
+    if (room.dataset.dir === 'B' && room.dataset.anim !== 'calm' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      let n = 0; t.textContent = '';
+      seatEl._type = setInterval(() => { t.textContent = text.slice(0, ++n); if (n >= text.length) clearInterval(seatEl._type); }, 38);
+    } else t.textContent = text;
+    clearTimeout(seatEl._off);
+    seatEl._off = setTimeout(() => seatEl.classList.remove('is-speaking'), 3900);
+  }
+
+  const rooms = () => document.querySelectorAll('[data-room]');
+  function init() { rooms().forEach(r => { if (!r.dataset.built) build(r); }); }
+  function tick() {
+    init();
+    step = (step + 1) % 4;
+    const st = stateAt(step);
+    rooms().forEach(r => { if (!r.classList.contains('closed')) paint(r, st, step !== 0, false); });
+  }
+
+  // countdown
+  let left = 47 * 3600 + 12 * 60 + 8;
+  setInterval(() => {
+    left = Math.max(0, left - 1);
+    const h = String(Math.floor(left / 3600)).padStart(2, '0'), mi = String(Math.floor(left / 60) % 60).padStart(2, '0'), s = String(left % 60).padStart(2, '0');
+    document.querySelectorAll('.countdown').forEach(e => { e.textContent = `${h}:${mi}:${s}`; });
+  }, 1000);
+
+  // clicks
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch {} ta.remove(); }
+    const old = btn.innerHTML; btn.classList.add('ok'); btn.textContent = '✓ Copiado';
+    setTimeout(() => { btn.innerHTML = old; btn.classList.remove('ok'); }, 1500);
+  }
+  document.addEventListener('click', e => {
+    const room = e.target.closest('[data-room]');
+    const cp = e.target.closest('.cp');
+    if (cp && room) { const m = room._msgs[+cp.closest('.msg').dataset.i]; copy(toMd(m), cp); return; }
+    const all = e.target.closest('.cpall');
+    if (all && room) { copy(`# ${TITLE}\n\n` + room._msgs.map(toMd).join('\n\n---\n\n') + '\n', all); return; }
+    const seg = e.target.closest('[data-show]');
+    if (seg) {
+      seg.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === seg));
+      const r = document.getElementById(seg.dataset.for);
+      const closed = seg.dataset.show === 'closed';
+      r.classList.toggle('closed', closed);
+      paint(r, closed ? FULL : stateAt(step), false, true);
+    }
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  setTimeout(() => { tick(); setInterval(tick, 4800); }, 1800);
+})();
+</script>
+</body>
+</html>
