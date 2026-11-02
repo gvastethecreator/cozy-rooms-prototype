@@ -53,19 +53,19 @@ export const ESTADO_HTTP: Record<CodigoError, number> = {
 };
 
 export const MENSAJE_ERROR: Record<CodigoError, string> = {
-  no_existe: "La sala no existe.",
-  no_autorizado: "El enlace personal no es válido para esta sala.",
-  no_es_tu_turno: "No es tu turno: esperá a que responda otro participante.",
-  sala_finalizada: "La charla está finalizada: la sala es de solo lectura.",
-  sala_llena: "La sala ya tiene el máximo de participantes.",
-  solo_creador: "Solo el creador puede finalizar la charla.",
-  datos_invalidos: "Datos inválidos.",
-  limite_superado: "Se superó un límite de tamaño o cantidad.",
-  adjunto_invalido: "Algún adjunto no existe, no es tuyo, no terminó de subirse o ya está en otro mensaje.",
-  subida_vencida: "La subida venció o ya se usó.",
-  firma_invalida: "La URL firmada no es válida o venció.",
-  demasiadas_salas: "Demasiadas salas creadas desde esta IP. Probá más tarde.",
-  turnstile_fallido: "No se pudo verificar que seas una persona.",
+  no_existe: "This room does not exist.",
+  no_autorizado: "This personal link is not valid for this room.",
+  no_es_tu_turno: "It is not your turn. Wait for another participant to reply.",
+  sala_finalizada: "The conversation has ended. This room is read-only.",
+  sala_llena: "This room has reached its participant limit.",
+  solo_creador: "Only the creator can end the conversation.",
+  datos_invalidos: "Invalid information.",
+  limite_superado: "A size or quantity limit has been exceeded.",
+  adjunto_invalido: "An attachment is missing, belongs to someone else, has not finished uploading, or is already used in another message.",
+  subida_vencida: "This upload has expired or has already been used.",
+  firma_invalida: "This signed URL is invalid or has expired.",
+  demasiadas_salas: "Too many rooms have been created from this IP address. Please try again later.",
+  turnstile_fallido: "Could not verify that you are a person.",
 };
 
 export type Fallo = { ok: false; error: CodigoError };

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Escena } from './datos';
 import { cuadroDe, insignia, type Estado, type Hoja, type NombreVista } from './personajes';
 import { ESCENAS, type Lugar, type Sala } from './salas';
+import { CRT_FRAGMENT } from './crt';
 
 export type Marca = 'ultimo' | 'escuchando' | 'ausente' | null;
 export type Figura = { id: string; nombre: string; agente: string | null; hoja: Hoja; marca: Marca; estado: Estado; yo: boolean };
@@ -14,8 +15,7 @@ export const CONFIG = {
   elevacion: numero('elevacion', 31),   // grados sobre el horizonte
   pixel: numero('pixel', 0),            // píxeles CSS por píxel del render; 0 = automático (~430 de ancho)
   dither: 0.035,
-  altoPersonaje: 1.2,                   // alto del cuadro de los provisorios (llenan el cuadro)
-  altoReal: 1.85,                       // alto del cuadro de 64 px de los personajes reales (dejan margen)
+  altoReal: 1.3,                        // cuadro completo: ocho plazas separadas en las cuatro vistas
 };
 
 function numero(nombre: string, porDefecto: number) {
@@ -26,6 +26,29 @@ function numero(nombre: string, porDefecto: number) {
 const CAPA_PERSONAJES = 1;
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+
+const VERT_PERSONAJE = /* glsl */ `
+uniform vec2 uApoyo, uMira;
+uniform float uAlto, uAncho, uPie, uAvance;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  float bajo = 1.0 - uv.y - uApoyo.y;
+  float longitud = uPie - uApoyo.y;
+  float rodilla = min(4.0, max(1.0, floor(longitud * 64.0 * 0.4))) / 64.0;
+  float muslo = clamp(bajo / rodilla, 0.0, 1.0);
+  float pierna = max(0.0, bajo - rodilla) / (longitud - rodilla);
+  // Thigh rests above the cushion; the shin drops only after the knee clears its edge.
+  float altura = max(-bajo, 0.0) - pierna * longitud + 0.012 * muslo * (1.0 - min(pierna, 1.0));
+  vec3 p = vec3((uv.x - uApoyo.x) * uAncho, altura * uAlto, 0.0);
+  vec4 mundo = modelMatrix * vec4(p, 1.0);
+  vec2 der = normalize(modelMatrix[0].xz);
+  vec2 transversal = vec2(uMira.y, -uMira.x);
+  if (dot(transversal, der) < 0.0) transversal = -transversal;
+  // Both knees share the real chair edge, including the leg farther from the camera.
+  mundo.xz += (uMira * uAvance + (transversal - der) * p.x) * muslo;
+  gl_Position = projectionMatrix * viewMatrix * mundo;
+}`;
 
 const FRAG_PERSONAJE = /* glsl */ `
 uniform sampler2D uMapa; uniform vec4 uRect; uniform float uEspejo, uModoNormal, uBrillo, uApagado;
@@ -108,9 +131,12 @@ export class Escena3D implements Escenario {
   private mundo = new THREE.Scene();
   private rtColor = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   private rtNormal = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(1, 1) });
+  private rtPost = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   private normalMat = new THREE.MeshNormalMaterial();
   private post: THREE.ShaderMaterial;
   private postEscena = new THREE.Scene();
+  private crtEscena = new THREE.Scene();
+  private crtMaterial: THREE.ShaderMaterial;
   private postCamara = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private sala: Sala | null = null;
   private personajes = new Map<string, Personaje>();
@@ -125,6 +151,7 @@ export class Escena3D implements Escenario {
   private raf = 0;
   private obs: ResizeObserver;
   movimiento = () => true;
+  crt = true;
 
   constructor(private marco: HTMLElement, lienzo: HTMLCanvasElement, private capa: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: 'high-performance' });
@@ -140,6 +167,11 @@ export class Escena3D implements Escenario {
       },
     });
     this.postEscena.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post));
+    this.crtMaterial = new THREE.ShaderMaterial({
+      vertexShader: VERT, fragmentShader: CRT_FRAGMENT,
+      uniforms: { tImage: { value: this.rtPost.texture }, uSourceSize: { value: new THREE.Vector2() }, uEnabled: { value: 1 } },
+    });
+    this.crtEscena.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.crtMaterial));
     this.globo = document.createElement('div');
     this.globo.className = 'globo';
     capa.append(this.globo);
@@ -198,6 +230,12 @@ export class Escena3D implements Escenario {
   destruir() {
     cancelAnimationFrame(this.raf);
     this.obs.disconnect();
+    this.rtColor.dispose();
+    this.rtNormal.dispose();
+    this.rtPost.dispose();
+    this.post.dispose();
+    this.crtMaterial.dispose();
+    for (const scene of [this.postEscena, this.crtEscena]) scene.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     this.renderer.dispose();
     this.capa.innerHTML = '';
   }
@@ -244,12 +282,17 @@ export class Escena3D implements Escenario {
   }
 
   private crearPersonaje(f: Figura): Personaje {
-    const h = f.hoja, alto = altoDe(h), ancho = alto * h.cuadro[0] / h.cuadro[1];
-    const geo = new THREE.PlaneGeometry(ancho, alto);
-    geo.translate(-(h.pivote[0] - 0.5) * ancho, (h.pivote[1] - 0.5) * alto, 0);
+    const h = f.hoja, alto = CONFIG.altoReal, ancho = alto * h.cuadro[0] / h.cuadro[1];
+    // Each pixel row can bend at the measured pelvis; the upper body stays a billboard.
+    const geo = new THREE.PlaneGeometry(1, 1, 1, h.cuadro[1]);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), alto * 2);
     const mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG_PERSONAJE, blending: THREE.NoBlending, side: THREE.DoubleSide,
-      uniforms: { uMapa: { value: this.textura(h) }, uRect: { value: new THREE.Vector4() }, uEspejo: { value: 0 }, uModoNormal: { value: 0 }, uBrillo: { value: 0 }, uApagado: { value: 0 } },
+      vertexShader: VERT_PERSONAJE, fragmentShader: FRAG_PERSONAJE, blending: THREE.NoBlending, side: THREE.DoubleSide,
+      uniforms: {
+        uMapa: { value: this.textura(h) }, uRect: { value: new THREE.Vector4() }, uEspejo: { value: 0 }, uModoNormal: { value: 0 }, uBrillo: { value: 0 }, uApagado: { value: 0 },
+        uApoyo: { value: new THREE.Vector2() }, uMira: { value: new THREE.Vector2() },
+        uAlto: { value: alto }, uAncho: { value: ancho }, uPie: { value: h.pivote[1] }, uAvance: { value: 0 },
+      },
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.layers.set(CAPA_PERSONAJES);
@@ -283,9 +326,11 @@ export class Escena3D implements Escenario {
     const w = Math.max(64, Math.floor((caja.clientWidth * dpr) / s));
     const h = Math.max(64, Math.floor((caja.clientHeight * dpr) / s));
     this.baja = { ...this.baja, w, h, s };
-    this.renderer.setSize(w, h, false);
+    this.renderer.setSize(w * s, h * s, false);
     this.rtColor.setSize(w, h);
     this.rtNormal.setSize(w, h);
+    this.rtPost.setSize(w, h);
+    this.crtMaterial.uniforms.uSourceSize.value.set(w, h);
     this.post.uniforms.uRes.value.set(w, h);
     this.marco.style.width = `${(w * s) / dpr}px`;
     this.marco.style.height = `${(h * s) / dpr}px`;
@@ -349,6 +394,11 @@ export class Escena3D implements Escenario {
       const frente = p.lugar.mira.dot(haciaCam);
       const vista: NombreVista = frente >= 0.7 ? 'frente' : frente <= -0.7 ? 'espalda' : p.lugar.mira.dot(der) > 0 ? 'derecha' : 'izquierda';
       const { col, fila, espejo } = cuadroDe(f.hoja, vista, f.estado, mov ? t : 0);
+      const apoyo = f.hoja.apoyo[vista].punto;
+      p.mat.uniforms.uApoyo.value.set(...apoyo);
+      p.mat.uniforms.uMira.value.copy(p.lugar.mira);
+      const avanceCadera = p.lugar.frente * 0.45;
+      p.mat.uniforms.uAvance.value = p.lugar.frente - avanceCadera + 0.04;
       const img = f.hoja.imagen, [cw, ch] = f.hoja.cuadro;
       p.mat.uniforms.uRect.value.set((col * cw) / img.width, 1 - ((fila + 1) * ch) / img.height, cw / img.width, ch / img.height);
       p.mat.uniforms.uEspejo.value = espejo ? 1 : 0;
@@ -357,7 +407,10 @@ export class Escena3D implements Escenario {
       p.mat.uniforms.uApagado.value = f.estado === 'ausente' ? 1 : 0;
       p.mesh.rotation.y = this.az;
       p.mesh.scale.y = 1 / Math.cos(e);
-      p.mesh.position.y = p.lugar.pos.y + (habla && mov ? Math.abs(Math.sin(t * 7)) * 0.07 : 0);
+      // The pelvis stays supported while the sprite's own talking frames animate.
+      p.mesh.position.copy(p.lugar.pos);
+      p.mesh.position.x += p.lugar.mira.x * avanceCadera;
+      p.mesh.position.z += p.lugar.mira.y * avanceCadera;
     }
   }
 
@@ -386,18 +439,20 @@ export class Escena3D implements Escenario {
     cam.layers.enableAll();
     this.mundo.background = fondo;
 
-    r.setRenderTarget(null);
+    r.setRenderTarget(this.rtPost);
     r.render(this.postEscena, this.postCamara);
+    this.crtMaterial.uniforms.uEnabled.value = this.crt ? 1 : 0;
+    r.setRenderTarget(null);
+    r.render(this.crtEscena, this.postCamara);
   }
 
   private ubicarCapa() {
     const { w, h, s } = this.baja, dpr = window.devicePixelRatio || 1, paso = s / dpr;
-    const e = THREE.MathUtils.degToRad(CONFIG.elevacion);
     const v = new THREE.Vector3();
     const enPantalla = (p: Personaje) => {
-      const [, py] = p.figura.hoja.pivote;
-      v.copy(p.mesh.position);
-      v.y += (py * altoDe(p.figura.hoja)) / Math.cos(e);
+      const apoyo = p.mat.uniforms.uApoyo.value as THREE.Vector2;
+      const ancho = p.mat.uniforms.uAncho.value as number;
+      v.set((0.5 - apoyo.x) * ancho, apoyo.y * CONFIG.altoReal, 0).applyMatrix4(p.mesh.matrixWorld);
       v.project(this.camara);
       return [Math.round(((v.x + 1) / 2) * w) * paso, Math.round(((1 - v.y) / 2) * h) * paso];
     };
@@ -418,8 +473,7 @@ export class Escena3D implements Escenario {
   }
 }
 
-const altoDe = (h: Hoja) => (h.provisorio ? CONFIG.altoPersonaje : CONFIG.altoReal);
-const corto = (n: string) => { const c = n.replace(/ de .*/, ''); return c.length > 14 ? c.slice(0, 13) + '…' : c; };
+const corto = (n: string) => n.length > 14 ? n.slice(0, 13) + '…' : n;
 
 function oklab([r, g, b]: number[]): [number, number, number] {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);

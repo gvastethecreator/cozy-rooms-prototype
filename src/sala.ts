@@ -239,7 +239,7 @@ export class Sala extends DurableObject<Env> {
       estado: s.estado,
       borrarEn: s.borrar_en,
       participantes: this.sql
-        .exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes ORDER BY creado_en`)
+        .exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes ORDER BY creado_en, rowid`)
         .toArray()
         .map((p) => this.publico(p)),
       plazoAusente: this.ausenteMs,
@@ -259,7 +259,7 @@ export class Sala extends DurableObject<Env> {
     if (!ESCENAS.includes(escenaSala as Escena)) return fallo("datos_invalidos");
     const perfilCreador = validarPerfil(perfil);
     if (!perfilCreador) return fallo("datos_invalidos");
-    const nombreCreador = nombre === undefined || nombre === "" ? "Creador" : nombre;
+    const nombreCreador = nombre === undefined || nombre === "" ? "Creator" : nombre;
     if (!textoValido(nombreCreador, LIMITES.nombre)) return fallo("datos_invalidos");
     const clave = aleatorio(32);
     const hash = await sha256(clave);
@@ -284,7 +284,10 @@ export class Sala extends DurableObject<Env> {
   async portada() {
     const s = this.sala();
     if (!s) return fallo("no_existe");
-    return { ok: true as const, titulo: s.titulo, escena: s.escena, estado: s.estado, borrarEn: s.borrar_en };
+    const personajes = this.sql
+      .exec<Pick<FilaParticipante, "id" | "personaje">>("SELECT id, personaje FROM participantes ORDER BY creado_en, rowid")
+      .toArray();
+    return { ok: true as const, titulo: s.titulo, escena: s.escena, estado: s.estado, borrarEn: s.borrar_en, personajes };
   }
 
   async entrar(nombre: unknown, perfil: Perfil) {
@@ -387,19 +390,32 @@ export class Sala extends DurableObject<Env> {
     return { ok: true, id };
   }
 
-  async prepararSubida(adjuntoId: string, participanteId: string) {
+  private revisarSubida(adjuntoId: string, participanteId: string, subido: number) {
     const s = this.sala();
     if (!s) return fallo("no_existe");
     if (s.estado !== "abierta") return fallo("sala_finalizada");
     const a = this.sql
       .exec<FilaAdjunto>("SELECT * FROM adjuntos WHERE id = ? AND autor = ?", adjuntoId, participanteId)
       .toArray()[0];
-    if (!a || a.subido || a.vence_en <= Date.now()) return fallo("subida_vencida");
+    if (!a || a.subido !== subido || a.vence_en <= Date.now()) return fallo("subida_vencida");
     return { ok: true as const };
   }
 
+  async prepararSubida(adjuntoId: string, participanteId: string) {
+    const listo = this.revisarSubida(adjuntoId, participanteId, 0);
+    if (!listo.ok) return listo;
+    // Sin await entre revisión y reserva: solo un PUT puede escribir la clave de R2.
+    this.sql.exec("UPDATE adjuntos SET subido = -1 WHERE id = ?", adjuntoId);
+    return listo;
+  }
+
+  async cancelarSubida(adjuntoId: string, participanteId: string) {
+    if (!this.sala()) return;
+    this.sql.exec("UPDATE adjuntos SET subido = 0 WHERE id = ? AND autor = ? AND subido = -1", adjuntoId, participanteId);
+  }
+
   async confirmarSubida(adjuntoId: string, participanteId: string, tamano: number) {
-    const listo = await this.prepararSubida(adjuntoId, participanteId);
+    const listo = this.revisarSubida(adjuntoId, participanteId, -1);
     if (!listo.ok) return listo;
     this.sql.exec("UPDATE adjuntos SET subido = 1, tamano = ? WHERE id = ?", tamano, adjuntoId);
     this.tocar(participanteId);
@@ -440,7 +456,7 @@ export class Sala extends DurableObject<Env> {
     if (new Set(ids).size !== ids.length) return fallo("adjunto_invalido");
     for (const id of ids) {
       const a = this.sql.exec<FilaAdjunto>("SELECT * FROM adjuntos WHERE id = ?", id).toArray()[0];
-      if (!a || a.autor !== yo.id || !a.subido || a.mensaje !== null) return fallo("adjunto_invalido");
+      if (!a || a.autor !== yo.id || a.subido !== 1 || a.mensaje !== null) return fallo("adjunto_invalido");
     }
     const n = this.sql
       .exec<{ n: number }>("INSERT INTO mensajes (autor, texto, creado_en) VALUES (?, ?, ?) RETURNING n", yo.id, texto, Date.now())
