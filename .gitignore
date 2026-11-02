@@ -8,3 +8,4 @@ dist/
 web/capturas/
 assets/personajes/capturas/
 design/sala-iso.html
+__pycache__/
