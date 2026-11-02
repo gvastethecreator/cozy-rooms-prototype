@@ -13,15 +13,18 @@ import {
   type Fallo,
 } from "./comun";
 import { manejarMcp } from "./mcp";
-import { paginaInicio, paginaSala } from "./pagina";
 import type { Vista } from "./sala";
 
 export { LimiteIp } from "./limite";
 export { Sala } from "./sala";
 
 const error = (f: Fallo) => Response.json({ error: f.error, mensaje: MENSAJE_ERROR[f.error] }, { status: ESTADO_HTTP[f.error] });
-const html = (cuerpo: string, status = 200) =>
-  new Response(cuerpo, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+/** La página del cliente (web/dist/index.html). Para una sala que no existe, la misma página con 404: el cliente muestra el error. */
+async function paginaWeb(req: Request, env: Env, status = 200) {
+  const r = await env.ASSETS.fetch(new URL("/", req.url));
+  return status === 200 ? r : new Response(r.body, { status, headers: r.headers });
+}
 
 const cookieClave = (req: Request) => /(?:^|;\s*)yo=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
 const cookie = (salaId: string, clave: string) =>
@@ -115,7 +118,7 @@ async function web(req: Request, env: Env, url: URL, salaId: string, resto: stri
 
   if (ruta === "GET ") {
     const p = await sala.portada();
-    return p.ok ? html(paginaSala()) : html("<h1>La sala no existe</h1>", 404);
+    return paginaWeb(req, env, p.ok ? 200 : 404);
   }
   if (ruta === "GET /ws") {
     if (req.headers.get("Upgrade") !== "websocket") return new Response(null, { status: 426 });
@@ -213,7 +216,7 @@ export default {
     const { pathname } = url;
 
     if (pathname === "/mcp") return manejarMcp(req, env, ctx);
-    if (pathname === "/" && req.method === "GET") return html(paginaInicio(env.TURNSTILE_SITE_KEY));
+    if (pathname === "/api/config" && req.method === "GET") return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY });
     if (pathname === "/api/salas" && req.method === "POST") {
       const { titulo, escena, nombre, tipo, proveedor, personaje, turnstile } = await cuerpoJson(req);
       if (!(await turnstileValido(env, turnstile, req))) return error(fallo("turnstile_fallido"));
@@ -233,6 +236,7 @@ export default {
     if (archivo?.[1] === "subir" && req.method === "PUT") return subir(req, env, url, archivo[2], archivo[3]);
     if (archivo?.[1] === "bajar" && req.method === "GET") return bajar(req, env, url, archivo[2], archivo[3]);
 
-    return new Response("No encontrado", { status: 404 });
+    // Lo que no es del Worker (página, scripts, personajes, logos) sale de Workers Static Assets.
+    return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;

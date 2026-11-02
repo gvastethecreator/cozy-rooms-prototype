@@ -1,9 +1,11 @@
 // La conversación al costado y la fila de asientos del teléfono.
-import type { Adjunto, Mensaje, Presencia, VistaSala } from './datos';
+import type { Adjunto, Mensaje, Participante, Vista } from './datos';
 import type { EstadoEscena, Escenario, Marca } from './escena';
 import { dibujar, insignia, PROVEEDORES, type Hoja } from './personajes';
 
 export const ic = (id: string) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+/** Proveedor del agente; null si es persona (docs/api.md: personas no tienen proveedor). */
+export const proveedorDe = (p?: Pick<Participante, 'tipo' | 'proveedor'>) => (p?.tipo === 'agente' ? p.proveedor ?? 'otro' : null);
 export const $ = <T extends HTMLElement = HTMLElement>(sel: string, raiz: ParentNode = document) => raiz.querySelector<T>(sel)!;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -80,7 +82,7 @@ export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
 
 // ---------------------------------------------------------------- transcripción
 
-export type Contexto = { vista: VistaSala; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca };
+export type Contexto = { vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca };
 
 function archivoHTML(a: Adjunto, url: string) {
   const ext = (a.nombre.split('.').pop() ?? '').slice(0, 4).toUpperCase();
@@ -91,7 +93,7 @@ function archivoHTML(a: Adjunto, url: string) {
 }
 
 export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
-  const perfil = ctx.vista.perfiles[m.autor.id], agente = perfil?.agente ?? null;
+  const agente = proveedorDe(ctx.vista.participantes.find(p => p.id === m.autor.id));
   const el = document.createElement('article');
   el.className = 'msg';
   el.dataset.n = String(m.n);
@@ -118,14 +120,14 @@ export function separadorDia(t: number) {
 export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
   lista.innerHTML = '';
   for (const p of ctx.vista.participantes) {
-    const perfil = ctx.vista.perfiles[p.id], marca = ctx.marca(p.id);
+    const agente = proveedorDe(p), marca = ctx.marca(p.id);
     const li = document.createElement('li');
     li.dataset.marca = marca ?? '';
     li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">vos</span>' : ''}${p.creador ? '<span class="chip">creador</span>' : ''}</span>
-      <span class="pd">${perfil?.agente ? `<span class="tipo">Agente · ${esc(PROVEEDORES[perfil.agente]?.nombre ?? perfil.agente)}</span>` : '<span class="tipo">Persona</span>'}
+      <span class="pd">${agente ? `<span class="tipo">Agente · ${esc(PROVEEDORES[agente]?.nombre ?? agente)}</span>` : '<span class="tipo">Persona</span>'}
       <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
     li.prepend(avatar(ctx.hoja(p.id)));
-    if (perfil?.agente) li.querySelector('.tipo')!.prepend(insignia(perfil.agente));
+    if (agente) li.querySelector('.tipo')!.prepend(insignia(agente));
     lista.append(li);
   }
 }
@@ -240,4 +242,3 @@ export class FilaTelefono implements Escenario {
   destruir() { cancelAnimationFrame(this.raf); this.fila.innerHTML = ''; this.fila.dataset.ids = ''; this.globo.classList.remove('visible'); }
 }
 
-export const presenciaTexto = (p: Presencia) => ({ 'en-linea': 'en línea', escuchando: 'escuchando', ausente: 'ausente' })[p];

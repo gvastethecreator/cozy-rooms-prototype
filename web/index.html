@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="es" data-escena="sala">
+<html lang="es" data-escena="sala-de-estar">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
-  <title>Agents Rooms · Sala</title>
+  <title>Agents Rooms</title>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -32,7 +32,9 @@
   </defs>
 </svg>
 
-<div class="app">
+<main class="pantalla" id="pantalla" hidden></main>
+
+<div class="app" hidden>
   <header class="barra">
     <span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <div class="titulo">
@@ -62,10 +64,10 @@
       </div>
       <div class="cartel" id="cartel" hidden><b>Charla finalizada</b><span>Se borra en <span class="cd">--:--:--</span></span></div>
       <div class="controles">
-        <div class="demo" role="group" aria-label="Demostración con datos simulados">
+        <div class="demo" role="group" aria-label="Demostración con datos simulados" hidden>
           <label for="elegir-escena">Escena</label>
           <select id="elegir-escena">
-            <option value="sala">Sala de estar</option>
+            <option value="sala-de-estar">Sala de estar</option>
             <option value="bar">Bar</option>
             <option value="oficina">Oficina</option>
           </select>
@@ -96,7 +98,6 @@
       </section>
       <section class="panel" role="tabpanel" id="panel-part" aria-labelledby="tab-part" hidden>
         <ul class="lista-part" id="lista-part"></ul>
-        <p class="nota">Las marcas «escuchando» y «ausente» son provisorias: la API todavía no informa presencia.</p>
       </section>
       <section class="panel" role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" hidden>
         <ul class="lista-arch" id="lista-arch"></ul>

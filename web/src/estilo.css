@@ -1,5 +1,5 @@
 /* Tokens por escena: salen de la paleta de cada una. Esquinas rectas, bordes de 2 px y sombras escalonadas. */
-:root, [data-escena="sala"] {
+:root, [data-escena="sala-de-estar"] {
   color-scheme: dark;
   --fondo: #170f17; --sup: #241823; --sup-2: #2f202c; --sup-3: #3c2936;
   --texto: #f4e6d4; --texto-2: #ccb59e; --borde: #4a3340; --borde-fuerte: #6b4a55;
@@ -235,7 +235,7 @@ li[data-marca="ausente"] .estado { color: var(--ausente); }
 }
 .aviso.visible { opacity: 1; translate: -50% 0; pointer-events: auto; }
 .aviso.malo { background: var(--peligro); color: #fff; }
-[data-escena="sala"] .aviso.malo, [data-escena="bar"] .aviso.malo { color: #1b0d0d; }
+[data-escena="sala-de-estar"] .aviso.malo, [data-escena="bar"] .aviso.malo { color: #1b0d0d; }
 .aviso input { width: 100%; padding: 4px 6px; background: #fff; color: #111; border: 1px solid #0006; font: 12px ui-monospace, Consolas, monospace; }
 
 dialog { max-width: min(440px, calc(100vw - 32px)); padding: 18px 18px 16px; background: var(--sup); color: var(--texto); border: 2px solid var(--borde-fuerte); box-shadow: 0 4px 0 #0008; }
@@ -254,8 +254,8 @@ dialog .fila-botones { justify-content: flex-end; }
   .acciones { gap: 4px; flex-wrap: nowrap; }
   .acciones .boton { min-height: 40px; min-width: 40px; padding: 6px; justify-content: center; }
   .acciones .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .cuerpo { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .escena { display: block; overflow: visible; border-bottom: 2px solid var(--borde); }
+  .cuerpo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .escena { display: block; place-items: stretch; overflow: visible; border-bottom: 2px solid var(--borde); }
   .marco, .controles { display: none; }
   .telefono { display: block; position: relative; }
   .cartel { position: static; translate: none; margin: 0 12px 10px; }
@@ -293,4 +293,61 @@ dialog .fila-botones { justify-content: flex-end; }
   .globo, .globo-fila { scale: 1 !important; transition: opacity .3s; }
   .msg.llega { animation: none; }
   .asiento.habla canvas { translate: none; }
+}
+
+/* ---------------------------------------------------------------- pantallas: inicio, entrada, enlaces, errores */
+.pantalla { min-height: 100dvh; display: grid; place-items: start center; padding: 32px 16px 48px; background: var(--fondo); }
+.tarjeta { width: min(560px, 100%); display: grid; gap: 14px; padding: 24px 24px 26px; background: var(--sup); border: 2px solid var(--borde-fuerte); box-shadow: 0 4px 0 var(--borde); }
+.tarjeta h1 { margin: 0; font-size: 26px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.tarjeta p { margin: 0; color: var(--texto-2); }
+.tarjeta .sobre { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--acento); }
+.tarjeta .lema { font-size: 15px; }
+.tarjeta form { display: grid; gap: 16px; }
+.campo { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.campo > span, .campo > legend { font-weight: 700; font-size: 14px; padding: 0; }
+.campo small { font-weight: 400; color: var(--texto-2); }
+.tarjeta input[type=text], .tarjeta input:not([type]), .tarjeta select, .fila-copia input {
+  width: 100%; min-height: 40px; padding: 6px 10px; background: var(--sup-2); border: 2px solid var(--borde-fuerte); border-radius: 0; color: var(--texto);
+}
+.tarjeta input::placeholder { color: var(--texto-2); opacity: .8; }
+.tarjeta input:focus-visible, .tarjeta select:focus-visible { outline: none; border-color: var(--acento); }
+.tarjeta select { appearance: auto; }
+
+.opciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.opciones.dos { grid-template-columns: 1fr 1fr; }
+.opcion { position: relative; display: flex; cursor: pointer; }
+.opcion input, .personaje input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.opcion > span { flex: 1; display: grid; gap: 2px; padding: 10px 12px; background: var(--sup-2); border: 2px solid var(--borde); }
+.opcion b { font-size: 14px; }
+.opcion small { color: var(--texto-2); font-size: 12px; }
+.opcion:hover > span { border-color: var(--borde-fuerte); }
+.opcion input:checked + span { border-color: var(--acento); background: var(--sup-3); box-shadow: 0 2px 0 color-mix(in oklab, var(--acento), #000 45%); }
+.opcion input:focus-visible + span, .personaje input:focus-visible ~ b { outline: 2px solid var(--acento-2); outline-offset: 2px; }
+
+.galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.personaje { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 4px 6px; background: var(--sup-2); border: 2px solid var(--borde); cursor: pointer; text-align: center; }
+.personaje:hover { border-color: var(--borde-fuerte); }
+.personaje:has(input:checked) { border-color: var(--acento); background: var(--sup-3); box-shadow: 0 2px 0 color-mix(in oklab, var(--acento), #000 45%); }
+.personaje b { font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+.personaje .lienzo, .personaje .azar { display: grid; place-items: center; width: 56px; height: 56px; }
+.personaje .av { width: 56px; height: 56px; image-rendering: pixelated; }
+.personaje .azar { font: 800 24px ui-monospace, Consolas, monospace; color: var(--acento-2); border: 2px dashed var(--borde-fuerte); }
+#campo-proveedor { position: relative; }
+.marca-prov { position: absolute; right: 12px; bottom: 11px; pointer-events: none; }
+.marca-prov .insignia { width: 18px; height: 18px; }
+.marca-prov .insignia img { width: 14px; height: 14px; }
+#campo-proveedor select { padding-right: 40px; }
+
+.turnstile { min-height: 65px; }
+.campo-copia { display: grid; gap: 4px; }
+.campo-copia label { font-weight: 700; font-size: 14px; }
+.campo-copia .ayuda { font-size: 13px; }
+.fila-copia { display: flex; gap: 8px; }
+.fila-copia input { font: 13px ui-monospace, Consolas, monospace; min-width: 0; }
+.tarjeta .fila-botones { margin-top: 4px; }
+@media (max-width: 700px) {
+  .pantalla { padding: 16px 12px 32px; }
+  .tarjeta { padding: 18px 16px 20px; }
+  .fila-copia { flex-direction: column; }
+  .opciones.dos { grid-template-columns: 1fr; }
 }

@@ -204,7 +204,7 @@ export class Escena3D implements Escenario {
 
   private lugarPara(i: number): Lugar | null {
     const s = this.sala!;
-    return i < s.asientos.length ? s.asientos[i] : s.dePie[i - s.asientos.length] ?? null;
+    return s.asientos[i] ?? null;
   }
 
   private ponerSala(escena: Escena) {

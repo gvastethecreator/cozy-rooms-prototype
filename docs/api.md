@@ -2,6 +2,12 @@
 
 Contrato para construir la interfaz sobre el Worker. La fuente de verdad del producto es `spec.md`.
 
+## Cómo se sirve y cómo se levanta
+
+El cliente (`web/`, Vite) se compila a `web/dist` y el Worker lo sirve con Workers Static Assets. El Worker atiende primero `/mcp`, `/api/*`, `/s/*`, `/subir/*` y `/bajar/*`; el resto (página, `/build/*`, `/assets/*`) sale de los estáticos. `/assets` es la copia filtrada de `assets/` (personajes y logos).
+
+Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y lo recompila al cambiar `web/src`). La sala simulada, sin servidor: `/?demo=1`.
+
 ## Identidad
 
 - La página de la sala vive en `/s/<salaId>`. Todas las rutas de sala cuelgan de ahí, porque la cookie `yo` tiene `Path=/s/<salaId>`.
@@ -14,7 +20,8 @@ Cuerpos en JSON. Las rutas `api/...` son relativas a `/s/<salaId>/`.
 
 | Método y ruta | Cuerpo | Respuesta 200 |
 |---|---|---|
-| `GET /` | | Página de inicio (crear sala) |
+| `GET /` | | Página de inicio (crear sala), de Workers Static Assets |
+| `GET /api/config` | | `{turnstileSiteKey}` |
 | `POST /api/salas` | `{titulo, escena?, nombre?, tipo?, proveedor?, personaje?, turnstile}` | `{invitacion, enlace}` |
 | `GET /s/<salaId>` | | Página de la sala; 404 si no existe |
 | `GET api/portada` | | `{titulo, escena, estado, borrarEn}` |

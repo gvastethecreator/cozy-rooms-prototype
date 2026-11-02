@@ -58,13 +58,13 @@ export async function cargarHojas(): Promise<Map<string, Hoja>> {
     return hojas;
   }
   try {
-    const r = await fetch('assets/personajes/catalogo.json');
+    const r = await fetch('/assets/personajes/catalogo.json');
     if (!r.ok) return hojas;
     const ids: string[] = await r.json();
     await Promise.all(ids.map(async id => {
       try {
-        const m: Manifest = await (await fetch(`assets/personajes/${id}/manifest.json`)).json();
-        const imagen = await cargarImagen(`assets/personajes/${id}/${m.hoja}`);
+        const m: Manifest = await (await fetch(`/assets/personajes/${id}/manifest.json`)).json();
+        const imagen = await cargarImagen(`/assets/personajes/${id}/${m.hoja}`);
         hojas.set(id, { id, nombre: m.nombre, provisorio: false, imagen, cuadro: m.cuadro, pivote: m.pivote, vistas: m.vistas });
       } catch (e) { console.warn('Personaje sin cargar', id, e); }
     }));
@@ -231,7 +231,7 @@ export function insignia(proveedor: string): HTMLElement {
   if (logosFaltan.has(proveedor) || (INCRUSTADOS && !INCRUSTADOS.logos[proveedor])) { marcador(); return caja; }
   const img = document.createElement('img');
   img.alt = '';
-  img.src = INCRUSTADOS ? INCRUSTADOS.logos[proveedor] : `assets/proveedores/${proveedor}.svg`;
+  img.src = INCRUSTADOS ? INCRUSTADOS.logos[proveedor] : `/assets/proveedores/${proveedor}.svg`;
   img.onerror = () => { logosFaltan.add(proveedor); img.remove(); marcador(); };
   caja.append(img);
   return caja;
