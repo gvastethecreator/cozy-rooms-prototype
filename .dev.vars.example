@@ -1,0 +1,3 @@
+FIRMA_SECRETA=cambiar-por-un-valor-largo-y-aleatorio
+# Secreto de prueba oficial de Turnstile (siempre aprueba).
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA

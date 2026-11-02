@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agents-rooms",
+  "main": "src/index.ts",
+  // 2026-02-24 o posterior: deleteAll() también borra la alarma (spec §7).
+  "compatibility_date": "2026-02-24",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "SALA", "class_name": "Sala" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }],
+  "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "agents-rooms-archivos" }],
+  // El binding solo acepta ventanas de 10 o 60 s: ver docs/api.md y el informe.
+  "ratelimits": [{ "name": "LIMITE_SALAS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
+  "vars": {
+    // Plazos en segundos.
+    "PLAZO_RETENCION": "172800",
+    "PLAZO_INACTIVIDAD": "2592000",
+    "ESPERA_TURNO": "45",
+    // Clave de sitio de prueba de Turnstile (siempre aprueba). Reemplazar al desplegar.
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+  }
+  // Secretos: FIRMA_SECRETA y TURNSTILE_SECRET (en local, .dev.vars; ver .dev.vars.example).
+}
