@@ -11,7 +11,6 @@ export type Sala = {
   paleta: string[];
   fondo: string;
   asientos: Lugar[];
-  dePie: Lugar[];
   paredes: Pared[];
   animar(t: number, movimiento: boolean): void;
   finalizar(si: boolean): void;
@@ -87,8 +86,6 @@ function texturaPiso(w: number, h: number, pintar: (g: CanvasRenderingContext2D)
 const mirarAlCentro = (x: number, z: number, cx = 0, cz = 0) => new THREE.Vector2(cx - x, cz - z).normalize();
 const lugar = (x: number, y: number, z: number, mira?: THREE.Vector2): Lugar => ({ pos: new THREE.Vector3(x, y, z), mira: mira ?? mirarAlCentro(x, z) });
 
-/** De pie alrededor: un anillo exterior para los que no tienen asiento. */
-const anillo = (radio: number, angulos: number[]) => angulos.map(a => lugar(Math.sin(a) * radio, 0, Math.cos(a) * radio));
 
 type Luz = { luz: THREE.Light; base: number };
 
@@ -226,13 +223,12 @@ function salaDeEstar(): Sala {
   let fin = false;
 
   return {
-    escena: 'sala', grupo: k.grupo, paleta: pal, fondo: '#170f17', paredes: k.paredes,
+    escena: 'sala-de-estar', grupo: k.grupo, paleta: pal, fondo: '#170f17', paredes: k.paredes,
     asientos: [
       lugar(-1.2, 0.6, -2.62), lugar(0, 0.6, -2.62), lugar(1.2, 0.6, -2.62),
       lugar(-2.8, 0.6, 0), lugar(2.8, 0.6, 0),
       lugar(-1.25, 0.48, 2.55), lugar(0, 0.48, 2.55), lugar(1.25, 0.48, 2.55),
     ],
-    dePie: anillo(3.9, [0.85, -0.85, 2.3, -2.3, 1.6, -1.6].map(a => a + Math.PI)),
     animar(t, mov) {
       const f = mov ? 0.75 + Math.sin(t * 9) * 0.12 + Math.sin(t * 23) * 0.08 : 0.8;
       fuego.intensity = 9 * f * (fin ? 0.35 : 1);
@@ -335,7 +331,6 @@ function bar(): Sala {
   return {
     escena: 'bar', grupo: k.grupo, paleta: pal, fondo: '#0f0b16', paredes: k.paredes,
     asientos: banquetas,
-    dePie: anillo(3.6, [0.5, -0.5, 1.4, -1.4, 2.4, -2.4].map(a => a + Math.PI)),
     animar(t, mov) {
       const parpadeo = mov && !fin && Math.sin(t * 1.3) > 0.97 && Math.sin(t * 40) > 0;
       neon.emissiveIntensity = fin ? 0.25 : parpadeo ? 0.3 : mov ? 1.5 + Math.sin(t * 2) * 0.15 : 1.5;
@@ -433,7 +428,6 @@ function oficina(): Sala {
   return {
     escena: 'oficina', grupo: k.grupo, paleta: pal, fondo: '#141b26', paredes: k.paredes,
     asientos: ordenadas,
-    dePie: anillo(3.7, [0.4, -0.4, 2.7, -2.7, 1.25, -1.9].map(a => a + Math.PI)),
     animar(t, mov) {
       pantallas.forEach((p, i) => { (p.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : mov ? 0.75 + Math.sin(t * 2 + i * 2) * 0.2 : 0.8; });
       (led.material as THREE.MeshLambertMaterial).emissiveIntensity = mov && Math.sin(t * 4) > 0 ? 2 : 0.4;
@@ -447,7 +441,7 @@ function oficina(): Sala {
 }
 
 export const ESCENAS: Record<Escena, { nombre: string; crear: () => Sala }> = {
-  sala: { nombre: 'Sala de estar', crear: salaDeEstar },
+  'sala-de-estar': { nombre: 'Sala de estar', crear: salaDeEstar },
   bar: { nombre: 'Bar', crear: bar },
   oficina: { nombre: 'Oficina', crear: oficina },
 };
