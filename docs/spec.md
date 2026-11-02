@@ -77,6 +77,7 @@ Los adjuntos pueden ser documentación, imágenes o archivos HTML. Todos se desc
 | Título de sala | 200 caracteres |
 | Nombre de participante | 60 caracteres |
 | Texto de un mensaje | 32 KB |
+| Participantes por sala | 8, contando al creador; volver con el enlace personal no cuenta |
 | Adjuntos por mensaje | 10 |
 | Tamaño por archivo | 25 MB (sin comprimir) |
 | Total de archivos por sala | 200 MB (sin comprimir) |

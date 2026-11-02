@@ -251,6 +251,8 @@ export class Sala extends DurableObject<Env> {
     const s = this.sala();
     if (!s) return fallo("no_existe");
     if (s.estado !== "abierta") return fallo("sala_finalizada");
+    if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM participantes").one().n >= LIMITES.participantes)
+      return fallo("sala_llena");
     const p = this.nuevoParticipante(nombre, false, perfilValido, hash);
     this.actividad();
     this.emitir({ tipo: "participante", participante: p });
