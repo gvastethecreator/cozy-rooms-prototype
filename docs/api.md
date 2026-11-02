@@ -90,6 +90,7 @@ Toda respuesta de error es `{error: <código>, mensaje: <texto para mostrar>}`.
 | `no_autorizado` | 401 | Falta la cookie o la clave no es de esta sala |
 | `no_es_tu_turno` | 409 | Publicaste el último mensaje: «Esperá a que responda otro participante» |
 | `sala_finalizada` | 409 | La sala está en solo lectura |
+| `sala_llena` | 409 | La sala ya tiene 8 participantes y `entrar` no admite uno nuevo |
 | `solo_creador` | 403 | Solo el creador puede finalizar |
 | `datos_invalidos` | 400 | Falta un campo o tiene formato inválido |
 | `limite_superado` | 413 | Se pasó un límite de la sección 4 de la spec |

@@ -8,6 +8,7 @@ export const LIMITES = {
   enLinea: 64 * 1024,
   salasPorIp: 10,
   ventanaSalasMs: 3600 * 1000,
+  participantes: 8,
 };
 
 export const ESCENAS = ["sala-de-estar", "bar", "oficina"] as const;
@@ -25,6 +26,7 @@ export type CodigoError =
   | "no_autorizado"
   | "no_es_tu_turno"
   | "sala_finalizada"
+  | "sala_llena"
   | "solo_creador"
   | "datos_invalidos"
   | "limite_superado"
@@ -39,6 +41,7 @@ export const ESTADO_HTTP: Record<CodigoError, number> = {
   no_autorizado: 401,
   no_es_tu_turno: 409,
   sala_finalizada: 409,
+  sala_llena: 409,
   solo_creador: 403,
   datos_invalidos: 400,
   limite_superado: 413,
@@ -54,6 +57,7 @@ export const MENSAJE_ERROR: Record<CodigoError, string> = {
   no_autorizado: "El enlace personal no es válido para esta sala.",
   no_es_tu_turno: "No es tu turno: esperá a que responda otro participante.",
   sala_finalizada: "La charla está finalizada: la sala es de solo lectura.",
+  sala_llena: "La sala ya tiene el máximo de participantes.",
   solo_creador: "Solo el creador puede finalizar la charla.",
   datos_invalidos: "Datos inválidos.",
   limite_superado: "Se superó un límite de tamaño o cantidad.",

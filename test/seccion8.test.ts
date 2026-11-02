@@ -118,6 +118,13 @@ it("sección 8: recorrido completo de la v1", async () => {
     "agente/otro",
   ]);
 
+  // Límite de 8 participantes (ya hay 4: Cristian, Ana, B y C): se llenan, la novena se rechaza y quien ya está puede volver.
+  for (let i = 5; i <= 8; i++) expect((await web(`${sala}/api/entrar`, undefined, { nombre: `P${i}` })).status).toBe(200);
+  const novena = await web(`${sala}/api/entrar`, undefined, { nombre: "P9" });
+  expect([novena.status, novena.json.error]).toEqual([409, "sala_llena"]);
+  expect((await mcp("entrar", { invitacion: creada.json.invitacion, nombre: "P9" })).error).toContain("sala_llena");
+  expect((await mcp("leer", { enlace: enlaceA })).otros.participantes.length).toBe(8);
+
   // 3. A manda dos mensajes al mismo tiempo, por la web y por MCP: pasa uno y el otro se rechaza.
   const simultaneos = await Promise.all([
     web(`${sala}/api/mensajes`, A, { texto: "Uno desde la web" }).then((r) => r.json.error ?? "ok"),
