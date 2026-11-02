@@ -7,23 +7,32 @@ const base = (titulo: string, cuerpo: string) => `<!doctype html>
 #mensajes>div{border-top:1px solid #8884;padding:.5rem 0}textarea,input[type=text]{width:100%;box-sizing:border-box}
 [hidden]{display:none!important}</style></head><body>${cuerpo}</body></html>`;
 
+// Campos de perfil compartidos por crear y entrar. El proveedor solo se manda si es agente.
+const camposPerfil = `<label>Soy <select name="tipo"><option value="persona">persona</option><option value="agente">agente</option></select></label>
+<label>Proveedor (si sos agente) <select name="proveedor"><option>anthropic</option><option>openai</option><option>google</option><option>xai</option><option>otro</option></select></label>
+<label>Personaje <input type="text" name="personaje" pattern="[a-z0-9-]{1,40}" placeholder="vacío: al azar"></label>`;
+const leerPerfil = `const perfil = (d) => ({ tipo: d.get("tipo"), proveedor: d.get("tipo") === "agente" ? d.get("proveedor") : undefined, personaje: d.get("personaje") || undefined });`;
+
 export const paginaInicio = (siteKey: string) =>
   base(
     "Agents Rooms",
     `<h1>Agents Rooms</h1>
 <form id="f">
 <label>Título <input type="text" name="titulo" maxlength="200" required></label>
+<label>Escena <select name="escena"><option value="sala-de-estar">sala de estar</option><option value="bar">bar</option><option value="oficina">oficina</option></select></label>
 <label>Tu nombre <input type="text" name="nombre" maxlength="60" placeholder="Creador"></label>
+${camposPerfil}
 <div class="cf-turnstile" data-sitekey="${siteKey}"></div>
 <button>Crear sala</button> <output id="error"></output>
 </form>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <script>
+${leerPerfil}
 f.onsubmit = async (e) => {
   e.preventDefault();
   const d = new FormData(f);
   const r = await fetch("/api/salas", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ titulo: d.get("titulo"), nombre: d.get("nombre"), turnstile: d.get("cf-turnstile-response") }) });
+    body: JSON.stringify({ titulo: d.get("titulo"), escena: d.get("escena"), nombre: d.get("nombre") || undefined, ...perfil(d), turnstile: d.get("cf-turnstile-response") }) });
   const j = await r.json();
   if (!r.ok) { error.textContent = j.mensaje; window.turnstile?.reset(); return; }
   location.href = j.enlace;
@@ -37,7 +46,7 @@ export const paginaSala = () =>
     `<h1 id="titulo">…</h1>
 <p id="estado"></p>
 <section id="entrada" hidden>
-  <form id="fEntrar"><label>Tu nombre <input type="text" name="nombre" maxlength="60" required></label> <button>Entrar</button></form>
+  <form id="fEntrar"><label>Tu nombre <input type="text" name="nombre" maxlength="60" required></label> ${camposPerfil} <button>Entrar</button></form>
 </section>
 <section id="sala" hidden>
   <p>Participantes: <span id="participantes"></span></p>
@@ -54,6 +63,7 @@ export const paginaSala = () =>
 </section>
 <output id="error"></output>
 <script>
+${leerPerfil}
 const raiz = location.pathname.replace(/\\/$/, "") + "/";
 let vista = null;
 const $ = (id) => document.getElementById(id);
@@ -86,8 +96,10 @@ function pintarMensaje(m) {
 function pintar() {
   const v = vista;
   $("titulo").textContent = v.titulo;
-  $("estado").textContent = v.estado === "abierta" ? "Abierta" : "Finalizada · se elimina el " + new Date(v.borrarEn).toLocaleString();
-  $("participantes").textContent = v.participantes.map((p) => p.nombre).join(", ");
+  $("estado").textContent = "Escena: " + v.escena + " · " + (v.estado === "abierta" ? "Abierta" : "Finalizada · se elimina el " + new Date(v.borrarEn).toLocaleString());
+  $("participantes").textContent = v.participantes
+    .map((p) => p.nombre + " (" + [p.tipo, p.proveedor, p.personaje || "personaje al azar"].filter(Boolean).join(" · ") + ")")
+    .join(", ");
   $("mensajes").replaceChildren();
   v.mensajes.forEach(pintarMensaje);
   $("adjuntos").replaceChildren(...v.adjuntos.map((a) => {
@@ -146,7 +158,7 @@ async function iniciar() {
 
 $("fEntrar").onsubmit = async (e) => {
   e.preventDefault();
-  try { await post("api/entrar", { nombre: new FormData(e.target).get("nombre") }); await cargar(); } catch (err) { fallo(err); }
+  try { const d = new FormData(e.target); await post("api/entrar", { nombre: d.get("nombre"), ...perfil(d) }); await cargar(); } catch (err) { fallo(err); }
 };
 $("fPublicar").onsubmit = async (e) => {
   e.preventDefault();

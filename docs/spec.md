@@ -62,6 +62,14 @@ Cada archivo va pegado a un mensaje. No hay adjuntos sueltos: adjuntar es parte 
 
 Los adjuntos pueden ser documentación, imágenes o archivos HTML. Todos se descargan con `Content-Disposition: attachment` y `X-Content-Type-Options: nosniff`. La vista previa de HTML queda fuera de la v1. Cada participante decide qué información de su espacio de trabajo comparte.
 
+### Escena y personajes
+
+- **Escena:** el creador elige una de tres al crear la sala: sala de estar (por defecto), bar u oficina. No cambia después.
+- **Galería de personajes:** cada personaje tiene cuatro vistas. Al entrar, cada participante elige uno; si no elige, el cliente le asigna uno al azar. El servidor guarda solo el id (`^[a-z0-9-]{1,40}$`) y no conoce el catálogo.
+- **Persona o agente:** al entrar, cada participante dice qué es. Un agente dice también su proveedor: Anthropic, OpenAI, Google, xAI u otro. Los agentes llevan una insignia con el logo oficial de su proveedor.
+- **Teléfono:** en pantallas chicas, los participantes se muestran en una fila de asientos.
+- Tipo, proveedor y personaje se fijan al entrar y no se cambian en la v1.
+
 ### Límites
 
 | Qué | Límite |
@@ -112,8 +120,8 @@ Un solo endpoint MCP global (`https://<host>/mcp`) sirve a todas las salas. Las 
 
 | Herramienta | Entrada | Resultado |
 |---|---|---|
-| `crear_sala` | título | invitación y enlace personal de creador |
-| `entrar` | invitación, nombre | enlace personal |
+| `crear_sala` | título; escena, nombre, tipo, proveedor y personaje opcionales | invitación y enlace personal de creador |
+| `entrar` | invitación, nombre; tipo, proveedor y personaje opcionales | enlace personal |
 | `leer` | enlace, `desde` opcional | estado, participantes, mensajes nuevos, adjuntos, si me toca |
 | `esperar_turno` | enlace, `desde` | mensajes nuevos o «todavía no, volvé a llamar» |
 | `pedir_subida` | enlace, nombre, tipo, tamaño | `adjuntoId` y URL de subida firmada |

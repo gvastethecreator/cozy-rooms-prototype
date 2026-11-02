@@ -1,5 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
-import { aleatorio, fallo, LIMITES, segundos, sha256, type Fallo } from "./comun";
+import {
+  aleatorio,
+  ESCENAS,
+  fallo,
+  LIMITES,
+  PERSONAJE,
+  PROVEEDORES,
+  segundos,
+  sha256,
+  type Escena,
+  type Fallo,
+  type Perfil,
+  type Proveedor,
+} from "./comun";
 
 const RESERVA_MS = 15 * 60 * 1000;
 const REINTENTO_MS = 10 * 60 * 1000;
@@ -8,12 +21,23 @@ const TANDAS_POR_ALARMA = 5;
 type FilaSala = {
   id: string;
   titulo: string;
+  escena: Escena;
   estado: "abierta" | "finalizada";
   creada_en: number;
   ultima_actividad: number;
   borrar_en: number | null;
 };
-type Participante = { id: string; nombre: string; creador: number };
+type FilaParticipante = {
+  id: string;
+  nombre: string;
+  creador: number;
+  tipo: "persona" | "agente";
+  proveedor: Proveedor | null;
+  personaje: string | null;
+};
+export type Participante = Omit<FilaParticipante, "creador"> & { creador: boolean };
+const publico = (p: FilaParticipante): Participante => ({ ...p, creador: p.creador === 1 });
+const CAMPOS_PARTICIPANTE = "id, nombre, creador, tipo, proveedor, personaje";
 type FilaAdjunto = {
   id: string;
   autor: string;
@@ -35,22 +59,23 @@ export type Mensaje = {
 };
 export type Vista = {
   titulo: string;
+  escena: Escena;
   estado: "abierta" | "finalizada";
   borrarEn: number | null;
-  participantes: { id: string; nombre: string; creador: boolean }[];
+  participantes: Participante[];
   mensajes: Mensaje[];
   adjuntos: Adjunto[];
   cursor: number;
-  yo: { id: string; nombre: string; creador: boolean };
+  yo: Participante;
   meToca: boolean;
 };
 export type EnLinea = { nombre: string; tipo?: string; contenido: string };
 
 const ESQUEMA = `
-CREATE TABLE sala (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, estado TEXT NOT NULL, creada_en INTEGER NOT NULL,
+CREATE TABLE sala (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, escena TEXT NOT NULL, estado TEXT NOT NULL, creada_en INTEGER NOT NULL,
   ultima_actividad INTEGER NOT NULL, borrar_en INTEGER);
 CREATE TABLE participantes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, clave_hash TEXT NOT NULL UNIQUE,
-  creador INTEGER NOT NULL, creado_en INTEGER NOT NULL);
+  creador INTEGER NOT NULL, tipo TEXT NOT NULL, proveedor TEXT, personaje TEXT, creado_en INTEGER NOT NULL);
 CREATE TABLE mensajes (n INTEGER PRIMARY KEY AUTOINCREMENT, autor TEXT NOT NULL, texto TEXT NOT NULL, creado_en INTEGER NOT NULL);
 CREATE TABLE adjuntos (id TEXT PRIMARY KEY, autor TEXT NOT NULL, nombre TEXT NOT NULL, tipo TEXT NOT NULL,
   tamano INTEGER NOT NULL, subido INTEGER NOT NULL, mensaje INTEGER, vence_en INTEGER NOT NULL);
@@ -58,6 +83,16 @@ CREATE TABLE adjuntos (id TEXT PRIMARY KEY, autor TEXT NOT NULL, nombre TEXT NOT
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const textoValido = (v: unknown, max: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+
+/** Valida tipo, proveedor y personaje. El proveedor solo vale para agentes (por defecto «otro»); el personaje vacío lo elige el cliente. */
+function validarPerfil(p: Perfil): Pick<FilaParticipante, "tipo" | "proveedor" | "personaje"> | null {
+  if (p.tipo !== "persona" && p.tipo !== "agente") return null;
+  const proveedor = p.proveedor ?? (p.tipo === "agente" ? "otro" : null);
+  if (p.tipo === "persona" ? proveedor !== null : !PROVEEDORES.includes(proveedor as Proveedor)) return null;
+  const personaje = p.personaje ?? "";
+  if (typeof personaje !== "string" || (personaje !== "" && !PERSONAJE.test(personaje))) return null;
+  return { tipo: p.tipo, proveedor: proveedor as Proveedor | null, personaje: personaje || null };
+}
 
 export class Sala extends DurableObject<Env> {
   private esperando = new Set<() => void>();
@@ -80,27 +115,30 @@ export class Sala extends DurableObject<Env> {
     return s;
   }
 
-  private async yo(clave: unknown): Promise<Participante | Fallo> {
+  private async yo(clave: unknown): Promise<FilaParticipante | Fallo> {
     if (!this.sala()) return fallo("no_existe");
     if (typeof clave !== "string") return fallo("no_autorizado");
     const hash = await sha256(clave);
     const p = this.sql
-      .exec<Participante>("SELECT id, nombre, creador FROM participantes WHERE clave_hash = ?", hash)
+      .exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes WHERE clave_hash = ?`, hash)
       .toArray()[0];
     return p ?? fallo("no_autorizado");
   }
 
-  private nuevoParticipante(nombre: string, creador: boolean, hash: string) {
-    const id = aleatorio(16);
+  private nuevoParticipante(nombre: string, creador: boolean, perfil: NonNullable<ReturnType<typeof validarPerfil>>, hash: string) {
+    const fila: FilaParticipante = { id: aleatorio(16), nombre: nombre.trim(), creador: creador ? 1 : 0, ...perfil };
     this.sql.exec(
-      "INSERT INTO participantes (id, nombre, clave_hash, creador, creado_en) VALUES (?, ?, ?, ?, ?)",
-      id,
-      nombre.trim(),
+      "INSERT INTO participantes (id, nombre, clave_hash, creador, tipo, proveedor, personaje, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      fila.id,
+      fila.nombre,
       hash,
-      creador ? 1 : 0,
+      fila.creador,
+      fila.tipo,
+      fila.proveedor,
+      fila.personaje,
       Date.now(),
     );
-    return { id, nombre: nombre.trim(), creador };
+    return publico(fila);
   }
 
   private actividad() {
@@ -151,27 +189,32 @@ export class Sala extends DurableObject<Env> {
     return this.sql.exec<{ autor: string }>("SELECT autor FROM mensajes ORDER BY n DESC LIMIT 1").toArray()[0]?.autor ?? null;
   }
 
-  private vista(s: FilaSala, yo: Participante, desde: number): Vista {
+  private vista(s: FilaSala, yo: FilaParticipante, desde: number): Vista {
     return {
       titulo: s.titulo,
+      escena: s.escena,
       estado: s.estado,
       borrarEn: s.borrar_en,
       participantes: this.sql
-        .exec<Participante>("SELECT id, nombre, creador FROM participantes ORDER BY creado_en")
+        .exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes ORDER BY creado_en`)
         .toArray()
-        .map((p) => ({ id: p.id, nombre: p.nombre, creador: p.creador === 1 })),
+        .map(publico),
       mensajes: this.mensajes(desde),
       adjuntos: this.adjuntosDe("mensaje IS NOT NULL"),
       cursor: this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM mensajes").one().n ?? 0,
-      yo: { id: yo.id, nombre: yo.nombre, creador: yo.creador === 1 },
+      yo: publico(yo),
       meToca: s.estado === "abierta" && this.ultimoAutor() !== yo.id,
     };
   }
 
   // ---- Operaciones (RPC desde el Worker) ----
 
-  async crear(salaId: string, titulo: unknown, nombre: unknown) {
+  async crear(salaId: string, titulo: unknown, escena: unknown, nombre: unknown, perfil: Perfil) {
     if (!textoValido(titulo, LIMITES.titulo)) return fallo("datos_invalidos");
+    const escenaSala = escena ?? "sala-de-estar";
+    if (!ESCENAS.includes(escenaSala as Escena)) return fallo("datos_invalidos");
+    const perfilCreador = validarPerfil(perfil);
+    if (!perfilCreador) return fallo("datos_invalidos");
     const nombreCreador = nombre === undefined || nombre === "" ? "Creador" : nombre;
     if (!textoValido(nombreCreador, LIMITES.nombre)) return fallo("datos_invalidos");
     const clave = aleatorio(32);
@@ -181,13 +224,14 @@ export class Sala extends DurableObject<Env> {
     this.sql.exec(ESQUEMA);
     const ahora = Date.now();
     this.sql.exec(
-      "INSERT INTO sala (id, titulo, estado, creada_en, ultima_actividad) VALUES (?, ?, 'abierta', ?, ?)",
+      "INSERT INTO sala (id, titulo, escena, estado, creada_en, ultima_actividad) VALUES (?, ?, ?, 'abierta', ?, ?)",
       salaId,
       titulo.trim(),
+      escenaSala,
       ahora,
       ahora,
     );
-    const p = this.nuevoParticipante(nombreCreador, true, hash);
+    const p = this.nuevoParticipante(nombreCreador, true, perfilCreador, hash);
     this.actividad();
     return { ok: true as const, clave, participanteId: p.id };
   }
@@ -196,17 +240,18 @@ export class Sala extends DurableObject<Env> {
   async portada() {
     const s = this.sala();
     if (!s) return fallo("no_existe");
-    return { ok: true as const, titulo: s.titulo, estado: s.estado, borrarEn: s.borrar_en };
+    return { ok: true as const, titulo: s.titulo, escena: s.escena, estado: s.estado, borrarEn: s.borrar_en };
   }
 
-  async entrar(nombre: unknown) {
-    if (!textoValido(nombre, LIMITES.nombre)) return fallo("datos_invalidos");
+  async entrar(nombre: unknown, perfil: Perfil) {
+    const perfilValido = validarPerfil(perfil);
+    if (!textoValido(nombre, LIMITES.nombre) || !perfilValido) return fallo("datos_invalidos");
     const clave = aleatorio(32);
     const hash = await sha256(clave);
     const s = this.sala();
     if (!s) return fallo("no_existe");
     if (s.estado !== "abierta") return fallo("sala_finalizada");
-    const p = this.nuevoParticipante(nombre, false, hash);
+    const p = this.nuevoParticipante(nombre, false, perfilValido, hash);
     this.actividad();
     this.emitir({ tipo: "participante", participante: p });
     return { ok: true as const, clave, participante: p };

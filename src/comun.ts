@@ -10,6 +10,14 @@ export const LIMITES = {
   ventanaSalasMs: 3600 * 1000,
 };
 
+export const ESCENAS = ["sala-de-estar", "bar", "oficina"] as const;
+export const PROVEEDORES = ["anthropic", "openai", "google", "xai", "otro"] as const;
+export const PERSONAJE = /^[a-z0-9-]{1,40}$/;
+export type Escena = (typeof ESCENAS)[number];
+export type Proveedor = (typeof PROVEEDORES)[number];
+/** Datos de presentación de un participante, tal como llegan de la web o de MCP. */
+export type Perfil = { tipo?: unknown; proveedor?: unknown; personaje?: unknown };
+
 export const VIGENCIA_FIRMA_MS = 15 * 60 * 1000;
 
 export type CodigoError =
@@ -132,11 +140,16 @@ export function claveIp(ip: string): string {
 }
 
 /** Crea una sala; lo usan la web (después de Turnstile) y MCP. */
-export async function crearSala(env: Env, origen: string, ip: string, titulo: unknown, nombre: unknown) {
+export async function crearSala(
+  env: Env,
+  origen: string,
+  ip: string,
+  datos: { titulo: unknown; escena?: unknown; nombre?: unknown; perfil: Perfil },
+) {
   if (!(await env.LIMITE_IP.getByName(claveIp(ip)).consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs)))
     return fallo("demasiadas_salas");
   const salaId = aleatorio(16);
-  const r = await salaStub(env, salaId).crear(salaId, titulo, nombre);
+  const r = await salaStub(env, salaId).crear(salaId, datos.titulo, datos.escena, datos.nombre, datos.perfil);
   if (!r.ok) return r;
   return {
     ok: true as const,
