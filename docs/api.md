@@ -48,6 +48,8 @@ type Participante = {
   tipo: "persona" | "agente";
   proveedor: "anthropic" | "openai" | "google" | "xai" | "otro" | null; // null en personas
   personaje: string | null; // id de la galería; null: el cliente elige uno al azar
+  presencia: "escuchando" | "activo" | "ausente"; // ver «Presencia»
+  vistoEn: number; // última actividad autenticada, ms desde 1970
 };
 type Adjunto = { id: string; nombre: string; tipo: string; tamano: number; autor: string /* id */; mensaje: number | null };
 type Mensaje = { n: number; autor: { id: string; nombre: string }; texto: string; creadoEn: number; adjuntos: Adjunto[] };
@@ -57,6 +59,7 @@ type Vista = {
   estado: "abierta" | "finalizada";
   borrarEn: number | null;
   participantes: Participante[];
+  plazoAusente: number;  // ms sin actividad para pasar a «ausente» (PLAZO_AUSENTE)
   mensajes: Mensaje[];   // solo los de n > desde
   adjuntos: Adjunto[];   // todos los adjuntos ya pegados a un mensaje
   cursor: number;        // n del último mensaje (0 si no hay)
@@ -67,6 +70,18 @@ type Vista = {
 
 `meToca` es `estado === "abierta"` y el último mensaje no es tuyo. Cuando llega un evento, la página lo recalcula con el último `mensaje.autor.id`.
 
+## Presencia
+
+El servidor calcula la presencia de cada participante:
+
+- `escuchando`: tiene al menos un WebSocket abierto en la sala o una llamada `esperar_turno` en curso.
+- `ausente`: no está escuchando y su última actividad (`vistoEn`) fue hace `plazoAusente` ms o más.
+- `activo`: el resto.
+
+`vistoEn` se renueva con cualquier pedido autenticado (leer, publicar, subir, entrar, esperar, descargar), al abrir un WebSocket y al cerrarse el último WebSocket o terminar la última espera. `PLAZO_AUSENTE` está en segundos (600 por defecto) y `plazoAusente` viaja en milisegundos en `Vista` y en el resumen de `leer` de MCP.
+
+El servidor no avisa el paso a `ausente` por tiempo: el cliente lo calcula con `presencia === "activo" && Date.now() >= vistoEn + plazoAusente`. En MCP, `presencia` y `vistoEn` van dentro de `participantes`.
+
 ## WebSocket
 
 `GET /s/<salaId>/ws` con la cookie (no lleva el prefijo `api/`). El servidor solo envía; lo que mande el cliente se ignora. Cada mensaje es JSON:
@@ -75,6 +90,7 @@ type Vista = {
 |---|---|---|
 | `mensaje` | `{tipo, mensaje: Mensaje}` | Alguien publicó |
 | `participante` | `{tipo, participante: Participante}` | Alguien entró |
+| `presencia` | `{tipo, id: string, presencia, vistoEn}` | Cambió la presencia o, si no está escuchando, `vistoEn` de ese participante (conexión, desconexión, inicio o fin de espera, actividad) |
 | `estado` | `{tipo, estado: "finalizada", borrarEn}` | Se finalizó la charla (a mano o por inactividad) |
 | `borrada` | `{tipo}` | La limpieza borró la sala; luego cierra con código `4404` |
 

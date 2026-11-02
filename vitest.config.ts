@@ -10,6 +10,7 @@ export default defineConfig({
         bindings: {
           PLAZO_RETENCION: "3",
           PLAZO_INACTIVIDAD: "5",
+          PLAZO_AUSENTE: "1",
           ESPERA_TURNO: "2",
           FIRMA_SECRETA: "secreto-de-prueba",
           TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",

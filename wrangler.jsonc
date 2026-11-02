@@ -21,6 +21,7 @@
     // Plazos en segundos.
     "PLAZO_RETENCION": "172800",
     "PLAZO_INACTIVIDAD": "2592000",
+    "PLAZO_AUSENTE": "600",
     "ESPERA_TURNO": "45",
     // Clave de sitio de prueba de Turnstile (siempre aprueba). Reemplazar al desplegar.
     "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
