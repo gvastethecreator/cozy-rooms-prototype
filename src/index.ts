@@ -16,6 +16,7 @@ import { manejarMcp } from "./mcp";
 import { paginaInicio, paginaSala } from "./pagina";
 import type { Vista } from "./sala";
 
+export { LimiteIp } from "./limite";
 export { Sala } from "./sala";
 
 const error = (f: Fallo) => Response.json({ error: f.error, mensaje: MENSAJE_ERROR[f.error] }, { status: ESTADO_HTTP[f.error] });

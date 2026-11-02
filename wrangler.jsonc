@@ -6,12 +6,17 @@
   "compatibility_date": "2026-02-24",
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": {
-    "bindings": [{ "name": "SALA", "class_name": "Sala" }]
+    "bindings": [
+      { "name": "SALA", "class_name": "Sala" },
+      // Límite de creación de salas: un objeto por IP (10 por hora).
+      { "name": "LIMITE_IP", "class_name": "LimiteIp" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Sala"] },
+    { "tag": "v2", "new_sqlite_classes": ["LimiteIp"] }
+  ],
   "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "agents-rooms-archivos" }],
-  // El binding solo acepta ventanas de 10 o 60 s: ver docs/api.md y el informe.
-  "ratelimits": [{ "name": "LIMITE_SALAS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     // Plazos en segundos.
     "PLAZO_RETENCION": "172800",

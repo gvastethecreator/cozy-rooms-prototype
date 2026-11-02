@@ -6,6 +6,8 @@ export const LIMITES = {
   archivo: 25 * 1024 * 1024,
   sala: 200 * 1024 * 1024,
   enLinea: 64 * 1024,
+  salasPorIp: 10,
+  ventanaSalasMs: 3600 * 1000,
 };
 
 export const VIGENCIA_FIRMA_MS = 15 * 60 * 1000;
@@ -119,8 +121,8 @@ export const salaStub = (env: Env, salaId: string) => env.SALA.getByName(salaId)
 
 /** Crea una sala; lo usan la web (después de Turnstile) y MCP. */
 export async function crearSala(env: Env, origen: string, ip: string, titulo: unknown, nombre: unknown) {
-  const { success } = await env.LIMITE_SALAS.limit({ key: ip });
-  if (!success) return fallo("demasiadas_salas");
+  if (!(await env.LIMITE_IP.getByName(ip).consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs)))
+    return fallo("demasiadas_salas");
   const salaId = aleatorio(16);
   const r = await salaStub(env, salaId).crear(salaId, titulo, nombre);
   if (!r.ok) return r;
