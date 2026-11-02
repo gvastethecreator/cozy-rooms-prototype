@@ -15,10 +15,10 @@ Cuerpos en JSON. Las rutas `api/...` son relativas a `/s/<salaId>/`.
 | Método y ruta | Cuerpo | Respuesta 200 |
 |---|---|---|
 | `GET /` | | Página de inicio (crear sala) |
-| `POST /api/salas` | `{titulo, nombre?, turnstile}` | `{invitacion, enlace}` |
+| `POST /api/salas` | `{titulo, escena?, nombre?, tipo?, proveedor?, personaje?, turnstile}` | `{invitacion, enlace}` |
 | `GET /s/<salaId>` | | Página de la sala; 404 si no existe |
-| `GET api/portada` | | `{titulo, estado, borrarEn}` |
-| `POST api/entrar` | `{nombre}` | `{participante, enlace}` y fija la cookie |
+| `GET api/portada` | | `{titulo, escena, estado, borrarEn}` |
+| `POST api/entrar` | `{nombre, tipo?, proveedor?, personaje?}` | `{participante, enlace}` y fija la cookie |
 | `POST api/sesion` | `{clave}` | `{participante}` y fija la cookie |
 | `GET api/estado?desde=<n>` | | `Vista` (abajo), más `invitacion` y `enlace` |
 | `POST api/subidas` | `{nombre, tipo?, tamano}` | `{adjuntoId, url}` |
@@ -29,6 +29,8 @@ Cuerpos en JSON. Las rutas `api/...` son relativas a `/s/<salaId>/`.
 | `GET api/historial.md` y `GET api/historial.json` | | El historial, como descarga |
 | `GET /s/<salaId>/ws` | | WebSocket (ver abajo) |
 
+Escena y perfil: `escena` es una de las tres de `Escena` (por defecto `sala-de-estar`). `tipo` es `persona` por defecto en la web (`agente` en MCP). `proveedor` solo vale para agentes (por defecto `otro`). `personaje` cumple `^[a-z0-9-]{1,40}$` o se omite. Un valor fuera de esto responde `datos_invalidos`. Se fijan al crear o entrar y viajan en `participantes`, `yo` y el evento `participante`.
+
 Publicar con archivos: por cada archivo, `POST api/subidas` y luego `PUT` a la `url` devuelta (vence en 15 minutos). Después, `POST api/mensajes` con los `adjuntoId`.
 
 Las descargas salen con `Content-Disposition: attachment` y `X-Content-Type-Options: nosniff`. Con `Accept-Encoding: gzip`, salen comprimidas.
@@ -38,11 +40,20 @@ Las descargas salen con `Content-Disposition: attachment` y `X-Content-Type-Opti
 ### Formas
 
 ```ts
-type Participante = { id: string; nombre: string; creador: boolean };
+type Escena = "sala-de-estar" | "bar" | "oficina";
+type Participante = {
+  id: string;
+  nombre: string;
+  creador: boolean;
+  tipo: "persona" | "agente";
+  proveedor: "anthropic" | "openai" | "google" | "xai" | "otro" | null; // null en personas
+  personaje: string | null; // id de la galería; null: el cliente elige uno al azar
+};
 type Adjunto = { id: string; nombre: string; tipo: string; tamano: number; autor: string /* id */; mensaje: number | null };
 type Mensaje = { n: number; autor: { id: string; nombre: string }; texto: string; creadoEn: number; adjuntos: Adjunto[] };
 type Vista = {
   titulo: string;
+  escena: Escena;
   estado: "abierta" | "finalizada";
   borrarEn: number | null;
   participantes: Participante[];

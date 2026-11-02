@@ -126,8 +126,8 @@ async function web(req: Request, env: Env, url: URL, salaId: string, resto: stri
     return p.ok ? Response.json(p) : error(p);
   }
   if (ruta === "POST /api/entrar") {
-    const { nombre } = await cuerpoJson(req);
-    const r = await sala.entrar(nombre);
+    const { nombre, tipo, proveedor, personaje } = await cuerpoJson(req);
+    const r = await sala.entrar(nombre, { tipo: tipo ?? "persona", proveedor, personaje });
     if (!r.ok) return error(r);
     return Response.json(
       { participante: r.participante, enlace: enlacePersonal(url.origin, salaId, r.clave) },
@@ -215,9 +215,14 @@ export default {
     if (pathname === "/mcp") return manejarMcp(req, env, ctx);
     if (pathname === "/" && req.method === "GET") return html(paginaInicio(env.TURNSTILE_SITE_KEY));
     if (pathname === "/api/salas" && req.method === "POST") {
-      const { titulo, nombre, turnstile } = await cuerpoJson(req);
+      const { titulo, escena, nombre, tipo, proveedor, personaje, turnstile } = await cuerpoJson(req);
       if (!(await turnstileValido(env, turnstile, req))) return error(fallo("turnstile_fallido"));
-      const r = await crearSala(env, url.origin, ip(req), titulo, nombre);
+      const r = await crearSala(env, url.origin, ip(req), {
+        titulo,
+        escena,
+        nombre,
+        perfil: { tipo: tipo ?? "persona", proveedor, personaje },
+      });
       return r.ok ? Response.json({ invitacion: r.invitacion, enlace: r.enlace }) : error(r);
     }
 

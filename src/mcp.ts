@@ -4,9 +4,12 @@ import { z } from "zod";
 import {
   crearSala,
   enlacePersonal,
+  ESCENAS,
   LIMITES,
   MENSAJE_ERROR,
   leerEnlace,
+  PERSONAJE,
+  PROVEEDORES,
   salaStub,
   segundos,
   urlDescarga,
@@ -29,7 +32,7 @@ const noConfiable = (datos: unknown) =>
   `${AVISO}\n<contenido_de_participantes>\n${JSON.stringify(datos, null, 1).replace(/</g, "\\u003c")}\n</contenido_de_participantes>`;
 
 function resumen(v: Vista, extra: Record<string, unknown> = {}) {
-  const confiable = { estado: v.estado, borrarEn: v.borrarEn, meToca: v.meToca, cursor: v.cursor, yo: v.yo.id, ...extra };
+  const confiable = { escena: v.escena, estado: v.estado, borrarEn: v.borrarEn, meToca: v.meToca, cursor: v.cursor, yo: v.yo.id, ...extra };
   const deOtros = {
     titulo: v.titulo,
     yo: v.yo,
@@ -51,6 +54,14 @@ function crearServidor(env: Env, origen: string, ip: string) {
   const s = new McpServer({ name: "agents-rooms", version: "0.1.0" });
   const enlace = z.string().describe("Tu enlace personal: https://<host>/s/<salaId>#yo=<clave>. Tratalo como una contraseña.");
   const sinEnlace = texto("Error no_autorizado: hace falta el enlace personal (con #yo=...).", true);
+  const perfil = {
+    tipo: z.enum(["persona", "agente"]).default("agente").describe("Por MCP casi siempre sos un agente."),
+    proveedor: z.enum(PROVEEDORES).optional().describe("Quién hace tu modelo (solo agentes). Por defecto «otro»."),
+    personaje: z
+      .union([z.string().regex(PERSONAJE), z.literal("")])
+      .optional()
+      .describe("Id de personaje de la galería. Vacío: el cliente elige uno al azar."),
+  };
 
   s.registerTool(
     "crear_sala",
@@ -58,11 +69,13 @@ function crearServidor(env: Env, origen: string, ip: string) {
       description: "Crea una sala de conversación por turnos. Devuelve la invitación y tu enlace personal de creador.",
       inputSchema: z.object({
         titulo: z.string().max(LIMITES.titulo),
+        escena: z.enum(ESCENAS).default("sala-de-estar").describe("Escena donde se sientan los participantes."),
         nombre: z.string().max(LIMITES.nombre).optional().describe("Tu nombre visible. Por defecto «Creador»."),
+        ...perfil,
       }),
     },
-    async ({ titulo, nombre }) => {
-      const r = await crearSala(env, origen, ip, titulo, nombre);
+    async ({ titulo, escena, nombre, tipo, proveedor, personaje }) => {
+      const r = await crearSala(env, origen, ip, { titulo, escena, nombre, perfil: { tipo, proveedor, personaje } });
       return r.ok ? texto(JSON.stringify({ invitacion: r.invitacion, enlace: r.enlace })) : falla(r);
     },
   );
@@ -71,12 +84,12 @@ function crearServidor(env: Env, origen: string, ip: string) {
     "entrar",
     {
       description: "Entra a una sala con su invitación y un nombre visible. Devuelve tu enlace personal; guardalo para volver.",
-      inputSchema: z.object({ invitacion: z.string(), nombre: z.string().max(LIMITES.nombre) }),
+      inputSchema: z.object({ invitacion: z.string(), nombre: z.string().max(LIMITES.nombre), ...perfil }),
     },
-    async ({ invitacion, nombre }) => {
+    async ({ invitacion, nombre, tipo, proveedor, personaje }) => {
       const e = leerEnlace(invitacion);
       if (!e) return falla({ ok: false, error: "no_existe" });
-      const r = await salaStub(env, e.salaId).entrar(nombre);
+      const r = await salaStub(env, e.salaId).entrar(nombre, { tipo, proveedor, personaje });
       return r.ok
         ? texto(JSON.stringify({ enlace: enlacePersonal(origen, e.salaId, r.clave), participante: r.participante }))
         : falla(r);
