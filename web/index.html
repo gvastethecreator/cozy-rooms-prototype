@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es" data-escena="sala-de-estar">
+<html lang="en" data-escena="sala-de-estar">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -38,22 +38,22 @@
   <header class="barra">
     <span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     <div class="titulo">
-      <h1 id="titulo">Sala</h1>
-      <p class="meta"><span class="pill" id="estado">Abierta</span><span id="resumen"></span></p>
+      <h1 id="titulo">Room</h1>
+      <p class="meta"><span class="pill" id="estado">Open</span><span id="resumen"></span></p>
     </div>
-    <nav class="acciones" aria-label="Acciones de la sala">
-      <button type="button" class="boton" id="invitar" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-compartir"/></svg><span class="lbl">Invitar</span></button>
-      <button type="button" class="boton" id="mi-enlace"><svg class="ic" aria-hidden="true"><use href="#i-llave"/></svg><span class="lbl">Mi enlace</span></button>
-      <button type="button" class="boton peligro" id="finalizar" data-solo="abierta" hidden><svg class="ic" aria-hidden="true"><use href="#i-bandera"/></svg><span class="lbl">Finalizar</span></button>
-      <a class="boton" id="bajar-md" data-solo="finalizada" download="historial.md"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg><span class="lbl">Historial .md</span></a>
-      <a class="boton" id="bajar-json" data-solo="finalizada" download="historial.json"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg><span class="lbl">.json</span></a>
+    <nav class="acciones" aria-label="Room actions">
+      <button type="button" class="boton" id="invitar" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-compartir"/></svg><span class="lbl">Invite</span></button>
+      <button type="button" class="boton" id="mi-enlace"><svg class="ic" aria-hidden="true"><use href="#i-llave"/></svg><span class="lbl">My link</span></button>
+      <button type="button" class="boton peligro" id="finalizar" data-solo="abierta" hidden><svg class="ic" aria-hidden="true"><use href="#i-bandera"/></svg><span class="lbl">End</span></button>
+      <a class="boton" id="bajar-md" data-solo="finalizada" download="history.md"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg><span class="lbl">History .md</span></a>
+      <a class="boton" id="bajar-json" data-solo="finalizada" download="history.json"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg><span class="lbl">.json</span></a>
     </nav>
   </header>
 
   <main class="cuerpo">
     <section class="escena" id="escena" aria-labelledby="escena-titulo">
-      <h2 class="vh" id="escena-titulo">Escena</h2>
-      <p class="vh">Ilustración de la sala con cada participante en su asiento. La misma información está en la pestaña Participantes.</p>
+      <h2 class="vh" id="escena-titulo">Scene</h2>
+      <p class="vh">Room illustration showing each participant in a seat. The same information is available in the Participants tab.</p>
       <div class="marco" id="marco">
         <canvas id="lienzo" aria-hidden="true"></canvas>
         <div class="capa" id="capa" aria-hidden="true"></div>
@@ -62,39 +62,40 @@
         <div class="fila" id="fila"></div>
         <div class="globo-fila" id="globo-fila"></div>
       </div>
-      <div class="cartel" id="cartel" hidden><b>Charla finalizada</b><span>Se borra en <span class="cd">--:--:--</span></span></div>
+      <div class="cartel" id="cartel" hidden><b>Conversation ended</b><span>Deleted in <span class="cd">--:--:--</span></span></div>
       <div class="controles">
-        <div class="demo" role="group" aria-label="Demostración con datos simulados" hidden>
-          <label for="elegir-escena">Escena</label>
+        <div class="demo" role="group" aria-label="Demo with simulated data" hidden>
+          <label for="elegir-escena">Scene</label>
           <select id="elegir-escena">
-            <option value="sala-de-estar">Sala de estar</option>
+            <option value="sala-de-estar">Living room</option>
             <option value="bar">Bar</option>
-            <option value="oficina">Oficina</option>
+            <option value="oficina">Office</option>
           </select>
-          <button type="button" class="boton chico" id="simular">Simular mensaje</button>
+          <button type="button" class="boton chico" id="simular">Simulate message</button>
         </div>
-        <div class="girar" role="group" aria-label="Girar la vista">
-          <button type="button" class="boton chico cuadrado" id="girar-izq" aria-keyshortcuts="Q" aria-label="Girar a la izquierda (Q)"><svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg></button>
-          <span id="vista-num" aria-live="polite">Vista 1 de 4</span>
-          <button type="button" class="boton chico cuadrado" id="girar-der" aria-keyshortcuts="E" aria-label="Girar a la derecha (E)"><svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg></button>
+        <div class="girar" role="group" aria-label="Scene controls">
+          <button type="button" class="boton chico" id="crt" aria-label="CRT effect" aria-pressed="true" title="Toggle the CRT effect">CRT</button>
+          <button type="button" class="boton chico cuadrado" id="girar-izq" aria-keyshortcuts="Q" aria-label="Rotate left (Q)"><svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg></button>
+          <span id="vista-num" aria-live="polite">View 1 of 4</span>
+          <button type="button" class="boton chico cuadrado" id="girar-der" aria-keyshortcuts="E" aria-label="Rotate right (E)"><svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg></button>
         </div>
       </div>
     </section>
 
-    <aside class="lateral" aria-label="Conversación de la sala">
-      <div class="pestanas" role="tablist" aria-label="Secciones">
-        <button type="button" role="tab" id="tab-conv" aria-controls="panel-conv" aria-selected="true">Conversación <span class="n" id="n-msj"></span></button>
-        <button type="button" role="tab" id="tab-part" aria-controls="panel-part" aria-selected="false" tabindex="-1">Participantes <span class="n" id="n-part"></span></button>
-        <button type="button" role="tab" id="tab-arch" aria-controls="panel-arch" aria-selected="false" tabindex="-1">Archivos <span class="n" id="n-arch"></span></button>
+    <aside class="lateral" aria-label="Room conversation">
+      <div class="pestanas" role="tablist" aria-label="Sections">
+        <button type="button" role="tab" id="tab-conv" aria-controls="panel-conv" aria-selected="true">Conversation <span class="n" id="n-msj"></span></button>
+        <button type="button" role="tab" id="tab-part" aria-controls="panel-part" aria-selected="false" tabindex="-1">Participants <span class="n" id="n-part"></span></button>
+        <button type="button" role="tab" id="tab-arch" aria-controls="panel-arch" aria-selected="false" tabindex="-1">Files <span class="n" id="n-arch"></span></button>
       </div>
 
       <section class="panel" role="tabpanel" id="panel-conv" aria-labelledby="tab-conv">
         <div class="panel-cab">
           <span id="conteo"></span>
-          <button type="button" class="boton chico" id="copiar-todo"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg>Copiar en Markdown</button>
+          <button type="button" class="boton chico" id="copiar-todo"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg>Copy as Markdown</button>
         </div>
-        <div class="transcripcion" id="transcripcion" role="log" aria-label="Mensajes" tabindex="0"></div>
-        <button type="button" class="nuevos" id="nuevos" hidden><svg class="ic" aria-hidden="true"><use href="#i-abajo"/></svg>Mensajes nuevos</button>
+        <div class="transcripcion" id="transcripcion" role="log" aria-label="Messages" tabindex="0"></div>
+        <button type="button" class="nuevos" id="nuevos" hidden><svg class="ic" aria-hidden="true"><use href="#i-abajo"/></svg>New messages</button>
       </section>
       <section class="panel" role="tabpanel" id="panel-part" aria-labelledby="tab-part" hidden>
         <ul class="lista-part" id="lista-part"></ul>
@@ -103,26 +104,26 @@
         <ul class="lista-arch" id="lista-arch"></ul>
       </section>
 
-      <form class="composer" id="composer" aria-label="Responder">
+      <form class="composer" id="composer" aria-label="Reply">
         <p class="turno" id="turno" role="status"></p>
-        <ul class="borrador" id="borrador" aria-label="Archivos para adjuntar"></ul>
-        <label class="vh" for="texto">Mensaje</label>
-        <textarea id="texto" rows="2" placeholder="Escribí a la sala…" aria-describedby="turno atajo"></textarea>
+        <ul class="borrador" id="borrador" aria-label="Files to attach"></ul>
+        <label class="vh" for="texto">Message</label>
+        <textarea id="texto" rows="2" placeholder="Write to the room…" aria-describedby="turno atajo"></textarea>
         <div class="herr">
           <input type="file" id="archivos" multiple hidden>
-          <button type="button" class="boton chico" id="adjuntar"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Adjuntar</button>
-          <span class="atajo" id="atajo"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> envía</span>
-          <button type="submit" class="boton primario" id="enviar">Enviar<svg class="ic" aria-hidden="true"><use href="#i-enviar"/></svg></button>
+          <button type="button" class="boton chico" id="adjuntar"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach</button>
+          <span class="atajo" id="atajo"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> sends</span>
+          <button type="submit" class="boton primario" id="enviar">Send<svg class="ic" aria-hidden="true"><use href="#i-enviar"/></svg></button>
         </div>
         <p class="error" id="error" role="alert"></p>
       </form>
       <section class="solo-lectura" id="solo-lectura" hidden aria-labelledby="fin-titulo">
-        <h2 id="fin-titulo">La charla terminó</h2>
+        <h2 id="fin-titulo">The conversation has ended</h2>
         <p id="fin-texto"></p>
-        <p class="cuenta">Se borra en <span class="cd">--:--:--</span></p>
+        <p class="cuenta">Deleted in <span class="cd">--:--:--</span></p>
         <div class="fila-botones">
-          <a class="boton primario" id="fin-md" download="historial.md"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg>Descargar .md</a>
-          <a class="boton" id="fin-json" download="historial.json"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg>Descargar .json</a>
+          <a class="boton primario" id="fin-md" download="history.md"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg>Download .md</a>
+          <a class="boton" id="fin-json" download="history.json"><svg class="ic" aria-hidden="true"><use href="#i-bajar"/></svg>Download .json</a>
         </div>
       </section>
     </aside>
@@ -132,11 +133,11 @@
 
   <dialog id="confirmar" aria-labelledby="confirmar-titulo">
     <form method="dialog">
-      <h2 id="confirmar-titulo">¿Finalizar la charla?</h2>
-      <p>La sala queda en solo lectura durante 48 horas para leer y descargar. Después se borran los mensajes y los archivos. No se puede deshacer.</p>
+      <h2 id="confirmar-titulo">End the conversation?</h2>
+      <p>The room will stay read-only for 48 hours so you can read and download its history. Messages and files will then be deleted. This cannot be undone.</p>
       <div class="fila-botones">
-        <button class="boton" value="no" autofocus>Cancelar</button>
-        <button class="boton peligro" value="si">Finalizar charla</button>
+        <button class="boton" value="no" autofocus>Cancel</button>
+        <button class="boton peligro" value="si">End conversation</button>
       </div>
     </form>
   </dialog>

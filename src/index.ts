@@ -93,10 +93,10 @@ async function servirAdjunto(env: Env, req: Request, salaId: string, a: { id: st
 }
 
 function historialMd(v: Vista) {
-  const lineas = [`# ${v.titulo}`, "", `Estado: ${v.estado}${v.borrarEn ? ` · se elimina el ${new Date(v.borrarEn).toISOString()}` : ""}`, ""];
+  const lineas = [`# ${v.titulo}`, "", `Status: ${v.estado === "abierta" ? "open" : "ended"}${v.borrarEn ? ` · deleted on ${new Date(v.borrarEn).toISOString()}` : ""}`, ""];
   for (const m of v.mensajes) {
     lineas.push(`## ${m.autor.nombre} · ${new Date(m.creadoEn).toISOString()}`, "", m.texto, "");
-    for (const a of m.adjuntos) lineas.push(`- Adjunto: ${a.nombre} (${a.tamano} bytes, id ${a.id})`);
+    for (const a of m.adjuntos) lineas.push(`- Attachment: ${a.nombre} (${a.tamano} bytes, id ${a.id})`);
     if (m.adjuntos.length) lineas.push("");
   }
   return lineas.join("\n");
@@ -170,8 +170,8 @@ async function web(req: Request, env: Env, url: URL, salaId: string, resto: stri
     if (!r.ok) return error(r);
     const { ok: _, yo: __, meToca: ___, ...v } = r;
     return resto.endsWith(".json")
-      ? descarga(JSON.stringify(v, null, 2), "historial.json", "application/json; charset=utf-8")
-      : descarga(historialMd(r), "historial.md", "text/markdown; charset=utf-8");
+      ? descarga(JSON.stringify(v, null, 2), "history.json", "application/json; charset=utf-8")
+      : descarga(historialMd(r), "history.md", "text/markdown; charset=utf-8");
   }
   const adj = /^\/api\/adjuntos\/([A-Za-z0-9_-]{22})$/.exec(resto);
   if (req.method === "GET" && adj) {
@@ -189,17 +189,28 @@ async function subir(req: Request, env: Env, url: URL, salaId: string, adjuntoId
   const sala = salaStub(env, salaId);
   const listo = await sala.prepararSubida(adjuntoId, p);
   if (!listo.ok) return error(listo);
-  const datos = await leerConTope(req, Number(max));
-  if (datos === "excedido") return error(fallo("limite_superado"));
-  if (datos === "invalido") return error(fallo("datos_invalidos"));
   const clave = `salas/${salaId}/${adjuntoId}`;
-  await env.ARCHIVOS.put(clave, datos);
-  const r = await sala.confirmarSubida(adjuntoId, p, datos.byteLength);
-  if (!r.ok) {
-    await env.ARCHIVOS.delete(clave);
-    return error(r);
+  let guardando = false;
+  let confirmada = false;
+  try {
+    const datos = await leerConTope(req, Number(max));
+    if (datos === "excedido") return error(fallo("limite_superado"));
+    if (datos === "invalido") return error(fallo("datos_invalidos"));
+    guardando = true;
+    await env.ARCHIVOS.put(clave, datos);
+    const r = await sala.confirmarSubida(adjuntoId, p, datos.byteLength);
+    if (!r.ok) return error(r);
+    confirmada = true;
+    return Response.json({ adjuntoId, tamano: datos.byteLength });
+  } finally {
+    if (!confirmada) {
+      try {
+        if (guardando) await env.ARCHIVOS.delete(clave);
+      } finally {
+        await sala.cancelarSubida(adjuntoId, p);
+      }
+    }
   }
-  return Response.json({ adjuntoId, tamano: datos.byteLength });
 }
 
 async function bajar(req: Request, env: Env, url: URL, salaId: string, adjuntoId: string) {

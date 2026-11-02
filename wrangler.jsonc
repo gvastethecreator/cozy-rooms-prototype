@@ -1,10 +1,12 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "agents-rooms",
+  "workers_dev": true,
+  "preview_urls": false,
   "main": "src/index.ts",
   // 2026-02-24 o posterior: deleteAll() también borra la alarma (spec §7).
   "compatibility_date": "2026-02-24",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "unhandled_rejection_after_microtask_checkpoint"],
   "durable_objects": {
     "bindings": [
       { "name": "SALA", "class_name": "Sala" },
@@ -22,8 +24,8 @@
     "binding": "ASSETS",
     "run_worker_first": ["/mcp", "/api/*", "/s/*", "/subir/*", "/bajar/*"]
   },
-  // wrangler dev y deploy compilan el cliente antes (y en dev, al cambiar web/src).
-  "build": { "command": "npm --prefix web run build", "watch_dir": "web/src" },
+  // Rebuild when either the client or Worker changes during local development.
+  "build": { "command": "npm --prefix web run build", "watch_dir": ["web/src", "src"] },
   "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "agents-rooms-archivos" }],
   "vars": {
     // Plazos en segundos.
@@ -31,8 +33,8 @@
     "PLAZO_INACTIVIDAD": "2592000",
     "PLAZO_AUSENTE": "600",
     "ESPERA_TURNO": "45",
-    // Clave de sitio de prueba de Turnstile (siempre aprueba). Reemplazar al desplegar.
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+    // Production Turnstile site key. Local development overrides it in .dev.vars.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFxSKHf_-DaBe816"
   }
   // Secretos: FIRMA_SECRETA y TURNSTILE_SECRET (en local, .dev.vars; ver .dev.vars.example).
 }

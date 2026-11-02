@@ -50,22 +50,22 @@ export function markdown(md: string): string {
 
 /** Frase corta para el globo de la escena. */
 export function frase(md: string, max = 120) {
-  const t = md.replace(/```[\s\S]*?(```|$)/g, ' (código) ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  const t = md.replace(/```[\s\S]*?(```|$)/g, ' (code) ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim();
   const primera = /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
   if (primera.length <= max) return primera;
   return primera.slice(0, primera.lastIndexOf(' ', max - 1)) + '…';
 }
 
-export const tamano = (b: number) => b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 ** 2).toFixed(1).replace('.', ',')} MB`;
-const hora = (t: number) => new Date(t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
-const dia = (t: number) => new Date(t).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+export const tamano = (b: number) => b < 1024 ? `${b.toLocaleString('en-US')} B` : b < 1024 ** 2 ? `${Math.round(b / 1024).toLocaleString('en-US')} KB` : `${(b / 1024 ** 2).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+const hora = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+const dia = (t: number) => new Date(t).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export function cuenta(borrarEn: number) {
   const s = Math.max(0, Math.floor((borrarEn - Date.now()) / 1000));
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':');
 }
-export const fechaBorrado = (t: number) => new Date(t).toLocaleString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false }) + ' h';
+export const fechaBorrado = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 export function avatar(h: Hoja, clase = 'av'): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -77,7 +77,7 @@ export function avatar(h: Hoja, clase = 'av'): HTMLCanvasElement {
   return c;
 }
 
-const ETIQUETA: Record<NonNullable<Marca> | 'en-linea', string> = { ultimo: 'habló último', escuchando: 'escuchando', ausente: 'ausente', 'en-linea': 'en línea' };
+const ETIQUETA: Record<NonNullable<Marca> | 'en-linea', string> = { ultimo: 'last spoke', escuchando: 'listening', ausente: 'away', 'en-linea': 'online' };
 export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
 
 // ---------------------------------------------------------------- transcripción
@@ -89,7 +89,7 @@ function archivoHTML(a: Adjunto, url: string) {
   const img = a.tipo.startsWith('image/');
   return `<li><a class="archivo" href="${esc(url)}" download="${esc(a.nombre)}">
     <span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
-    <span class="fn"><b>${esc(a.nombre)}</b><small>${tamano(a.tamano)}</small></span>${ic('bajar')}<span class="vh">Descargar</span></a></li>`;
+    <span class="fn"><b>${esc(a.nombre)}</b><small>${tamano(a.tamano)}</small></span>${ic('bajar')}<span class="vh">Download</span></a></li>`;
 }
 
 export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
@@ -99,11 +99,11 @@ export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
   el.dataset.n = String(m.n);
   el.setAttribute('aria-label', `${m.autor.nombre}, ${hora(m.creadoEn)}`);
   const yo = m.autor.id === ctx.vista.yo.id;
-  el.innerHTML = `<div class="mh"><b class="autor">${esc(m.autor.nombre)}</b>${yo ? '<span class="vos">vos</span>' : ''}${agente ? `<span class="tipo">Agente</span>` : ''}
+  el.innerHTML = `<div class="mh"><b class="autor">${esc(m.autor.nombre)}</b>${yo ? '<span class="vos">you</span>' : ''}${agente ? `<span class="tipo">Agent</span>` : ''}
     <time datetime="${new Date(m.creadoEn).toISOString()}">${hora(m.creadoEn)}</time>
-    <button type="button" class="copiar" data-n="${m.n}">${ic('copiar')}<span>Copiar</span><span class="vh"> el mensaje de ${esc(m.autor.nombre)}</span></button></div>
+    <button type="button" class="copiar" data-n="${m.n}">${ic('copiar')}<span>Copy</span><span class="vh"> the message from ${esc(m.autor.nombre)}</span></button></div>
     <div class="mb">${markdown(m.texto)}</div>
-    ${m.adjuntos.length ? `<ul class="archivos" aria-label="Adjuntos">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
+    ${m.adjuntos.length ? `<ul class="archivos" aria-label="Attachments">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
   el.prepend(avatar(ctx.hoja(m.autor.id)));
   if (agente) el.querySelector('.tipo')!.prepend(insignia(agente));
   return el;
@@ -113,7 +113,7 @@ export function separadorDia(t: number) {
   const d = document.createElement('p');
   d.className = 'dia';
   const hoy = new Date().toDateString() === new Date(t).toDateString();
-  d.textContent = `${hoy ? 'Hoy · ' : ''}${dia(t)}`;
+  d.textContent = `${hoy ? 'Today · ' : ''}${dia(t)}`;
   return d;
 }
 
@@ -123,8 +123,8 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
     const agente = proveedorDe(p), marca = ctx.marca(p.id);
     const li = document.createElement('li');
     li.dataset.marca = marca ?? '';
-    li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">vos</span>' : ''}${p.creador ? '<span class="chip">creador</span>' : ''}</span>
-      <span class="pd">${agente ? `<span class="tipo">Agente · ${esc(PROVEEDORES[agente]?.nombre ?? agente)}</span>` : '<span class="tipo">Persona</span>'}
+    li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">you</span>' : ''}${p.creador ? '<span class="chip">creator</span>' : ''}</span>
+      <span class="pd">${agente ? `<span class="tipo">Agent · ${esc(PROVEEDORES[agente]?.nombre ?? agente)}</span>` : '<span class="tipo">Person</span>'}
       <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
     li.prepend(avatar(ctx.hoja(p.id)));
     if (agente) li.querySelector('.tipo')!.prepend(insignia(agente));
@@ -134,10 +134,10 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
 
 export function archivosHTML(lista: HTMLElement, ctx: Contexto) {
   const { adjuntos, participantes } = ctx.vista;
-  if (!adjuntos.length) { lista.innerHTML = '<li class="vacio">Todavía nadie adjuntó archivos.</li>'; return; }
+  if (!adjuntos.length) { lista.innerHTML = '<li class="vacio">No files have been attached yet.</li>'; return; }
   lista.innerHTML = adjuntos.map(a => {
     const autor = participantes.find(p => p.id === a.autor)?.nombre ?? '';
-    return archivoHTML(a, ctx.urlAdjunto(a)).replace('</small>', ` · ${esc(autor)} · mensaje ${a.mensaje}</small>`);
+    return archivoHTML(a, ctx.urlAdjunto(a)).replace('</small>', ` · ${esc(autor)} · message ${a.mensaje}</small>`);
   }).join('');
 }
 
@@ -162,7 +162,7 @@ export function aviso(texto: string, { malo = false, manual }: { malo?: boolean;
   t.innerHTML = `<span>${esc(texto)}</span>`;
   if (manual) {
     const campo = document.createElement('input');
-    campo.readOnly = true; campo.value = manual; campo.setAttribute('aria-label', 'Texto para copiar');
+    campo.readOnly = true; campo.value = manual; campo.setAttribute('aria-label', 'Text to copy');
     t.append(campo);
     campo.focus(); campo.select();
   }
@@ -170,7 +170,7 @@ export function aviso(texto: string, { malo = false, manual }: { malo?: boolean;
   avisoTimer = window.setTimeout(() => t.classList.remove('visible'), manual ? 9000 : malo ? 5000 : 2000);
 }
 
-export const FALLO_COPIA = 'No se pudo copiar: el navegador bloqueó el portapapeles. Seleccioná el texto y usá Ctrl+C.';
+export const FALLO_COPIA = 'Could not copy: the browser blocked clipboard access. Select the text and press Ctrl+C.';
 
 // ---------------------------------------------------------------- teléfono: fila de asientos
 

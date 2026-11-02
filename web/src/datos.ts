@@ -62,9 +62,9 @@ export const presenciaDe = (p: Participante, plazoAusente: number, ahora = Date.
   p.presencia === 'activo' && ahora >= p.vistoEn + plazoAusente ? 'ausente' : p.presencia;
 
 export function historialMd(v: Pick<Vista, 'titulo' | 'mensajes'>): string {
-  const hora = (t: number) => new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  const hora = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
   const partes = v.mensajes.map(m => {
-    const adj = m.adjuntos.length ? `\n\nAdjuntos: ${m.adjuntos.map(a => a.nombre).join(', ')}` : '';
+    const adj = m.adjuntos.length ? `\n\nAttachments: ${m.adjuntos.map(a => a.nombre).join(', ')}` : '';
     return `**${m.autor.nombre}** · ${hora(m.creadoEn)}\n\n${m.texto}${adj}`;
   });
   return `# ${v.titulo}\n\n${partes.join('\n\n---\n\n')}\n`;

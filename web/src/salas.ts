@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Escena } from './datos';
 
-export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2 };
+export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2; frente: number };
 export type Pared = { grupo: THREE.Group; normal: THREE.Vector3; baja: number };
 export type Sala = {
   escena: Escena;
@@ -84,7 +84,7 @@ function texturaPiso(w: number, h: number, pintar: (g: CanvasRenderingContext2D)
 }
 
 const mirarAlCentro = (x: number, z: number, cx = 0, cz = 0) => new THREE.Vector2(cx - x, cz - z).normalize();
-const lugar = (x: number, y: number, z: number, mira?: THREE.Vector2): Lugar => ({ pos: new THREE.Vector3(x, y, z), mira: mira ?? mirarAlCentro(x, z) });
+const lugar = (x: number, y: number, z: number, mira = mirarAlCentro(x, z), frente = 0.32): Lugar => ({ pos: new THREE.Vector3(x, y, z), mira, frente });
 
 
 type Luz = { luz: THREE.Light; base: number };
@@ -139,9 +139,9 @@ function salaDeEstar(): Sala {
   const m = k.muros(pared, maderaOsc);
 
   // alfombra
-  k.caja(k.grupo, 5.4, 0.03, 4.4, '#8f3340', 0, 0, 0.1).castShadow = false;
-  k.caja(k.grupo, 4.8, 0.035, 3.8, '#c4584f', 0, 0, 0.1).castShadow = false;
-  k.caja(k.grupo, 4.2, 0.04, 3.2, '#8f3340', 0, 0, 0.1).castShadow = false;
+  k.caja(k.grupo, 7.0, 0.03, 6.6, '#8f3340', 0, 0, 0.1).castShadow = false;
+  k.caja(k.grupo, 6.4, 0.035, 6.0, '#c4584f', 0, 0, 0.1).castShadow = false;
+  k.caja(k.grupo, 5.8, 0.04, 5.4, '#8f3340', 0, 0, 0.1).castShadow = false;
   // mesa ratona
   k.caja(k.grupo, 2.1, 0.12, 1.1, madera, 0, 0.36, 0);
   for (const [x, z] of [[-0.9, -0.42], [0.9, -0.42], [-0.9, 0.42], [0.9, 0.42]]) k.caja(k.grupo, 0.12, 0.36, 0.12, maderaOsc, x, 0, z);
@@ -153,22 +153,22 @@ function salaDeEstar(): Sala {
 
   // sofá al norte (3 asientos)
   const tela = '#3f6b55', telaOsc = '#2f4a3f', telaClara = '#6c9a72';
-  k.caja(k.grupo, 3.8, 0.4, 1.1, telaOsc, 0, 0.06, -2.75);
-  k.caja(k.grupo, 3.8, 0.75, 0.32, tela, 0, 0.3, -3.2);
-  k.caja(k.grupo, 0.32, 0.72, 1.1, tela, -2.06, 0.06, -2.75);
-  k.caja(k.grupo, 0.32, 0.72, 1.1, tela, 2.06, 0.06, -2.75);
-  for (const x of [-1.2, 0, 1.2]) k.caja(k.grupo, 1.12, 0.14, 0.86, telaClara, x, 0.46, -2.66);
+  k.caja(k.grupo, 6.8, 0.4, 1.1, telaOsc, 0, 0.06, -3.33);
+  k.caja(k.grupo, 6.8, 0.75, 0.32, tela, 0, 0.3, -3.78);
+  k.caja(k.grupo, 0.32, 0.72, 1.1, tela, -3.56, 0.06, -3.33);
+  k.caja(k.grupo, 0.32, 0.72, 1.1, tela, 3.56, 0.06, -3.33);
+  for (const x of [-2.3, 0, 2.3]) k.caja(k.grupo, 2.2, 0.14, 0.86, telaClara, x, 0.46, -3.2);
   // sillones al este y al oeste
   for (const lado of [-1, 1]) {
-    const x = lado * 2.75;
+    const x = lado * 3.2;
     k.caja(k.grupo, 1.05, 0.42, 1.05, '#8f3340', x, 0.06, 0);
-    k.caja(k.grupo, 0.3, 0.78, 1.05, '#5c1f2b', x + lado * 0.5, 0.3, 0);
+    k.caja(k.grupo, 0.2, 0.78, 1.05, '#5c1f2b', x + lado * 0.45, 0.3, 0);
     k.caja(k.grupo, 1.05, 0.62, 0.22, '#5c1f2b', x, 0.06, -0.55);
     k.caja(k.grupo, 1.05, 0.62, 0.22, '#5c1f2b', x, 0.06, 0.55);
-    k.caja(k.grupo, 0.8, 0.12, 0.86, '#c4584f', x - lado * 0.05, 0.48, 0);
+    k.caja(k.grupo, 0.8, 0.12, 0.86, '#c4584f', x, 0.48, 0);
   }
   // pufs al sur
-  for (const x of [-1.25, 0, 1.25]) { k.cil(k.grupo, 0.42, 0.44, 0.44, '#c9932f', x, 0, 2.55, 12); k.cil(k.grupo, 0.36, 0.42, 0.04, '#ffd36b', x, 0.44, 2.55, 12); }
+  for (const x of [-2.3, 0, 2.3]) { k.cil(k.grupo, 0.42, 0.44, 0.44, '#c9932f', x, 0, 3.2, 12); k.cil(k.grupo, 0.36, 0.42, 0.04, '#ffd36b', x, 0.44, 3.2, 12); }
 
   // oeste: chimenea
   const o = m.o;
@@ -225,9 +225,9 @@ function salaDeEstar(): Sala {
   return {
     escena: 'sala-de-estar', grupo: k.grupo, paleta: pal, fondo: '#170f17', paredes: k.paredes,
     asientos: [
-      lugar(-1.2, 0.6, -2.62), lugar(0, 0.6, -2.62), lugar(1.2, 0.6, -2.62),
-      lugar(-2.8, 0.6, 0), lugar(2.8, 0.6, 0),
-      lugar(-1.25, 0.48, 2.55), lugar(0, 0.48, 2.55), lugar(1.25, 0.48, 2.55),
+      lugar(-2.3, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43), lugar(0, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43), lugar(2.3, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43),
+      lugar(-3.2, 0.6, 0, new THREE.Vector2(1, 0), 0.4), lugar(3.2, 0.6, 0, new THREE.Vector2(-1, 0), 0.4),
+      lugar(-2.3, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36), lugar(0, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36), lugar(2.3, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36),
     ],
     animar(t, mov) {
       const f = mov ? 0.75 + Math.sin(t * 9) * 0.12 + Math.sin(t * 23) * 0.08 : 0.8;
@@ -252,18 +252,29 @@ function bar(): Sala {
   const m = k.muros('#5a1e2a', '#3b2420');
   const madera = '#80492f', maderaOsc = '#5a3426';
 
-  // mesa redonda alta y 8 banquetas
-  k.cil(k.grupo, 1.25, 1.25, 0.1, madera, 0, 0.78, 0, 20);
-  k.cil(k.grupo, 1.15, 1.15, 0.04, '#a8683f', 0, 0.88, 0, 20);
+  // Mesa de bordes redondos: tres banquetas por lado y una por cabecera.
+  const tablero = (x: number, z: number, radio: number, h: number, y: number, color: string) => {
+    const borde = new THREE.Shape();
+    borde.moveTo(-x + radio, -z);
+    borde.lineTo(x - radio, -z); borde.quadraticCurveTo(x, -z, x, -z + radio);
+    borde.lineTo(x, z - radio); borde.quadraticCurveTo(x, z, x - radio, z);
+    borde.lineTo(-x + radio, z); borde.quadraticCurveTo(-x, z, -x, z - radio);
+    borde.lineTo(-x, -z + radio); borde.quadraticCurveTo(-x, -z, -x + radio, -z);
+    const mesa = new THREE.Mesh(new THREE.ExtrudeGeometry(borde, { depth: h, bevelEnabled: false, curveSegments: 3 }), k.mat(color));
+    mesa.rotation.x = -Math.PI / 2; mesa.position.y = y;
+    mesa.castShadow = mesa.receiveShadow = true;
+    k.grupo.add(mesa);
+  };
+  tablero(2.85, 2.4, 0.6, 0.1, 0.78, madera);
+  tablero(2.75, 2.3, 0.5, 0.04, 0.88, '#a8683f');
   k.cil(k.grupo, 0.12, 0.12, 0.78, '#2e2640', 0, 0, 0);
   k.cil(k.grupo, 0.6, 0.6, 0.06, '#2e2640', 0, 0, 0, 12);
   const banquetas: Lugar[] = [];
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8, x = Math.sin(a) * 2.0, z = Math.cos(a) * 2.0;
+  for (const [x, z] of [[-2.3, 3.2], [0, 3.2], [2.3, 3.2], [3.2, 0], [2.3, -3.2], [0, -3.2], [-2.3, -3.2], [-3.2, 0]]) {
     k.cil(k.grupo, 0.32, 0.3, 0.1, '#8a2c3a', x, 0.5, z, 10);
     k.cil(k.grupo, 0.05, 0.05, 0.5, '#46405c', x, 0, z, 6);
     k.cil(k.grupo, 0.24, 0.24, 0.04, '#46405c', x, 0, z, 8);
-    banquetas.push(lugar(x, 0.6, z));
+    banquetas.push(lugar(x, 0.6, z, new THREE.Vector2(z === 0 ? -Math.sign(x) : 0, z === 0 ? 0 : -Math.sign(z))));
   }
   k.cil(k.grupo, 0.07, 0.06, 0.2, k.mat('#e0a040', 0.3), 0.4, 0.92, 0.3, 8);
   k.cil(k.grupo, 0.07, 0.06, 0.2, k.mat('#58a86a', 0.3), -0.5, 0.92, -0.2, 8);
@@ -283,9 +294,9 @@ function bar(): Sala {
 
   // norte: barra con estantes, botellas y el neón
   const n = m.n;
-  k.caja(n, 6.2, 1.05, 0.8, maderaOsc, 0.4, 0, -3.9);
-  k.caja(n, 6.4, 0.1, 0.95, '#a8683f', 0.4, 1.05, -3.9);
-  k.caja(n, 6.2, 0.12, 0.05, '#d9a066', 0.4, 0.2, -3.48);
+  k.caja(n, 6.2, 1.05, 0.8, maderaOsc, 0.4, 0, -4.15);
+  k.caja(n, 6.4, 0.1, 0.95, '#a8683f', 0.4, 1.05, -4.15);
+  k.caja(n, 6.2, 0.12, 0.05, '#d9a066', 0.4, 0.2, -3.73);
   for (let f = 0; f < 2; f++) {
     k.caja(n, 5.4, 0.06, 0.35, madera, 0.4, 1.5 + f * 0.55, -4.72);
     for (let i = 0; i < 16; i++) {
@@ -293,7 +304,6 @@ function bar(): Sala {
       k.cil(n, 0.06, 0.07, 0.3 + ((i + f) % 3) * 0.06, k.mat(c, 0.25), -2.2 + i * 0.34, 1.56 + f * 0.55, -4.7, 6);
     }
   }
-  for (const x of [-2.2, -0.8, 0.6, 2.0, 3.4]) { k.cil(n, 0.24, 0.24, 0.08, '#c2453f', x, 0.76, -3.1, 10); k.cil(n, 0.04, 0.04, 0.76, '#46405c', x, 0, -3.1, 6); }
   const LETRAS: Record<string, string[]> = { B: ['110', '101', '110', '101', '110'], A: ['010', '101', '111', '101', '101'], R: ['110', '101', '110', '101', '101'] };
   const neon = k.mat('#ff4f9a', 1.6), neonCian = k.mat('#3ee6e0', 1.4);
   [...'BAR'].forEach((l, li) => LETRAS[l].forEach((fila, y) => [...fila].forEach((c, x) => {
@@ -311,8 +321,8 @@ function bar(): Sala {
   k.caja(e, 0.06, 1.0, 0.7, '#ffd27a', 4.86, 1.4, -2.8); k.caja(e, 0.07, 0.8, 0.5, '#2e2640', 4.86, 1.5, -2.8);
   // oeste: reservado y tablero de dardos
   const o = m.o;
-  k.caja(o, 1.0, 0.5, 2.6, '#8a2c3a', -4.4, 0, 2.2); k.caja(o, 0.3, 1.3, 2.6, '#5a1e2a', -4.75, 0, 2.2);
-  k.caja(o, 0.9, 0.08, 1.4, madera, -3.5, 0.72, 2.2); k.cil(o, 0.06, 0.06, 0.72, '#2e2640', -3.5, 0, 2.2);
+  k.caja(o, 1.0, 0.5, 2.6, '#8a2c3a', -4.4, 0, 3.4); k.caja(o, 0.3, 1.3, 2.6, '#5a1e2a', -4.75, 0, 3.4);
+  k.caja(o, 0.9, 0.08, 1.4, madera, -3.5, 0.72, 3.4); k.cil(o, 0.06, 0.06, 0.72, '#2e2640', -3.5, 0, 3.4);
   k.cil(o, 0.4, 0.4, 0.06, '#0f0b16', -4.86, 1.7, -1.5, 16).rotation.z = Math.PI / 2;
   k.cil(o, 0.28, 0.28, 0.07, '#c2453f', -4.86, 1.7, -1.5, 16).rotation.z = Math.PI / 2;
   k.cil(o, 0.12, 0.12, 0.08, '#e9e4f5', -4.86, 1.7, -1.5, 12).rotation.z = Math.PI / 2;
@@ -359,9 +369,9 @@ function oficina(): Sala {
   const m = k.muros('#cfd7df', '#7a8ba2');
 
   // mesa de reuniones
-  k.caja(k.grupo, 4.0, 0.1, 1.7, '#a07a52', 0, 0.72, 0);
-  k.caja(k.grupo, 3.9, 0.04, 1.6, '#c9a478', 0, 0.82, 0);
-  for (const x of [-1.6, 1.6]) k.caja(k.grupo, 0.14, 0.72, 1.3, '#eef1f3', x, 0, 0);
+  k.caja(k.grupo, 5.0, 0.1, 4.8, '#a07a52', 0, 0.72, 0);
+  k.caja(k.grupo, 4.9, 0.04, 4.7, '#c9a478', 0, 0.82, 0);
+  for (const x of [-2.1, 2.1]) k.caja(k.grupo, 0.14, 0.72, 4.0, '#eef1f3', x, 0, 0);
   // sobre la mesa: notebooks, tazas, papeles, altavoz
   const pantallas: THREE.Mesh[] = [];
   for (const [x, z, giro] of [[-1.2, -0.45, 0], [1.2, 0.45, Math.PI], [0.1, -0.45, 0]] as const) {
@@ -385,10 +395,10 @@ function oficina(): Sala {
     k.caja(k.grupo, 0.6, 0.1, 0.6, '#2f5180', x, 0.4, z);
     const resp = k.caja(k.grupo, 0.6, 0.4, 0.1, '#1f3550', x + atras.x, 0.5, z + atras.y);
     resp.rotation.y = Math.atan2(mira.x, mira.y);
-    sillas.push(lugar(x, 0.5, z, mira));
+    sillas.push(lugar(x, 0.5, z, mira, 0.3));
   };
-  for (const x of [-1.25, 0, 1.25]) { silla(x, -1.45, new THREE.Vector2(0, 1)); silla(x, 1.45, new THREE.Vector2(0, -1)); }
-  silla(-2.5, 0, new THREE.Vector2(1, 0)); silla(2.5, 0, new THREE.Vector2(-1, 0));
+  for (const x of [-2.3, 0, 2.3]) { silla(x, -3.2, new THREE.Vector2(0, 1)); silla(x, 3.2, new THREE.Vector2(0, -1)); }
+  silla(-3.2, 0, new THREE.Vector2(1, 0)); silla(3.2, 0, new THREE.Vector2(-1, 0));
   const ordenadas = [sillas[0], sillas[2], sillas[4], sillas[6], sillas[7], sillas[1], sillas[3], sillas[5]];
 
   // norte: pizarra
@@ -441,7 +451,7 @@ function oficina(): Sala {
 }
 
 export const ESCENAS: Record<Escena, { nombre: string; crear: () => Sala }> = {
-  'sala-de-estar': { nombre: 'Sala de estar', crear: salaDeEstar },
+  'sala-de-estar': { nombre: 'Living room', crear: salaDeEstar },
   bar: { nombre: 'Bar', crear: bar },
-  oficina: { nombre: 'Oficina', crear: oficina },
+  oficina: { nombre: 'Office', crear: oficina },
 };

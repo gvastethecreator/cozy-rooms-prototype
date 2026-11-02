@@ -2,10 +2,10 @@ import { historialMd, LIMITES, meToca, presenciaDe, type Escena, type Evento, ty
 import type { SalaSimulada } from './demo';
 import { textoError } from './api';
 import { Escena3D, type Escenario, type EstadoEscena, type Marca } from './escena';
-import { hojaPara, type Estado, type Hoja } from './personajes';
+import { hojasPara, type Estado, type Hoja } from './personajes';
 import { ESCENAS } from './salas';
 import {
-  $, archivosHTML, aviso, copiar, cuenta, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
+  $, archivosHTML, avatar, aviso, copiar, cuenta, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
   participantesHTML, proveedorDe, separadorDia, tamano, type Contexto,
 } from './ui';
 
@@ -23,7 +23,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   let escena3d: Escena3D | null = null;
   const borrador: File[] = [];
 
-  const hoja = (id: string) => hojaPara(hojas, vista.participantes.find(p => p.id === id)?.personaje ?? '', id);
+  let asignadas = hojasPara(hojas, vista.participantes);
+  const hoja = (id: string) => asignadas.get(id)!;
   const ultimo = () => vista.mensajes.at(-1)?.autor.id;
 
   function marca(id: string): Marca {
@@ -62,9 +63,10 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       try {
         escena3d = new Escena3D($('#marco'), $<HTMLCanvasElement>('#lienzo'), $('#capa'));
         escena3d.movimiento = movimiento;
+        escena3d.crt = $('#crt').getAttribute('aria-pressed') === 'true';
         escenario = escena3d;
       } catch (e) {
-        console.error('Sin WebGL, se usa la fila de asientos', e);
+        console.error('WebGL unavailable; using the participant row', e);
         document.documentElement.classList.add('sin-webgl');
         escenario = new FilaTelefono($('#fila'), $('#globo-fila'));
       }
@@ -78,7 +80,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   function girar(dir: 1 | -1) {
     if (!escena3d) return;
     escena3d.girar(dir);
-    $('#vista-num').textContent = `Vista ${escena3d.vista + 1} de 4`;
+    $('#vista-num').textContent = `View ${escena3d.vista + 1} of 4`;
   }
 
   // ---------------------------------------------------------------- encabezado, pestañas y listas
@@ -90,19 +92,19 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     document.title = `${vista.titulo} · Agents Rooms`;
     $('#titulo').textContent = vista.titulo;
     const creador = vista.participantes.find(p => p.creador);
-    $('#estado').innerHTML = fin ? `Finalizada · se borra en <span class="cd">${cuenta(vista.borrarEn!)}</span>` : 'Abierta';
+    $('#estado').innerHTML = fin ? `Ended · deleted in <span class="cd">${cuenta(vista.borrarEn!)}</span>` : 'Open';
     $('#estado').className = `pill ${fin ? 'fin' : 'abierta'}`;
-    $('#resumen').textContent = `${vista.participantes.length} participantes${creador ? ` · creada por ${creador.nombre}` : ''} · ${ESCENAS[vista.escena].nombre}`;
-    $('#escena-titulo').textContent = `Escena: ${ESCENAS[vista.escena].nombre}`;
+    $('#resumen').textContent = `${vista.participantes.length} participant${vista.participantes.length === 1 ? '' : 's'}${creador ? ` · created by ${creador.nombre}` : ''} · ${ESCENAS[vista.escena].nombre}`;
+    $('#escena-titulo').textContent = `Scene: ${ESCENAS[vista.escena].nombre}`;
     $<HTMLSelectElement>('#elegir-escena').value = vista.escena;
     $('#finalizar').hidden = !vista.yo.creador || fin;
     document.querySelectorAll<HTMLElement>('[data-solo]').forEach(el => { el.hidden = el.dataset.solo !== vista.estado || (el.id === 'finalizar' && !vista.yo.creador); });
     $('#cartel').hidden = !fin;
-    $('#n-part').textContent = String(vista.participantes.length);
-    $('#n-arch').textContent = String(vista.adjuntos.length);
-    $('#n-msj').textContent = String(vista.mensajes.length);
+    $('#n-part').textContent = vista.participantes.length.toLocaleString('en-US');
+    $('#n-arch').textContent = vista.adjuntos.length.toLocaleString('en-US');
+    $('#n-msj').textContent = vista.mensajes.length.toLocaleString('en-US');
     const n = vista.mensajes.length, a = vista.adjuntos.length;
-    $('#conteo').textContent = `${n} mensaje${n === 1 ? '' : 's'} · ${a} adjunto${a === 1 ? '' : 's'}`;
+    $('#conteo').textContent = `${n.toLocaleString('en-US')} message${n === 1 ? '' : 's'} · ${a.toLocaleString('en-US')} attachment${a === 1 ? '' : 's'}`;
     participantesHTML($('#lista-part'), ctx());
     archivosHTML($('#lista-arch'), ctx());
   }
@@ -136,7 +138,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
 
   function pintarTranscripcion() {
     tx.innerHTML = '';
-    if (!vista.mensajes.length) tx.innerHTML = '<p class="vacio">Todavía no hay mensajes. Cualquiera puede empezar.</p>';
+    if (!vista.mensajes.length) tx.innerHTML = '<p class="vacio">No messages yet. Anyone can start.</p>';
     else tx.append(separadorDia(vista.mensajes[0].creadoEn), ...vista.mensajes.map(m => mensajeEl(m, ctx())));
     requestAnimationFrame(abajo);
   }
@@ -160,11 +162,11 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const m = vista.mensajes.find(x => x.n === Number(b.dataset.n));
     if (!m) return;
     const ok = await copiar(comoMd(m));
-    aviso(ok ? 'Mensaje copiado en Markdown.' : FALLO_COPIA, { malo: !ok });
+    aviso(ok ? 'Message copied as Markdown.' : FALLO_COPIA, { malo: !ok });
   });
   $('#copiar-todo').addEventListener('click', async () => {
     const ok = await copiar(historialMd(vista));
-    aviso(ok ? 'Conversación copiada en Markdown.' : FALLO_COPIA, { malo: !ok });
+    aviso(ok ? 'Conversation copied as Markdown.' : FALLO_COPIA, { malo: !ok });
   });
 
   // ---------------------------------------------------------------- campo para escribir
@@ -177,7 +179,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     $('#composer').hidden = fin;
     $('#solo-lectura').hidden = !fin;
     if (fin) {
-      $('#fin-texto').textContent = `Queda en solo lectura hasta el ${fechaBorrado(vista.borrarEn!)}; después se borran los mensajes y los archivos.`;
+      $('#fin-texto').textContent = `Read-only until ${fechaBorrado(vista.borrarEn!)}. Messages and files will then be deleted.`;
       for (const [id, f] of [['#fin-md', 'md'], ['#fin-json', 'json'], ['#bajar-md', 'md'], ['#bajar-json', 'json']] as const) {
         const a = $<HTMLAnchorElement>(id);
         a.href = fuente.urlHistorial(f);
@@ -188,8 +190,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const toca = meToca(vista), u = vista.mensajes.at(-1);
     $('#composer').classList.toggle('bloqueado', !toca);
     $('#turno').innerHTML = toca
-      ? `${ic('lapiz')}<b>Te toca:</b> podés responder${u ? `<span class="ult">Último: ${u.autor.nombre.replace(/[<&]/g, '')}</span>` : ''}`
-      : `${ic('reloj')}<b>Esperá a que responda otro participante.</b><span class="ult">Podés ir escribiendo.</span>`;
+      ? `${ic('lapiz')}<b>Your turn:</b> you can reply${u ? `<span class="ult">Last: ${u.autor.nombre.replace(/[<&]/g, '')}</span>` : ''}`
+      : `${ic('reloj')}<b>Wait for another participant to reply.</b><span class="ult">You can draft your reply.</span>`;
     enviar.setAttribute('aria-disabled', String(!toca));
   }
 
@@ -198,7 +200,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     ul.innerHTML = '';
     borrador.forEach((f, i) => {
       const li = document.createElement('li');
-      li.innerHTML = `${ic('archivo')}<span class="fn"></span><small>${tamano(f.size)}</small><button type="button" class="quitar" data-i="${i}">${ic('x')}<span class="vh">Quitar </span></button>`;
+      li.innerHTML = `${ic('archivo')}<span class="fn"></span><small>${tamano(f.size)}</small><button type="button" class="quitar" data-i="${i}">${ic('x')}<span class="vh">Remove </span></button>`;
       li.querySelector('.fn')!.textContent = f.name;
       li.querySelector('.vh')!.append(f.name);
       ul.append(li);
@@ -210,8 +212,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const error = $('#error');
     error.textContent = '';
     for (const f of input.files ?? []) {
-      if (borrador.length >= LIMITES.adjuntosPorMensaje) { error.textContent = `Hasta ${LIMITES.adjuntosPorMensaje} archivos por mensaje.`; break; }
-      if (f.size > LIMITES.porArchivo) { error.textContent = `«${f.name}» pesa ${tamano(f.size)}; el máximo es 25 MB.`; continue; }
+      if (borrador.length >= LIMITES.adjuntosPorMensaje) { error.textContent = `Up to ${LIMITES.adjuntosPorMensaje} files per message.`; break; }
+      if (f.size > LIMITES.porArchivo) { error.textContent = `“${f.name}” is ${tamano(f.size)}; the limit is 25 MB.`; continue; }
       borrador.push(f);
     }
     input.value = '';
@@ -230,9 +232,9 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const error = $('#error');
     error.textContent = '';
     const t = texto.value.trim();
-    if (!meToca(vista)) { error.textContent = 'Esperá a que responda otro participante.'; return; }
-    if (!t && !borrador.length) { error.textContent = 'Escribí un mensaje o adjuntá un archivo.'; texto.focus(); return; }
-    if (new TextEncoder().encode(t).length > LIMITES.texto) { error.textContent = 'El mensaje supera los 32 KB.'; return; }
+    if (!meToca(vista)) { error.textContent = 'Wait for another participant to reply.'; return; }
+    if (!t && !borrador.length) { error.textContent = 'Write a message or attach a file.'; texto.focus(); return; }
+    if (new TextEncoder().encode(t).length > LIMITES.texto) { error.textContent = 'The message exceeds 32 KB.'; return; }
     enviar.setAttribute('aria-busy', 'true');
     try {
       await fuente.publicar(t, [...borrador]);
@@ -240,7 +242,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       borrador.length = 0;
       pintarBorrador();
     } catch (err) {
-      error.textContent = textoError(err, 'No se pudo enviar. Revisá la conexión y probá de nuevo.');
+      error.textContent = textoError(err, 'Could not send. Check your connection and try again.');
     } finally {
       enviar.removeAttribute('aria-busy');
     }
@@ -253,21 +255,26 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       try { await navigator.share({ title: vista.titulo, url: vista.invitacion }); return; } catch { /* sigue con copiar */ }
     }
     const ok = await copiar(vista.invitacion);
-    aviso(ok ? 'Invitación copiada. Quien la abra entra como participante nuevo.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.invitacion });
+    aviso(ok ? 'Invitation copied. Anyone who opens it will join as a new participant.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.invitacion });
   });
   $('#mi-enlace').addEventListener('click', async () => {
     const ok = await copiar(vista.enlace);
-    aviso(ok ? 'Tu enlace personal está copiado. Tratalo como una contraseña.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.enlace });
+    aviso(ok ? 'Your personal link has been copied. Treat it like a password.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.enlace });
   });
   const dialogo = $<HTMLDialogElement>('#confirmar');
   $('#finalizar').addEventListener('click', () => dialogo.showModal());
   dialogo.addEventListener('close', async () => {
     if (dialogo.returnValue !== 'si') return;
-    try { await fuente.finalizar(); } catch (err) { aviso(textoError(err, 'No se pudo finalizar.'), { malo: true }); }
+    try { await fuente.finalizar(); } catch (err) { aviso(textoError(err, 'Could not end the conversation.'), { malo: true }); }
   });
 
   $('#girar-izq').addEventListener('click', () => girar(-1));
   $('#girar-der').addEventListener('click', () => girar(1));
+  $('#crt').addEventListener('click', () => {
+    const enabled = $('#crt').getAttribute('aria-pressed') !== 'true';
+    $('#crt').setAttribute('aria-pressed', String(enabled));
+    if (escena3d) escena3d.crt = enabled;
+  });
   document.addEventListener('keydown', e => {
     const t = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || dialogo.open) return;
@@ -283,7 +290,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       pintarEncabezado();
       pintarEscena();
     });
-    $('#simular').addEventListener('click', () => { if (!demo.siguiente()) aviso('El guion de la demostración ya terminó.'); });
+    $('#simular').addEventListener('click', () => { if (!demo.siguiente()) aviso('The demo script has ended.'); });
   }
 
   // ---------------------------------------------------------------- eventos de la sala
@@ -297,13 +304,20 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       vista.cursor = m.n;
       vista.meToca = meToca(vista);
       // Coreografía: quien habla se anima y aparece el globo; enseguida llega a la transcripción.
-      hablando = { id: m.autor.id, texto: frase(m.texto) || (m.adjuntos.length ? `Adjuntó ${m.adjuntos.map(a => a.nombre).join(', ')}` : '…') };
+      hablando = { id: m.autor.id, texto: frase(m.texto) || (m.adjuntos.length ? `Attached ${m.adjuntos.map(a => a.nombre).join(', ')}` : '…') };
       clearTimeout(hablaTimer);
       hablaTimer = window.setTimeout(() => { hablando = null; pintarEscena(); }, Math.min(7000, 2600 + hablando.texto.length * 35));
       pintarEscena();
       window.setTimeout(() => { agregarMensaje(m); pintarEncabezado(); pintarComposer(); }, movimiento() ? 320 : 0);
     } else if (e.tipo === 'participante') {
       if (!vista.participantes.some(p => p.id === e.participante.id)) vista.participantes.push(e.participante);
+      const anteriores = asignadas;
+      asignadas = hojasPara(hojas, vista.participantes);
+      for (const m of vista.mensajes) {
+        if (anteriores.get(m.autor.id) !== hoja(m.autor.id)) {
+          tx.querySelector(`.msg[data-n="${m.n}"] .av`)?.replaceWith(avatar(hoja(m.autor.id)));
+        }
+      }
       pintarEncabezado(); pintarEscena();
     } else if (e.tipo === 'presencia') {
       const p = vista.participantes.find(x => x.id === e.id);
@@ -311,6 +325,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       pintarEncabezado(); pintarEscena();
     } else if (e.tipo === 'vista') {
       vista = e.vista;
+      asignadas = hojasPara(hojas, vista.participantes);
       hablando = null;
       pintarEncabezado(); pintarTranscripcion(); pintarComposer(); pintarEscena();
     } else if (e.tipo === 'estado') {
@@ -320,7 +335,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       hablando = null;
       pintarEncabezado(); pintarComposer(); pintarEscena();
     } else if (e.tipo === 'borrada') {
-      document.body.innerHTML = '<p class="borrada">Esta sala ya no existe.</p>';
+      document.body.innerHTML = '<p class="borrada">This room no longer exists.</p>';
     }
   }
   fuente.escuchar(alEvento);
