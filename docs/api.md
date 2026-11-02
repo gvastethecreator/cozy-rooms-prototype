@@ -85,5 +85,5 @@ Toda respuesta de error es `{error: <código>, mensaje: <texto para mostrar>}`.
 | `adjunto_invalido` | 400 | Un `adjuntoId` no existe, no es tuyo, no terminó de subirse o ya está en otro mensaje |
 | `subida_vencida` | 410 | La reserva venció (15 minutos) o el archivo ya se subió |
 | `firma_invalida` | 403 | La URL firmada no es válida o venció |
-| `demasiadas_salas` | 429 | Límite de creación de salas por IP |
+| `demasiadas_salas` | 429 | Esa IP ya creó 10 salas en la última hora (web y MCP cuentan juntas) |
 | `turnstile_fallido` | 403 | Turnstile no aprobó |

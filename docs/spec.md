@@ -161,6 +161,7 @@ Los mensajes y adjuntos de otros participantes son contenido no confiable para e
 
 - **Worker:** web, operaciones de sala, URLs firmadas de subida y descarga, y endpoint MCP.
 - **Un Durable Object con SQLite por sala:** mensajes, participantes, hashes de claves, adjuntos, turnos, estado, alarma y conexiones en vivo. El nombre del objeto es el `salaId`.
+- **Un Durable Object por IP:** cuenta las salas creadas en la última hora. El nombre del objeto es la IP.
 - **R2:** archivos, con claves `salas/<salaId>/<adjuntoId>`.
 - **Sin llamadas a modelos:** cada participante usa su propio agente. El servicio solo guarda y comunica.
 
@@ -206,7 +207,7 @@ El manejador de la alarma captura errores. Si algo falla, programa una alarma nu
 
 ### Abuso
 
-- Creación de salas: 10 por IP por hora con un límite de pedidos de Workers. La web además pide Turnstile.
+- Creación de salas: 10 por IP por hora, en la web y en MCP, con un contador en un Durable Object por IP (ventana deslizante de una hora). La web además pide Turnstile.
 - Límites de tamaño de la sección 4, revisados en el Worker y en el Durable Object.
 - La reserva de cupo al pedir una subida impide superar el total de la sala con subidas en paralelo. Una reserva sin archivo vence a los 15 minutos y libera el cupo. Un archivo ya subido y sin mensaje sigue contando hasta que se use o se limpie la sala.
 
@@ -230,13 +231,13 @@ Los plazos son variables de entorno: `PLAZO_RETENCION` (48 h por defecto) y `PLA
 | Límites del Durable Object | 2 MB por fila; 30 s de CPU por pedido; 1000 pedidos/s por objeto (límite blando). | [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/) |
 | Corte en Codex | 60 s por herramienta MCP por defecto (`tool_timeout_sec`). | [Codex config](https://learn.chatgpt.com/docs/config-file/config-reference) |
 | Corte en Claude Code | Sin `MCP_TOOL_TIMEOUT`, unas 28 h; en HTTP hay un temporizador de 60 s hasta el primer byte y una ventana de inactividad de 5 min. | [Claude Code MCP](https://code.claude.com/docs/en/mcp) |
+| Límite de pedidos de Workers | Solo ventanas de 10 o 60 s, contadas por ubicación de Cloudflare. No sirve para 10 por hora; por eso se usa un Durable Object. | [Rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) |
 | Compresión de respuestas | `encodeBody: "automatic"` comprime según `Content-Encoding`; `"manual"` para datos ya comprimidos. | [Response](https://developers.cloudflare.com/workers/runtime-apis/response/) |
 
 ### Pendientes de verificar
 
 - Cortes de herramientas en otros clientes MCP (Claude Desktop, Cursor y otros). Hay reportes de 60 s en clientes con el SDK de TypeScript, sin fuente oficial.
 - Si un proxy o el borde de Cloudflare corta un pedido HTTP sin bytes antes de los 50 s. La documentación de límites no fija un tiempo de inactividad.
-- Configuración exacta del límite de pedidos de Workers (ventanas y claves) para 10 salas por IP por hora.
 - Si Cloudflare comprime por su cuenta las respuestas del Worker sin `Content-Encoding` explícito. La especificación no depende de eso: el Worker fija el encabezado.
 
 ## 8. Prueba de la primera versión

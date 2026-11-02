@@ -8,10 +8,10 @@ const O = "http://localhost";
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fetchW = (ruta: string, init?: RequestInit) => exports.default.fetch(ruta.startsWith("http") ? ruta : O + ruta, init);
 
-async function web(ruta: string, clave?: string, cuerpo?: unknown) {
+async function web(ruta: string, clave?: string, cuerpo?: unknown, ip = "local") {
   const r = await fetchW(ruta, {
     method: cuerpo === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json", ...(clave ? { Cookie: `yo=${clave}` } : {}) },
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip, ...(clave ? { Cookie: `yo=${clave}` } : {}) },
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
   });
   const texto = await r.text();
@@ -23,10 +23,15 @@ async function web(ruta: string, clave?: string, cuerpo?: unknown) {
 }
 
 let idRpc = 0;
-async function mcp(herramienta: string, args: Record<string, unknown>) {
+async function mcp(herramienta: string, args: Record<string, unknown>, ip = "local") {
   const r = await fetchW("/mcp", {
     method: "POST",
-    headers: { Host: "localhost", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    headers: {
+      Host: "localhost",
+      "CF-Connecting-IP": ip,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++idRpc, method: "tools/call", params: { name: herramienta, arguments: args } }),
   });
   let cuerpo = await r.text();
@@ -196,4 +201,14 @@ it("sección 8: recorrido completo de la v1", async () => {
   const leida = await mcp("leer", { enlace: quieta.enlace });
   expect(leida.datos.estado).toBe("finalizada");
   expect(leida.datos.borrarEn).toBeGreaterThan(Date.now());
+
+  // Límite: 10 salas por IP por hora, contando web y MCP juntas; la número 11 se rechaza.
+  const ipX = "203.0.113.7";
+  const turnstile = "XXXX.DUMMY.TOKEN.XXXX";
+  expect((await web("/api/salas", undefined, { titulo: "Web 1", turnstile }, ipX)).status).toBe(200);
+  for (let i = 2; i <= 10; i++) expect((await mcp("crear_sala", { titulo: `MCP ${i}` }, ipX)).error).toBeUndefined();
+  expect((await mcp("crear_sala", { titulo: "MCP 11" }, ipX)).error).toContain("demasiadas_salas");
+  const once = await web("/api/salas", undefined, { titulo: "Web 11", turnstile }, ipX);
+  expect([once.status, once.json.error]).toEqual([429, "demasiadas_salas"]);
+  expect((await mcp("crear_sala", { titulo: "Otra IP" }, "203.0.113.8")).error).toBeUndefined();
 });
