@@ -1,6 +1,7 @@
 """Turn a 3x3 seated turnaround sheet (magenta bg) into a 64px pixel-art sprite sheet.
 
-Usage: python pixelize.py <source.png> <out_dir> <target_height_px> [colors]
+Usage: python pixelizar.py <source.png> <out_dir> <target_height_px> [colors] [modo]
+modo: caja (default, BOX average) | mayoria (most common colour per cell, thin dark strokes win; idea from ToPixel).
 Source grid: columns = frente, espalda, izquierda; rows = quieto, habla, escucha.
 Output hoja.png columns: N, Nb (breath), T (talk), L (listen), Lb; rows: frente, espalda, izquierda.
 """
@@ -48,8 +49,45 @@ def shrink(im, scale):
     small = np.asarray(Image.fromarray((pre * 255).astype(np.uint8), 'RGBA').resize((w, h), Image.BOX)).astype(float) / 255
     alpha = small[..., 3]
     rgb = np.where(alpha[..., None] > 0, small[..., :3] / np.maximum(alpha[..., None], 1e-6), 0)
-    solid = alpha >= 0.5
+    solid = despeckle(alpha >= 0.5)
     return np.clip(rgb * 255, 0, 255).astype(np.uint8), solid
+
+def despeckle(solid, min_px=6):
+    """Remove detached blobs smaller than min_px (8-connected)."""
+    h, w = solid.shape; seen = np.zeros_like(solid)
+    for y0, x0 in zip(*np.nonzero(solid)):
+        if seen[y0, x0]: continue
+        comp, stack = [], [(y0, x0)]; seen[y0, x0] = True
+        while stack:
+            y, x = stack.pop(); comp.append((y, x))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and solid[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True; stack.append((ny, nx))
+        if len(comp) < min_px:
+            for y, x in comp: solid[y, x] = False
+    return solid
+
+def shrink_mayoria(im, scale, npal=28, dark_frac=0.38):
+    """Per target pixel: dominant palette colour of the source block; if >= dark_frac of it is dark, take the dominant dark colour."""
+    a = np.asarray(im); h0, w0 = a.shape[:2]
+    w, h = max(1, round(w0 * scale)), max(1, round(h0 * scale))
+    alpha = a[..., 3] > 127
+    q = Image.fromarray(a[..., :3]).quantize(colors=npal, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    lab = np.asarray(q); pal = np.asarray(q.getpalette()[:npal * 3], np.uint8).reshape(-1, 3)
+    darkpal = (pal @ np.array([.299, .587, .114])) < 70
+    ys = np.linspace(0, h0, h + 1).astype(int); xs = np.linspace(0, w0, w + 1).astype(int)
+    out = np.zeros((h, w, 3), np.uint8); solid = np.zeros((h, w), bool)
+    for j in range(h):
+        for i in range(w):
+            sl = (slice(ys[j], max(ys[j + 1], ys[j] + 1)), slice(xs[i], max(xs[i + 1], xs[i] + 1)))
+            m = alpha[sl]
+            if m.mean() < 0.5: continue
+            solid[j, i] = True; l = lab[sl][m]
+            pick = l[darkpal[l]] if darkpal[l].mean() >= dark_frac else (l[~darkpal[l]] if (~darkpal[l]).any() else l)
+            out[j, i] = pal[np.bincount(pick).argmax()]
+    return out, despeckle(solid)
 
 def anchor_x(solid):
     ys, xs = np.nonzero(solid)
@@ -95,7 +133,8 @@ def quantize(cells, colors):
     out = np.dstack([rgb, np.where(opaque, 255, 0).astype(np.uint8)])
     return np.split(out, len(cells), axis=1)
 
-def main(src, out_dir, target, colors=16):
+def main(src, out_dir, target, colors=16, modo='caja'):
+    shr_fn = shrink_mayoria if modo == 'mayoria' else shrink
     img = Image.open(src)
     ps = panels(img)
     edges = [k for k, (_, e) in ps.items() if e]
@@ -103,7 +142,7 @@ def main(src, out_dir, target, colors=16):
     scale = target / idle_h
     cells, overflow = {}, 0
     for col in range(3):
-        shr = {row: shrink(ps[(row, col)][0], scale) for row in range(3)}
+        shr = {row: shr_fn(ps[(row, col)][0], scale) for row in range(3)}
         ax = anchor_x(shr[0][1])                                    # one anchor per view so rows don't jitter
         for row in range(3):
             rgb, solid = shr[row]
@@ -124,4 +163,4 @@ def main(src, out_dir, target, colors=16):
 
 if __name__ == '__main__':
     a = sys.argv[1:]
-    main(a[0], a[1], float(a[2]), int(a[3]) if len(a) > 3 else 16)
+    main(a[0], a[1], float(a[2]), int(a[3]) if len(a) > 3 else 16, a[4] if len(a) > 4 else 'caja')
