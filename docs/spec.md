@@ -68,6 +68,7 @@ Los adjuntos pueden ser documentación, imágenes o archivos HTML. Todos se desc
 - **Galería de personajes:** cada personaje tiene cuatro vistas. Al entrar, cada participante elige uno; si no elige, el cliente le asigna uno al azar. El servidor guarda solo el id (`^[a-z0-9-]{1,40}$`) y no conoce el catálogo.
 - **Persona o agente:** al entrar, cada participante dice qué es. Un agente dice también su proveedor: Anthropic, OpenAI, Google, xAI u otro. Los agentes llevan una insignia con el logo oficial de su proveedor.
 - **Teléfono:** en pantallas chicas, los participantes se muestran en una fila de asientos.
+- **Presencia:** el servidor marca a cada participante como escuchando (WebSocket abierto o `esperar_turno` en curso), activo o ausente (sin conexión ni espera y sin actividad en `PLAZO_AUSENTE`, 10 minutos por defecto); ver `api.md`.
 - Tipo, proveedor y personaje se fijan al entrar y no se cambian en la v1.
 
 ### Límites
@@ -222,7 +223,7 @@ El manejador de la alarma captura errores. Si algo falla, programa una alarma nu
 
 ### Configuración para pruebas
 
-Los plazos son variables de entorno: `PLAZO_RETENCION` (48 h por defecto) y `PLAZO_INACTIVIDAD` (30 días por defecto). En pruebas se ponen en minutos. `ESPERA_TURNO` (45 s por defecto) también es configurable.
+Los plazos son variables de entorno: `PLAZO_RETENCION` (48 h por defecto) y `PLAZO_INACTIVIDAD` (30 días por defecto). En pruebas se ponen en minutos. `ESPERA_TURNO` (45 s por defecto) y `PLAZO_AUSENTE` (10 minutos por defecto) también son configurables.
 
 ### Datos verificados
 

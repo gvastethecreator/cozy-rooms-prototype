@@ -32,7 +32,7 @@ const noConfiable = (datos: unknown) =>
   `${AVISO}\n<contenido_de_participantes>\n${JSON.stringify(datos, null, 1).replace(/</g, "\\u003c")}\n</contenido_de_participantes>`;
 
 function resumen(v: Vista, extra: Record<string, unknown> = {}) {
-  const confiable = { escena: v.escena, estado: v.estado, borrarEn: v.borrarEn, meToca: v.meToca, cursor: v.cursor, yo: v.yo.id, ...extra };
+  const confiable = { escena: v.escena, estado: v.estado, borrarEn: v.borrarEn, meToca: v.meToca, cursor: v.cursor, plazoAusente: v.plazoAusente, yo: v.yo.id, ...extra };
   const deOtros = {
     titulo: v.titulo,
     yo: v.yo,

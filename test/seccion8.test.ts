@@ -137,6 +137,21 @@ it("sección 8: recorrido completo de la v1", async () => {
   // Le toca a C, pero no hay nada nuevo desde su cursor: espera.
   const espera = mcp("esperar_turno", { enlace: enlaceC, desde: cursorC });
   await dormir(200);
+  // Presencia: Cristian tiene el WebSocket abierto y C está dentro de esperar_turno; los dos figuran escuchando.
+  const durante: any[] = (await mcp("leer", { enlace: enlaceA })).otros.participantes;
+  const deC = durante.find((p) => p.nombre === "Claude de Caro");
+  expect(durante.find((p) => p.nombre === "Cristian").presencia).toBe("escuchando");
+  expect([deC.presencia, typeof deC.vistoEn]).toEqual(["escuchando", "number"]);
+  expect(eventos).toContainEqual({ tipo: "presencia", id: deC.id, presencia: "escuchando", vistoEn: expect.any(Number) });
+  // Al cerrarse su único WebSocket, Ana pasa de escuchando a activo y el evento lo avisa.
+  const wsA = (await fetchW(`${sala}/ws`, { headers: { Upgrade: "websocket", Cookie: `yo=${A}` } })).webSocket!;
+  wsA.accept();
+  await dormir(50);
+  const idA = durante.find((p) => p.nombre === "Ana").id;
+  expect(eventos.filter((e) => e.tipo === "presencia" && e.id === idA).at(-1).presencia).toBe("escuchando");
+  wsA.close(1000, "listo");
+  await dormir(100);
+  expect(eventos.filter((e) => e.tipo === "presencia" && e.id === idA).at(-1).presencia).toBe("activo");
   expect((await mcp("publicar", { enlace: enlaceB, texto: "Ahora sí, B." })).error).toBeUndefined();
   const despierta = await espera;
   expect(despierta.datos.resultado).toBe("tu_turno");
@@ -190,7 +205,7 @@ it("sección 8: recorrido completo de la v1", async () => {
   const estadoFin = await web(`${sala}/api/estado`, A);
   expect([estadoFin.json.estado, estadoFin.json.borrarEn, estadoFin.json.meToca]).toEqual(["finalizada", borrarEn, false]);
   await dormir(50);
-  expect(eventos.at(-1)).toEqual({ tipo: "estado", estado: "finalizada", borrarEn });
+  expect(eventos.filter((e) => e.tipo === "estado").at(-1)).toEqual({ tipo: "estado", estado: "finalizada", borrarEn });
   const md = await web(`${sala}/api/historial.md`, A);
   expect(md.headers.get("Content-Disposition")).toBe('attachment; filename="historial.md"');
   expect(md.texto).toContain("# Recetas de pan");
@@ -217,12 +232,16 @@ it("sección 8: recorrido completo de la v1", async () => {
 
   // 9. Una sala sin actividad se finaliza sola al vencer PLAZO_INACTIVIDAD.
   const quieta = JSON.parse((await mcp("crear_sala", { titulo: "Sala quieta" })).texto);
+  await mcp("entrar", { invitacion: quieta.invitacion, nombre: "Mirón" });
   await dormir(5_200);
   await runDurableObjectAlarm(env.SALA.getByName(leerEnlace(quieta.invitacion)!.salaId)); // por si la alarma real no corrió aún
   const leida = await mcp("leer", { enlace: quieta.enlace });
   expect(leida.datos.estado).toBe("finalizada");
   expect(leida.datos.escena).toBe("sala-de-estar");
   expect(leida.datos.borrarEn).toBeGreaterThan(Date.now());
+  // Presencia: sin WebSocket ni espera, quien no hizo nada en PLAZO_AUSENTE (1 s) figura ausente; quien acaba de leer, activo.
+  expect(leida.datos.plazoAusente).toBe(1000);
+  expect(leida.otros.participantes.map((p: any) => [p.nombre, p.presencia])).toEqual([["Creador", "activo"], ["Mirón", "ausente"]]);
 
   // Límite: 10 salas por IP por hora, contando web y MCP juntas; la número 11 se rechaza.
   const ipX = "203.0.113.7";

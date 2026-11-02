@@ -34,10 +34,15 @@ type FilaParticipante = {
   tipo: "persona" | "agente";
   proveedor: Proveedor | null;
   personaje: string | null;
+  visto_en: number;
 };
-export type Participante = Omit<FilaParticipante, "creador"> & { creador: boolean };
-const publico = (p: FilaParticipante): Participante => ({ ...p, creador: p.creador === 1 });
-const CAMPOS_PARTICIPANTE = "id, nombre, creador, tipo, proveedor, personaje";
+export type Presencia = "escuchando" | "activo" | "ausente";
+export type Participante = Omit<FilaParticipante, "creador" | "visto_en"> & {
+  creador: boolean;
+  presencia: Presencia;
+  vistoEn: number;
+};
+const CAMPOS_PARTICIPANTE = "id, nombre, creador, tipo, proveedor, personaje, visto_en";
 type FilaAdjunto = {
   id: string;
   autor: string;
@@ -63,6 +68,7 @@ export type Vista = {
   estado: "abierta" | "finalizada";
   borrarEn: number | null;
   participantes: Participante[];
+  plazoAusente: number;
   mensajes: Mensaje[];
   adjuntos: Adjunto[];
   cursor: number;
@@ -75,7 +81,7 @@ const ESQUEMA = `
 CREATE TABLE sala (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, escena TEXT NOT NULL, estado TEXT NOT NULL, creada_en INTEGER NOT NULL,
   ultima_actividad INTEGER NOT NULL, borrar_en INTEGER);
 CREATE TABLE participantes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, clave_hash TEXT NOT NULL UNIQUE,
-  creador INTEGER NOT NULL, tipo TEXT NOT NULL, proveedor TEXT, personaje TEXT, creado_en INTEGER NOT NULL);
+  creador INTEGER NOT NULL, tipo TEXT NOT NULL, proveedor TEXT, personaje TEXT, creado_en INTEGER NOT NULL, visto_en INTEGER NOT NULL);
 CREATE TABLE mensajes (n INTEGER PRIMARY KEY AUTOINCREMENT, autor TEXT NOT NULL, texto TEXT NOT NULL, creado_en INTEGER NOT NULL);
 CREATE TABLE adjuntos (id TEXT PRIMARY KEY, autor TEXT NOT NULL, nombre TEXT NOT NULL, tipo TEXT NOT NULL,
   tamano INTEGER NOT NULL, subido INTEGER NOT NULL, mensaje INTEGER, vence_en INTEGER NOT NULL);
@@ -96,6 +102,8 @@ function validarPerfil(p: Perfil): Pick<FilaParticipante, "tipo" | "proveedor" |
 
 export class Sala extends DurableObject<Env> {
   private esperando = new Set<() => void>();
+  /** Llamadas esperar_turno en curso por participante. En memoria: una espera abierta mantiene vivo el objeto. */
+  private esperandoPor = new Map<string, number>();
 
   private get sql() {
     return this.ctx.storage.sql;
@@ -105,6 +113,10 @@ export class Sala extends DurableObject<Env> {
   }
   private get retencionMs() {
     return segundos(this.env.PLAZO_RETENCION, 48 * 3600) * 1000;
+  }
+
+  private get ausenteMs() {
+    return segundos(this.env.PLAZO_AUSENTE, 600) * 1000;
   }
 
   /** Fila de la sala, o null si no existe o ya venció su plazo (aunque la limpieza no haya corrido). */
@@ -122,13 +134,43 @@ export class Sala extends DurableObject<Env> {
     const p = this.sql
       .exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes WHERE clave_hash = ?`, hash)
       .toArray()[0];
-    return p ?? fallo("no_autorizado");
+    if (!p) return fallo("no_autorizado");
+    this.tocar(p.id);
+    p.visto_en = Date.now();
+    return p;
+  }
+
+  /** Escuchando: pestaña abierta (WebSocket etiquetado con su id) o esperar_turno en curso. `excepto` es un socket que se está cerrando. */
+  private presencia(p: Pick<FilaParticipante, "id" | "visto_en">, excepto?: WebSocket): Presencia {
+    if (this.ctx.getWebSockets(p.id).some((w) => w !== excepto && w.readyState < 2) || this.esperandoPor.get(p.id))
+      return "escuchando";
+    return Date.now() - p.visto_en >= this.ausenteMs ? "ausente" : "activo";
+  }
+
+  private publico(p: FilaParticipante): Participante {
+    const { creador, visto_en, ...resto } = p;
+    return { ...resto, creador: creador === 1, presencia: this.presencia(p), vistoEn: visto_en };
+  }
+
+  private emitirPresencia(id: string) {
+    const p = this.sql.exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes WHERE id = ?`, id).toArray()[0];
+    if (p) this.emitir({ tipo: "presencia", id, presencia: this.presencia(p), vistoEn: p.visto_en });
+  }
+
+  /** Marca actividad. Avisa salvo que ya figurara escuchando: ahí ni el estado ni el momento visible cambian. */
+  private tocar(id: string, excepto?: WebSocket) {
+    const p = this.sql.exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes WHERE id = ?`, id).toArray()[0];
+    if (!p) return;
+    const antes = this.presencia(p, excepto);
+    this.sql.exec("UPDATE participantes SET visto_en = ? WHERE id = ?", Date.now(), id);
+    if (antes !== "escuchando") this.emitirPresencia(id);
   }
 
   private nuevoParticipante(nombre: string, creador: boolean, perfil: NonNullable<ReturnType<typeof validarPerfil>>, hash: string) {
-    const fila: FilaParticipante = { id: aleatorio(16), nombre: nombre.trim(), creador: creador ? 1 : 0, ...perfil };
+    const ahora = Date.now();
+    const fila: FilaParticipante = { id: aleatorio(16), nombre: nombre.trim(), creador: creador ? 1 : 0, ...perfil, visto_en: ahora };
     this.sql.exec(
-      "INSERT INTO participantes (id, nombre, clave_hash, creador, tipo, proveedor, personaje, creado_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO participantes (id, nombre, clave_hash, creador, tipo, proveedor, personaje, creado_en, visto_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       fila.id,
       fila.nombre,
       hash,
@@ -136,9 +178,10 @@ export class Sala extends DurableObject<Env> {
       fila.tipo,
       fila.proveedor,
       fila.personaje,
-      Date.now(),
+      ahora,
+      ahora,
     );
-    return publico(fila);
+    return this.publico(fila);
   }
 
   private actividad() {
@@ -198,11 +241,12 @@ export class Sala extends DurableObject<Env> {
       participantes: this.sql
         .exec<FilaParticipante>(`SELECT ${CAMPOS_PARTICIPANTE} FROM participantes ORDER BY creado_en`)
         .toArray()
-        .map(publico),
+        .map((p) => this.publico(p)),
+      plazoAusente: this.ausenteMs,
       mensajes: this.mensajes(desde),
       adjuntos: this.adjuntosDe("mensaje IS NOT NULL"),
       cursor: this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM mensajes").one().n ?? 0,
-      yo: publico(yo),
+      yo: this.publico(yo),
       meToca: s.estado === "abierta" && this.ultimoAutor() !== yo.id,
     };
   }
@@ -280,6 +324,9 @@ export class Sala extends DurableObject<Env> {
     };
     const inmediato = revisar();
     if (inmediato) return inmediato;
+    const antes = this.presencia(yo);
+    this.esperandoPor.set(yo.id, (this.esperandoPor.get(yo.id) ?? 0) + 1);
+    if (antes !== "escuchando") this.emitirPresencia(yo.id);
     const listo = await new Promise<ReturnType<typeof revisar>>((resolver) => {
       const f = () => {
         const r = revisar();
@@ -295,6 +342,10 @@ export class Sala extends DurableObject<Env> {
       }, esperaMs);
       this.esperando.add(f);
     });
+    const quedan = (this.esperandoPor.get(yo.id) ?? 1) - 1;
+    if (quedan > 0) this.esperandoPor.set(yo.id, quedan);
+    else this.esperandoPor.delete(yo.id);
+    this.tocar(yo.id);
     if (listo) return listo;
     const s = this.sala();
     if (!s) return fallo("no_existe");
@@ -351,6 +402,7 @@ export class Sala extends DurableObject<Env> {
     const listo = await this.prepararSubida(adjuntoId, participanteId);
     if (!listo.ok) return listo;
     this.sql.exec("UPDATE adjuntos SET subido = 1, tamano = ? WHERE id = ?", tamano, adjuntoId);
+    this.tocar(participanteId);
     this.actividad();
     return { ok: true as const };
   }
@@ -448,7 +500,9 @@ export class Sala extends DurableObject<Env> {
     const yo = await this.yo(clave);
     if ("ok" in yo) return Response.json(yo, { status: yo.error === "no_existe" ? 404 : 401 });
     const { 0: cliente, 1: servidor } = new WebSocketPair();
-    this.ctx.acceptWebSocket(servidor);
+    const antes = this.presencia(yo);
+    this.ctx.acceptWebSocket(servidor, [yo.id]);
+    if (antes !== "escuchando") this.emitirPresencia(yo.id);
     return new Response(null, { status: 101, webSocket: cliente });
   }
 
@@ -458,6 +512,17 @@ export class Sala extends DurableObject<Env> {
     try {
       ws.close();
     } catch {}
+    this.desconectado(ws);
+  }
+
+  async webSocketError(ws: WebSocket) {
+    this.desconectado(ws);
+  }
+
+  /** Cerrarse cuenta como verse por última vez; avisa si no queda otra pestaña ni espera. */
+  private desconectado(ws: WebSocket) {
+    const id = this.ctx.getTags(ws)[0];
+    if (id && this.sala()) this.tocar(id, ws);
   }
 
   // ---- Vencimiento y limpieza ----
