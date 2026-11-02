@@ -119,9 +119,21 @@ export const segundos = (valor: string | undefined, porDefecto: number) => {
 
 export const salaStub = (env: Env, salaId: string) => env.SALA.getByName(salaId);
 
+/** Clave del límite por IP: IPv4 tal cual; IPv6 recortada a su prefijo de 64 bits (un usuario suele tener un /64 entero). */
+export function claveIp(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const v4 = /\d+\.\d+\.\d+\.\d+$/.exec(ip); // ::ffff:1.2.3.4 y otras IPv4 embebidas cuentan como esa IPv4
+  if (v4) return v4[0];
+  const [izq, der] = ip.split("%")[0].toLowerCase().split("::");
+  const a = izq ? izq.split(":") : [];
+  const b = der ? der.split(":") : [];
+  const grupos = der === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b];
+  return `${grupos.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
 /** Crea una sala; lo usan la web (después de Turnstile) y MCP. */
 export async function crearSala(env: Env, origen: string, ip: string, titulo: unknown, nombre: unknown) {
-  if (!(await env.LIMITE_IP.getByName(ip).consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs)))
+  if (!(await env.LIMITE_IP.getByName(claveIp(ip)).consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs)))
     return fallo("demasiadas_salas");
   const salaId = aleatorio(16);
   const r = await salaStub(env, salaId).crear(salaId, titulo, nombre);

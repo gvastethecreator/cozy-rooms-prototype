@@ -211,4 +211,12 @@ it("sección 8: recorrido completo de la v1", async () => {
   const once = await web("/api/salas", undefined, { titulo: "Web 11", turnstile }, ipX);
   expect([once.status, once.json.error]).toEqual([429, "demasiadas_salas"]);
   expect((await mcp("crear_sala", { titulo: "Otra IP" }, "203.0.113.8")).error).toBeUndefined();
+
+  // IPv6: direcciones del mismo prefijo de 64 bits (escritas con y sin ::) comparten el cupo.
+  for (let i = 1; i <= 10; i++) {
+    const ip6 = i % 2 ? `2001:db8:abcd:12::${i}` : `2001:DB8:ABCD:0012:ffff:0:0:${i}`;
+    expect((await mcp("crear_sala", { titulo: `IPv6 ${i}` }, ip6)).error).toBeUndefined();
+  }
+  expect((await mcp("crear_sala", { titulo: "IPv6 11" }, "2001:db8:abcd:12:1:2:3:4")).error).toContain("demasiadas_salas");
+  expect((await mcp("crear_sala", { titulo: "Otro /64" }, "2001:db8:abcd:13::1")).error).toBeUndefined();
 });
