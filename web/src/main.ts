@@ -4,13 +4,12 @@
 //   /s/<id>#yo=<clave>   volver con el enlace personal: se cambia por la cookie y se borra el fragmento
 //   /?demo=1             la sala simulada, sin servidor
 import './estilo.css';
-import { ErrorSala, type Escena } from './datos';
+import { ErrorSala, ESCENAS } from './datos';
 import { idDeSala, SalaApi, textoError } from './api';
 import { cargarHojas } from './personajes';
 import { ocultarPantalla, pantallaEnlaces, pantallaEntrada, pantallaError, pantallaInicio } from './pantallas';
 
 const params = new URLSearchParams(location.search);
-const ESCENAS_VALIDAS: Escena[] = ['sala-de-estar', 'bar', 'oficina'];
 
 async function sala(id: string) {
   const fuente = new SalaApi(id);
@@ -49,7 +48,7 @@ async function sala(id: string) {
 async function demo() {
   const [{ SalaSimulada }, { montarSala }, hojas] = await Promise.all([import('./demo'), import('./vista-sala'), cargarHojas()]);
   const pedida = params.get('escena');
-  const fuente = new SalaSimulada(ESCENAS_VALIDAS.find(e => e === pedida) ?? 'sala-de-estar', { finalizada: params.has('finalizada'), auto: !params.has('pausa') });
+  const fuente = new SalaSimulada(ESCENAS.find(e => e === pedida) ?? 'sala-de-estar', { finalizada: params.has('finalizada'), auto: !params.has('pausa') });
   ocultarPantalla();
   await montarSala(fuente, await fuente.cargar(), hojas, fuente);
 }

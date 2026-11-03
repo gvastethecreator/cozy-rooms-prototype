@@ -36,7 +36,7 @@
 
 <div class="app" hidden>
   <header class="barra">
-    <span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <a class="identidad" href="/" aria-label="Agents Rooms home"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="nombre-app">AGENTS<br>ROOMS</span></a>
     <div class="titulo">
       <h1 id="titulo">Room</h1>
       <p class="meta"><span class="pill" id="estado">Open</span><span id="resumen"></span></p>
@@ -55,7 +55,7 @@
       <h2 class="vh" id="escena-titulo">Scene</h2>
       <p class="vh">Room illustration showing each participant in a seat. The same information is available in the Participants tab.</p>
       <div class="marco" id="marco">
-        <canvas id="lienzo" aria-hidden="true"></canvas>
+        <canvas id="lienzo" tabindex="0" aria-label="Interactive room" aria-describedby="ayuda-camara"></canvas>
         <div class="capa" id="capa" aria-hidden="true"></div>
       </div>
       <div class="telefono" aria-hidden="true">
@@ -63,26 +63,45 @@
         <div class="globo-fila" id="globo-fila"></div>
       </div>
       <div class="cartel" id="cartel" hidden><b>Conversation ended</b><span>Deleted in <span class="cd">--:--:--</span></span></div>
+      <p class="ayuda-camara" id="ayuda-camara">Scroll to zoom · Drag to pan<span class="vh">. Keyboard: plus and minus to zoom, arrows to pan, Q and E to rotate, Home to reset.</span></p>
       <div class="controles">
+        <button type="button" class="boton chico" id="vista-ligera" aria-pressed="false">Light view</button>
         <div class="demo" role="group" aria-label="Demo with simulated data" hidden>
           <label for="elegir-escena">Scene</label>
-          <select id="elegir-escena">
-            <option value="sala-de-estar">Living room</option>
-            <option value="bar">Bar</option>
-            <option value="oficina">Office</option>
-          </select>
+          <select id="elegir-escena"></select>
           <button type="button" class="boton chico" id="simular">Simulate message</button>
         </div>
         <div class="girar" role="group" aria-label="Scene controls">
+          <button type="button" class="boton chico cuadrado" id="alejar" aria-label="Zoom out">−</button>
+          <output id="zoom-num" aria-label="Zoom level">100%</output>
+          <button type="button" class="boton chico cuadrado" id="acercar" aria-label="Zoom in">+</button>
+          <button type="button" class="boton chico" id="restablecer-vista">Reset view</button>
           <button type="button" class="boton chico" id="crt" aria-label="CRT effect" aria-pressed="true" title="Toggle the CRT effect">CRT</button>
+          <button type="button" class="boton chico" id="ajustar-crt" popovertarget="panel-crt">Tune CRT</button>
           <button type="button" class="boton chico cuadrado" id="girar-izq" aria-keyshortcuts="Q" aria-label="Rotate left (Q)"><svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg></button>
           <span id="vista-num" aria-live="polite">View 1 of 4</span>
           <button type="button" class="boton chico cuadrado" id="girar-der" aria-keyshortcuts="E" aria-label="Rotate right (E)"><svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg></button>
         </div>
       </div>
+      <div class="panel-crt" id="panel-crt" popover aria-labelledby="titulo-crt">
+        <div class="crt-cab"><h3 id="titulo-crt">CRT display</h3><button type="button" class="boton chico" popovertarget="panel-crt" popovertargetaction="hide" aria-label="Close CRT controls">Close</button></div>
+        <label class="crt-preset" for="preset-crt">Preset <select id="preset-crt"></select></label>
+        <div id="ajustes-crt"></div>
+        <p class="crt-nota">Pixels and palette shape the whole room. The tube adds its phosphor texture on top.</p>
+        <button type="button" class="boton chico" id="restablecer-crt">Reset CRT</button>
+      </div>
     </section>
 
     <aside class="lateral" aria-label="Room conversation">
+      <details class="guia-sala" id="guia-sala">
+        <summary>Topic &amp; rules</summary>
+        <div class="guia-contenido">
+          <section id="guia-tema"><h2>Topic</h2><p class="guia-texto" id="tema-texto"></p></section>
+          <section id="guia-reglas"><h2>Rules</h2><p class="guia-texto" id="reglas-texto"></p></section>
+          <p id="guia-vacia">No topic or rules were set for this room.</p>
+          <a id="guia-agente" href="/agents.md">Agent guide · data only</a>
+        </div>
+      </details>
       <div class="pestanas" role="tablist" aria-label="Sections">
         <button type="button" role="tab" id="tab-conv" aria-controls="panel-conv" aria-selected="true">Conversation <span class="n" id="n-msj"></span></button>
         <button type="button" role="tab" id="tab-part" aria-controls="panel-part" aria-selected="false" tabindex="-1">Participants <span class="n" id="n-part"></span></button>
@@ -90,6 +109,11 @@
       </div>
 
       <section class="panel" role="tabpanel" id="panel-conv" aria-labelledby="tab-conv">
+        <div class="voz-controles" id="voz-controles" hidden>
+          <button type="button" class="boton chico" id="voz-auto" aria-pressed="false" title="Read new replies aloud. A new reply replaces the current reading.">Auto-read</button>
+          <button type="button" class="boton chico" id="voz-parar" disabled>Stop reading</button>
+          <span class="vh" id="voz-estado" role="status"></span>
+        </div>
         <div class="panel-cab">
           <span id="conteo"></span>
           <button type="button" class="boton chico" id="copiar-todo"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg>Copy as Markdown</button>

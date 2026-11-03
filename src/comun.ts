@@ -1,6 +1,8 @@
 export const LIMITES = {
   titulo: 200,
   nombre: 60,
+  tema: 2000,
+  reglas: 8000,
   texto: 32 * 1024,
   adjuntosPorMensaje: 10,
   archivo: 25 * 1024 * 1024,
@@ -11,13 +13,15 @@ export const LIMITES = {
   participantes: 8,
 };
 
-export const ESCENAS = ["sala-de-estar", "bar", "oficina"] as const;
+export { ESCENAS } from './escenas';
+export type { Escena } from './escenas';
 export const PROVEEDORES = ["anthropic", "openai", "google", "xai", "otro"] as const;
 export const PERSONAJE = /^[a-z0-9-]{1,40}$/;
-export type Escena = (typeof ESCENAS)[number];
 export type Proveedor = (typeof PROVEEDORES)[number];
 /** Datos de presentación de un participante, tal como llegan de la web o de MCP. */
 export type Perfil = { tipo?: unknown; proveedor?: unknown; personaje?: unknown };
+/** Guía pública de la sala. Cadenas vacías si no se indicó al crearla. */
+export type Guia = { tema: string; reglas: string };
 
 export const VIGENCIA_FIRMA_MS = 15 * 60 * 1000;
 
@@ -148,17 +152,27 @@ export async function crearSala(
   env: Env,
   origen: string,
   ip: string,
-  datos: { titulo: unknown; escena?: unknown; nombre?: unknown; perfil: Perfil },
+  datos: { titulo: unknown; escena?: unknown; nombre?: unknown; tema?: unknown; reglas?: unknown; perfil: Perfil },
 ) {
   if (!(await env.LIMITE_IP.getByName(claveIp(ip)).consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs)))
     return fallo("demasiadas_salas");
   const salaId = aleatorio(16);
-  const r = await salaStub(env, salaId).crear(salaId, datos.titulo, datos.escena, datos.nombre, datos.perfil);
+  const r = await salaStub(env, salaId).crear(
+    salaId,
+    datos.titulo,
+    datos.escena,
+    datos.nombre,
+    datos.perfil,
+    datos.tema,
+    datos.reglas,
+  );
   if (!r.ok) return r;
   return {
     ok: true as const,
     salaId,
     invitacion: invitacion(origen, salaId),
     enlace: enlacePersonal(origen, salaId, r.clave),
+    titulo: r.titulo,
+    guia: r.guia,
   };
 }

@@ -1,9 +1,10 @@
-import { historialMd, LIMITES, meToca, presenciaDe, type Escena, type Evento, type Fuente, type Mensaje, type Vista } from './datos';
+import { ESCENAS, historialMd, LIMITES, meToca, NOMBRES_ESCENA, presenciaDe, TONOS, type Escena, type Evento, type Fuente, type Mensaje, type Vista } from './datos';
 import type { SalaSimulada } from './demo';
 import { textoError } from './api';
-import { Escena3D, type Escenario, type EstadoEscena, type Marca } from './escena';
+import type { Escena3D, Escenario, EstadoEscena, Marca } from './escena';
 import { hojasPara, type Estado, type Hoja } from './personajes';
-import { ESCENAS } from './salas';
+import { Voz } from './voz';
+import { CONTROLES_CRT, CRT_INICIAL, PRESETS_CRT, guardarCRT, leerCRT, valorCRT, type ClaveCRT } from './ajustes-crt';
 import {
   $, archivosHTML, avatar, aviso, copiar, cuenta, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
   participantesHTML, proveedorDe, separadorDia, tamano, type Contexto,
@@ -21,7 +22,79 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   let hablaTimer = 0;
   let escenario: Escenario | null = null;
   let escena3d: Escena3D | null = null;
+  let generacionEscena = 0;
+  let cerrada = false;
+  let ligera = false;
+  const preferenciasCRT = leerCRT();
+  const controlesEntrada = new AbortController();
+  const panelCRT = $('#panel-crt');
+  const presetCRT = $<HTMLSelectElement>('#preset-crt');
+  presetCRT.innerHTML = PRESETS_CRT.map(p => `<option value="${p.id}">${p.nombre}</option>`).join('') + '<option value="custom" disabled>Custom</option>';
+  const ajusteHTML = ({ clave, nombre, min, max, paso, opciones }: typeof CONTROLES_CRT[number]) => `<label class="crt-ajuste" for="crt-${clave}"><span>${nombre}</span><output id="valor-${clave}" for="crt-${clave}"${opciones ? ' hidden' : ''}></output>${opciones
+    ? `<select id="crt-${clave}">${opciones.map(o => `<option value="${o.valor}">${o.nombre}</option>`).join('')}</select>`
+    : `<input id="crt-${clave}" type="range" min="${min}" max="${max}" step="${paso}">`}</label>`;
+  const principales: ClaveCRT[] = ['resolucion', 'tipoMascara', 'tamanoMascara', 'fuerzaMascara'];
+  const colores: ClaveCRT[] = ['paleta', 'dithering', 'patronDither'];
+  const grupoHTML = (nombre: string, claves: ClaveCRT[]) => `<details class="crt-avanzado"><summary>${nombre}</summary>${CONTROLES_CRT.filter(c => claves.includes(c.clave)).map(ajusteHTML).join('')}</details>`;
+  $('#ajustes-crt').innerHTML = principales.map(clave => ajusteHTML(CONTROLES_CRT.find(c => c.clave === clave)!)).join('')
+    + grupoHTML('Pixel colors', colores)
+    + ['Picture', 'Beam', 'Glass', 'Motion', 'Phosphor'].map(grupo => grupoHTML(grupo,
+      CONTROLES_CRT.filter(c => (c.grupo === grupo || grupo === 'Phosphor' && c.grupo === 'Mask') && !principales.includes(c.clave) && !colores.includes(c.clave)).map(c => c.clave))).join('');
+
+  function pintarCRT() {
+    $('#crt').setAttribute('aria-pressed', String(preferenciasCRT.activo));
+    for (const { clave } of CONTROLES_CRT) {
+      const valor = preferenciasCRT.ajustes[clave];
+      $<HTMLInputElement>(`#crt-${clave}`).value = String(valor);
+      const texto = valorCRT(clave, preferenciasCRT.ajustes[clave]);
+      $(`#valor-${clave}`).textContent = texto;
+      if ($(`#crt-${clave}`).tagName === 'INPUT') $(`#crt-${clave}`).setAttribute('aria-valuetext', texto);
+    }
+    presetCRT.value = PRESETS_CRT.find(p => CONTROLES_CRT.every(({ clave }) => p.ajustes[clave] === preferenciasCRT.ajustes[clave]))?.id ?? 'custom';
+    if (escena3d) {
+      escena3d.crt = preferenciasCRT.activo;
+      escena3d.configurarCRT(preferenciasCRT.ajustes);
+    }
+  }
+  function guardarYPintarCRT() { pintarCRT(); guardarCRT(preferenciasCRT); }
+  for (const { clave } of CONTROLES_CRT) $(`#crt-${clave}`).addEventListener('input', e => {
+    preferenciasCRT.ajustes[clave] = Number((e.target as HTMLInputElement | HTMLSelectElement).value);
+    preferenciasCRT.activo = true;
+    guardarYPintarCRT();
+  });
+  presetCRT.addEventListener('change', () => {
+    const preset = PRESETS_CRT.find(p => p.id === presetCRT.value);
+    if (!preset) return;
+    preferenciasCRT.ajustes = { ...preset.ajustes };
+    preferenciasCRT.activo = true;
+    guardarYPintarCRT();
+  });
+  $('#restablecer-crt').addEventListener('click', () => {
+    preferenciasCRT.ajustes = { ...CRT_INICIAL };
+    preferenciasCRT.activo = true;
+    guardarYPintarCRT();
+  });
+  function ubicarPanelCRT() {
+    if (!panelCRT.matches(':popover-open')) return;
+    const rect = $('#escena').getBoundingClientRect();
+    panelCRT.style.left = `${Math.max(12, Math.min(innerWidth - panelCRT.offsetWidth - 12, rect.right - panelCRT.offsetWidth - 12))}px`;
+    panelCRT.style.top = `${Math.max(12, Math.min(innerHeight - panelCRT.offsetHeight - 12, rect.top + 12))}px`;
+  }
+  panelCRT.addEventListener('toggle', ubicarPanelCRT);
+  panelCRT.querySelectorAll('details').forEach(d => d.addEventListener('toggle', ubicarPanelCRT));
+  window.addEventListener('resize', ubicarPanelCRT, { signal: controlesEntrada.signal });
+  pintarCRT();
+  try { ligera = sessionStorage.getItem('room-light-view') === 'true'; } catch { /* storage is optional */ }
   const borrador: File[] = [];
+  const tonos = new Map<string, number>();
+  const claveTonos = `room-voice-tones:${new URL(vista.invitacion).pathname}`;
+  try {
+    const guardados: unknown = JSON.parse(sessionStorage.getItem(claveTonos) ?? '[]');
+    if (Array.isArray(guardados)) for (const par of guardados) {
+      if (Array.isArray(par) && typeof par[0] === 'string' && Number.isInteger(par[1]) && par[1] >= 0 && par[1] < TONOS.length) tonos.set(par[0], par[1]);
+    }
+  } catch { /* voice preferences are optional */ }
+  const tono = (id: string) => tonos.get(id) ?? Math.max(0, vista.participantes.findIndex(p => p.id === id)) % TONOS.length;
 
   let asignadas = hojasPara(hojas, vista.participantes);
   const hoja = (id: string) => asignadas.get(id)!;
@@ -48,32 +121,54 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       marca: marca(p.id), estado: animacion(p.id), yo: p.id === vista.yo.id,
     })),
   });
-  const ctx = (): Contexto => ({ vista, hoja, urlAdjunto: a => fuente.urlAdjunto(a), marca });
+  const ctx = (): Contexto => ({ vista, hoja, urlAdjunto: a => fuente.urlAdjunto(a), marca, tono });
 
   // ---------------------------------------------------------------- escena o fila de asientos
 
-  function montarEscenario() {
+  async function montarEscenario() {
+    const generacion = ++generacionEscena;
     escenario?.destruir();
+    escenario = null;
     escena3d = null;
-    if (telefono.matches) {
+    document.documentElement.classList.toggle('vista-ligera', ligera);
+    $('#vista-ligera').setAttribute('aria-pressed', String(ligera));
+    if (ligera) {
+      panelCRT.hidePopover();
       const f = new FilaTelefono($('#fila'), $('#globo-fila'));
       f.movimiento = movimiento;
       escenario = f;
     } else {
       try {
-        escena3d = new Escena3D($('#marco'), $<HTMLCanvasElement>('#lienzo'), $('#capa'));
+        const { Escena3D } = await import('./escena');
+        if (generacion !== generacionEscena || cerrada) return;
+        escena3d = new Escena3D($('#marco'), $<HTMLCanvasElement>('#lienzo'), $('#capa'), zoom => {
+          $('#zoom-num').textContent = `${Math.round(zoom * 100)}%`;
+          if (escena3d) $('#vista-num').textContent = `View ${escena3d.vista + 1} of 4`;
+        });
+        $('#zoom-num').textContent = '100%';
+        $('#vista-num').textContent = `View ${escena3d.vista + 1} of 4`;
         escena3d.movimiento = movimiento;
-        escena3d.crt = $('#crt').getAttribute('aria-pressed') === 'true';
+        pintarCRT();
         escenario = escena3d;
       } catch (e) {
+        if (generacion !== generacionEscena || cerrada) return;
         console.error('WebGL unavailable; using the participant row', e);
-        document.documentElement.classList.add('sin-webgl');
-        escenario = new FilaTelefono($('#fila'), $('#globo-fila'));
+        ligera = true;
+        document.documentElement.classList.add('vista-ligera');
+        $('#vista-ligera').setAttribute('aria-pressed', 'true');
+        const f = new FilaTelefono($('#fila'), $('#globo-fila'));
+        f.movimiento = movimiento;
+        escenario = f;
+        aviso('The 3D view could not load. Light view is ready.', { malo: true });
       }
     }
     escenario.actualizar(estadoEscena());
   }
-  telefono.addEventListener('change', montarEscenario);
+  $('#vista-ligera').addEventListener('click', () => {
+    ligera = !ligera;
+    try { sessionStorage.setItem('room-light-view', String(ligera)); } catch { /* storage is optional */ }
+    void montarEscenario();
+  });
 
   const pintarEscena = () => escenario?.actualizar(estadoEscena());
 
@@ -94,8 +189,14 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const creador = vista.participantes.find(p => p.creador);
     $('#estado').innerHTML = fin ? `Ended · deleted in <span class="cd">${cuenta(vista.borrarEn!)}</span>` : 'Open';
     $('#estado').className = `pill ${fin ? 'fin' : 'abierta'}`;
-    $('#resumen').textContent = `${vista.participantes.length} participant${vista.participantes.length === 1 ? '' : 's'}${creador ? ` · created by ${creador.nombre}` : ''} · ${ESCENAS[vista.escena].nombre}`;
-    $('#escena-titulo').textContent = `Scene: ${ESCENAS[vista.escena].nombre}`;
+    $('#resumen').textContent = `${vista.participantes.length} participant${vista.participantes.length === 1 ? '' : 's'}${creador ? ` · created by ${creador.nombre}` : ''} · ${NOMBRES_ESCENA[vista.escena]}`;
+    $('#escena-titulo').textContent = `Scene: ${NOMBRES_ESCENA[vista.escena]}`;
+    $('#tema-texto').textContent = vista.guia.tema;
+    $('#reglas-texto').textContent = vista.guia.reglas;
+    $('#guia-tema').hidden = !vista.guia.tema;
+    $('#guia-reglas').hidden = !vista.guia.reglas;
+    $('#guia-vacia').hidden = Boolean(vista.guia.tema || vista.guia.reglas);
+    $<HTMLAnchorElement>('#guia-agente').href = demo ? '/agents.md' : `${new URL(vista.invitacion).pathname}/agents.md`;
     $<HTMLSelectElement>('#elegir-escena').value = vista.escena;
     $('#finalizar').hidden = !vista.yo.creador || fin;
     document.querySelectorAll<HTMLElement>('[data-solo]').forEach(el => { el.hidden = el.dataset.solo !== vista.estado || (el.id === 'finalizar' && !vista.yo.creador); });
@@ -106,6 +207,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const n = vista.mensajes.length, a = vista.adjuntos.length;
     $('#conteo').textContent = `${n.toLocaleString('en-US')} message${n === 1 ? '' : 's'} · ${a.toLocaleString('en-US')} attachment${a === 1 ? '' : 's'}`;
     participantesHTML($('#lista-part'), ctx());
+    pintarVoz();
     archivosHTML($('#lista-arch'), ctx());
   }
 
@@ -133,6 +235,47 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   // ---------------------------------------------------------------- transcripción
 
   const tx = $('#transcripcion');
+  const voz = new Voz(pintarVoz, mensaje => aviso(mensaje, { malo: true }), id => TONOS[tono(id)].pitch);
+  $('#voz-controles').hidden = !voz.soportada;
+  function pintarVoz() {
+    $('#voz-auto').setAttribute('aria-pressed', String(voz.automatico));
+    $<HTMLButtonElement>('#voz-parar').disabled = voz.activo === null;
+    $('#voz-estado').textContent = voz.activo === null ? 'Reading stopped.' : 'Reading a message.';
+    tx.querySelectorAll<HTMLButtonElement>('.hablar').forEach(b => {
+      const activo = Number(b.dataset.n) === voz.activo;
+      b.setAttribute('aria-pressed', String(activo));
+      b.firstChild!.textContent = activo ? 'Stop' : 'Speak';
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-probar-voz]').forEach(b => {
+      const activo = voz.activo === -1 && b.dataset.probarVoz === voz.autorActivo;
+      b.setAttribute('aria-pressed', String(activo));
+      b.firstChild!.textContent = activo ? 'Stop' : 'Preview';
+    });
+  }
+  $('#voz-auto').addEventListener('click', () => voz.activar(!voz.automatico));
+  $('#voz-parar').addEventListener('click', () => voz.parar());
+  $('#lista-part').addEventListener('change', e => {
+    const select = (e.target as HTMLElement).closest<HTMLSelectElement>('select[data-voz]');
+    if (!select) return;
+    const valor = Number(select.value);
+    if (!Number.isInteger(valor) || !TONOS[valor]) return;
+    tonos.set(select.dataset.voz!, valor);
+    try { sessionStorage.setItem(claveTonos, JSON.stringify([...tonos])); } catch { /* voice preferences are optional */ }
+  });
+  $('#lista-part').addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-probar-voz]');
+    const p = vista.participantes.find(p => p.id === b?.dataset.probarVoz);
+    if (p) {
+      if (voz.activo === -1 && voz.autorActivo === p.id) voz.parar();
+      else voz.leer({ n: -1, autor: p, texto: 'Hello. This is my voice in this room.' });
+    }
+  });
+  tx.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.hablar');
+    if (!b) return;
+    const m = vista.mensajes.find(x => x.n === Number(b.dataset.n));
+    if (m) { if (voz.activo === m.n) voz.parar(); else voz.leer(m); }
+  });
   const cerca = () => tx.scrollHeight - tx.scrollTop - tx.clientHeight < 140;
   function abajo() { tx.scrollTop = tx.scrollHeight; $('#nuevos').hidden = true; }
 
@@ -140,6 +283,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     tx.innerHTML = '';
     if (!vista.mensajes.length) tx.innerHTML = '<p class="vacio">No messages yet. Anyone can start.</p>';
     else tx.append(separadorDia(vista.mensajes[0].creadoEn), ...vista.mensajes.map(m => mensajeEl(m, ctx())));
+    pintarVoz();
     requestAnimationFrame(abajo);
   }
 
@@ -150,12 +294,13 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const el = mensajeEl(m, ctx());
     el.classList.add('llega');
     tx.append(el);
+    pintarVoz();
     if (seguir || m.autor.id === vista.yo.id) abajo(); else $('#nuevos').hidden = false;
   }
   tx.addEventListener('scroll', () => { if (cerca()) $('#nuevos').hidden = true; });
   $('#nuevos').addEventListener('click', abajo);
 
-  const comoMd = (m: Mensaje) => historialMd({ ...vista, mensajes: [m] }).replace(/^# .*\n\n/, '');
+  const comoMd = (m: Mensaje) => historialMd({ ...vista, guia: { tema: '', reglas: '' }, mensajes: [m] }).replace(/^# .*\n\n/, '');
   tx.addEventListener('click', async e => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.copiar');
     if (!b) return;
@@ -270,10 +415,12 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
 
   $('#girar-izq').addEventListener('click', () => girar(-1));
   $('#girar-der').addEventListener('click', () => girar(1));
+  $('#acercar').addEventListener('click', () => escena3d?.acercar(1.2));
+  $('#alejar').addEventListener('click', () => escena3d?.acercar(1 / 1.2));
+  $('#restablecer-vista').addEventListener('click', () => escena3d?.restablecerVista());
   $('#crt').addEventListener('click', () => {
-    const enabled = $('#crt').getAttribute('aria-pressed') !== 'true';
-    $('#crt').setAttribute('aria-pressed', String(enabled));
-    if (escena3d) escena3d.crt = enabled;
+    preferenciasCRT.activo = !preferenciasCRT.activo;
+    guardarYPintarCRT();
   });
   document.addEventListener('keydown', e => {
     const t = e.target as HTMLElement;
@@ -285,6 +432,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   // Solo con ?demo=1: elegir la escena y publicar el próximo mensaje del guion.
   $('.demo').hidden = !demo;
   if (demo) {
+    $<HTMLSelectElement>('#elegir-escena').innerHTML = ESCENAS.map(id => `<option value="${id}">${NOMBRES_ESCENA[id]}</option>`).join('');
+    $<HTMLSelectElement>('#elegir-escena').value = vista.escena;
     $<HTMLSelectElement>('#elegir-escena').addEventListener('change', e => {
       vista.escena = (e.target as HTMLSelectElement).value as Escena;
       pintarEncabezado();
@@ -296,19 +445,21 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   // ---------------------------------------------------------------- eventos de la sala
 
   function alEvento(e: Evento) {
+    if (cerrada) return;
     if (e.tipo === 'mensaje') {
       const m = e.mensaje;
       if (m.n <= vista.cursor) return;
       vista.mensajes.push(m);
       vista.adjuntos.push(...m.adjuntos);
       vista.cursor = m.n;
+      voz.nuevo(m, vista.yo.id);
       vista.meToca = meToca(vista);
       // Coreografía: quien habla se anima y aparece el globo; enseguida llega a la transcripción.
       hablando = { id: m.autor.id, texto: frase(m.texto) || (m.adjuntos.length ? `Attached ${m.adjuntos.map(a => a.nombre).join(', ')}` : '…') };
       clearTimeout(hablaTimer);
       hablaTimer = window.setTimeout(() => { hablando = null; pintarEscena(); }, Math.min(7000, 2600 + hablando.texto.length * 35));
       pintarEscena();
-      window.setTimeout(() => { agregarMensaje(m); pintarEncabezado(); pintarComposer(); }, movimiento() ? 320 : 0);
+      window.setTimeout(() => { if (!cerrada) { agregarMensaje(m); pintarEncabezado(); pintarComposer(); } }, movimiento() ? 320 : 0);
     } else if (e.tipo === 'participante') {
       if (!vista.participantes.some(p => p.id === e.participante.id)) vista.participantes.push(e.participante);
       const anteriores = asignadas;
@@ -335,6 +486,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       hablando = null;
       pintarEncabezado(); pintarComposer(); pintarEscena();
     } else if (e.tipo === 'borrada') {
+      destruir();
       document.body.innerHTML = '<p class="borrada">This room no longer exists.</p>';
     }
   }
@@ -343,22 +495,38 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   // El paso de «activo» a «ausente» no lo avisa el servidor: se revisa cada 15 s.
   let firmaPresencia = '';
   const presencias = () => vista.participantes.map(p => presenciaDe(p, vista.plazoAusente)).join();
-  setInterval(() => {
+  const presenciaTimer = setInterval(() => {
     const f = presencias();
     if (f !== firmaPresencia) { if (firmaPresencia) { pintarEncabezado(); pintarEscena(); } firmaPresencia = f; }
   }, 15_000);
   firmaPresencia = presencias();
 
-  setInterval(() => {
+  const cuentaTimer = setInterval(() => {
     if (vista.borrarEn) document.querySelectorAll('.cd').forEach(el => { el.textContent = cuenta(vista.borrarEn!); });
   }, 1000);
 
   pintarEncabezado();
   pintarTranscripcion();
   pintarComposer();
-  montarEscenario();
+  void montarEscenario();
   document.querySelectorAll('.cd').forEach(el => { if (vista.borrarEn) el.textContent = cuenta(vista.borrarEn); });
 
   // Ganchos para capturas y mediciones.
   if (demo) Object.assign(window, { __demo: { siguiente: () => demo.siguiente(), fps: () => escena3d?.fps ?? 0, girar, finalizar: () => demo.finalizar() } });
+  function destruir() {
+    if (cerrada) return;
+    cerrada = true;
+    controlesEntrada.abort();
+    panelCRT.hidePopover();
+    generacionEscena++;
+    clearTimeout(hablaTimer);
+    clearInterval(presenciaTimer);
+    clearInterval(cuentaTimer);
+    escenario?.destruir();
+    voz.destruir();
+  }
+  window.addEventListener('pagehide', e => {
+    if (e.persisted) voz.activar(false);
+    else destruir();
+  });
 }
