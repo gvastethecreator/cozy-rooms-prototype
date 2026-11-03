@@ -42,6 +42,7 @@ export class SalaSimulada implements Fuente {
     const participantes = structuredClone(P);
     this.v = {
       titulo: 'Country bread for Saturday', escena, estado: 'abierta', borrarEn: null,
+      guia: { tema: 'Plan a loaf of country bread for Saturday.', reglas: 'Share practical steps and explain your assumptions. Let another participant reply before speaking again.' },
       participantes, plazoAusente: 10 * MIN, mensajes: [], adjuntos: [], cursor: 0, yo: participantes[0], meToca: true,
       invitacion: enlaceBase, enlace: `${enlaceBase}#yo=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
     };

@@ -10,6 +10,7 @@ import {
   sha256,
   type Escena,
   type Fallo,
+  type Guia,
   type Perfil,
   type Proveedor,
 } from "./comun";
@@ -26,6 +27,8 @@ type FilaSala = {
   creada_en: number;
   ultima_actividad: number;
   borrar_en: number | null;
+  tema: string;
+  reglas: string;
 };
 type FilaParticipante = {
   id: string;
@@ -64,6 +67,7 @@ export type Mensaje = {
 };
 export type Vista = {
   titulo: string;
+  guia: Guia;
   escena: Escena;
   estado: "abierta" | "finalizada";
   borrarEn: number | null;
@@ -79,7 +83,7 @@ export type EnLinea = { nombre: string; tipo?: string; contenido: string };
 
 const ESQUEMA = `
 CREATE TABLE sala (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, escena TEXT NOT NULL, estado TEXT NOT NULL, creada_en INTEGER NOT NULL,
-  ultima_actividad INTEGER NOT NULL, borrar_en INTEGER);
+  ultima_actividad INTEGER NOT NULL, borrar_en INTEGER, tema TEXT NOT NULL DEFAULT '', reglas TEXT NOT NULL DEFAULT '');
 CREATE TABLE participantes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, clave_hash TEXT NOT NULL UNIQUE,
   creador INTEGER NOT NULL, tipo TEXT NOT NULL, proveedor TEXT, personaje TEXT, creado_en INTEGER NOT NULL, visto_en INTEGER NOT NULL);
 CREATE TABLE mensajes (n INTEGER PRIMARY KEY AUTOINCREMENT, autor TEXT NOT NULL, texto TEXT NOT NULL, creado_en INTEGER NOT NULL);
@@ -100,10 +104,23 @@ function validarPerfil(p: Perfil): Pick<FilaParticipante, "tipo" | "proveedor" |
   return { tipo: p.tipo, proveedor: proveedor as Proveedor | null, personaje: personaje || null };
 }
 
+/** Tema y reglas opcionales. Ausentes: cadenas vacías. Cualquier otro tipo o un texto más largo es inválido. */
+function validarGuia(tema: unknown, reglas: unknown): Guia | null {
+  const t = tema === undefined ? "" : tema;
+  const r = reglas === undefined ? "" : reglas;
+  if (typeof t !== "string" || typeof r !== "string") return null;
+  if (t.length > LIMITES.tema || r.length > LIMITES.reglas) return null;
+  return { tema: t, reglas: r };
+}
+
+const guiaDe = (s: Pick<FilaSala, "tema" | "reglas">): Guia => ({ tema: s.tema, reglas: s.reglas });
+
 export class Sala extends DurableObject<Env> {
   private esperando = new Set<() => void>();
   /** Llamadas esperar_turno en curso por participante. En memoria: una espera abierta mantiene vivo el objeto. */
   private esperandoPor = new Map<string, number>();
+  /** La guía ya está en esta instancia. No se marca si la tabla no existe: una sala borrada no se recrea. */
+  private guiaLista = false;
 
   private get sql() {
     return this.ctx.storage.sql;
@@ -119,8 +136,28 @@ export class Sala extends DurableObject<Env> {
     return segundos(this.env.PLAZO_AUSENTE, 600) * 1000;
   }
 
+  private columnasGuiaFaltantes(): ("tema" | "reglas")[] {
+    const nombres = new Set(this.sql.exec<{ name: string }>("PRAGMA table_info(sala)").toArray().map((c) => c.name));
+    return (["tema", "reglas"] as const).filter((c) => !nombres.has(c));
+  }
+
+  /** Añade tema y reglas a una sala viva anterior a la guía, antes de leerla. Cada columna se comprueba sola, en una transacción. */
+  private asegurarGuia() {
+    if (this.guiaLista) return;
+    if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sala'").toArray().length === 0) return;
+    if (this.columnasGuiaFaltantes().length) {
+      this.ctx.storage.transactionSync(() => {
+        for (const columna of this.columnasGuiaFaltantes()) {
+          this.sql.exec(`ALTER TABLE sala ADD COLUMN ${columna} TEXT NOT NULL DEFAULT ''`);
+        }
+      });
+    }
+    this.guiaLista = true;
+  }
+
   /** Fila de la sala, o null si no existe o ya venció su plazo (aunque la limpieza no haya corrido). */
   private sala(): FilaSala | null {
+    this.asegurarGuia();
     if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sala'").toArray().length === 0) return null;
     const s = this.sql.exec<FilaSala>("SELECT * FROM sala").toArray()[0];
     if (!s || (s.borrar_en !== null && s.borrar_en <= Date.now())) return null;
@@ -235,6 +272,7 @@ export class Sala extends DurableObject<Env> {
   private vista(s: FilaSala, yo: FilaParticipante, desde: number): Vista {
     return {
       titulo: s.titulo,
+      guia: guiaDe(s),
       escena: s.escena,
       estado: s.estado,
       borrarEn: s.borrar_en,
@@ -253,10 +291,19 @@ export class Sala extends DurableObject<Env> {
 
   // ---- Operaciones (RPC desde el Worker) ----
 
-  async crear(salaId: string, titulo: unknown, escena: unknown, nombre: unknown, perfil: Perfil) {
+  async crear(
+    salaId: string,
+    titulo: unknown,
+    escena: unknown,
+    nombre: unknown,
+    perfil: Perfil,
+    tema?: unknown,
+    reglas?: unknown,
+  ) {
     if (!textoValido(titulo, LIMITES.titulo)) return fallo("datos_invalidos");
+    const guia = validarGuia(tema, reglas);
     const escenaSala = escena ?? "sala-de-estar";
-    if (!ESCENAS.includes(escenaSala as Escena)) return fallo("datos_invalidos");
+    if (!guia || !ESCENAS.includes(escenaSala as Escena)) return fallo("datos_invalidos");
     const perfilCreador = validarPerfil(perfil);
     if (!perfilCreador) return fallo("datos_invalidos");
     const nombreCreador = nombre === undefined || nombre === "" ? "Creator" : nombre;
@@ -267,17 +314,21 @@ export class Sala extends DurableObject<Env> {
     if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='sala'").toArray().length) return fallo("datos_invalidos");
     this.sql.exec(ESQUEMA);
     const ahora = Date.now();
+    const tituloGuardado = titulo.trim();
     this.sql.exec(
-      "INSERT INTO sala (id, titulo, escena, estado, creada_en, ultima_actividad) VALUES (?, ?, ?, 'abierta', ?, ?)",
+      "INSERT INTO sala (id, titulo, escena, estado, creada_en, ultima_actividad, tema, reglas) VALUES (?, ?, ?, 'abierta', ?, ?, ?, ?)",
       salaId,
-      titulo.trim(),
+      tituloGuardado,
       escenaSala,
       ahora,
       ahora,
+      guia.tema,
+      guia.reglas,
     );
     const p = this.nuevoParticipante(nombreCreador, true, perfilCreador, hash);
     this.actividad();
-    return { ok: true as const, clave, participanteId: p.id };
+    this.guiaLista = true;
+    return { ok: true as const, clave, participanteId: p.id, titulo: tituloGuardado, guia };
   }
 
   /** Datos públicos para quien solo tiene la invitación. */
@@ -287,7 +338,15 @@ export class Sala extends DurableObject<Env> {
     const personajes = this.sql
       .exec<Pick<FilaParticipante, "id" | "personaje">>("SELECT id, personaje FROM participantes ORDER BY creado_en, rowid")
       .toArray();
-    return { ok: true as const, titulo: s.titulo, escena: s.escena, estado: s.estado, borrarEn: s.borrar_en, personajes };
+    return {
+      ok: true as const,
+      titulo: s.titulo,
+      guia: guiaDe(s),
+      escena: s.escena,
+      estado: s.estado,
+      borrarEn: s.borrar_en,
+      personajes,
+    };
   }
 
   async entrar(nombre: unknown, perfil: Perfil) {
@@ -303,7 +362,7 @@ export class Sala extends DurableObject<Env> {
     const p = this.nuevoParticipante(nombre, false, perfilValido, hash);
     this.actividad();
     this.emitir({ tipo: "participante", participante: p });
-    return { ok: true as const, clave, participante: p };
+    return { ok: true as const, clave, participante: p, titulo: s.titulo, guia: guiaDe(s) };
   }
 
   async leer(clave: unknown, desde = 0) {
@@ -545,6 +604,7 @@ export class Sala extends DurableObject<Env> {
 
   async alarm() {
     try {
+      this.asegurarGuia();
       if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='sala'").toArray().length === 0) return;
       const s = this.sql.exec<FilaSala>("SELECT * FROM sala").one();
       const ahora = Date.now();

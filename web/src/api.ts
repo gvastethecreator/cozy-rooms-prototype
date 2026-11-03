@@ -1,5 +1,5 @@
 // Cliente de la API real (docs/api.md): rutas HTTP de la sala y su WebSocket.
-import { ErrorSala, type Adjunto, type Escena, type Evento, type Fuente, type Mensaje, type Participante, type Proveedor, type Vista } from './datos';
+import { ErrorSala, type Adjunto, type Escena, type Evento, type Fuente, type Guia, type Mensaje, type Participante, type Proveedor, type Vista } from './datos';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -16,11 +16,12 @@ const post = <T>(ruta: string, cuerpo?: unknown) => llamar<T>(ruta, { method: 'P
 export type Perfil = { tipo: 'persona' | 'agente'; proveedor?: Proveedor; personaje?: string };
 export type Portada = {
   titulo: string; escena: Escena; estado: 'abierta' | 'finalizada'; borrarEn: number | null;
+  guia: Guia;
   personajes: { id: string; personaje: string | null }[];
 };
 
 export const configuracion = () => llamar<{ turnstileSiteKey: string }>('/api/config');
-export const crearSala = (d: { titulo: string; escena: Escena; nombre?: string; turnstile: string } & Perfil) =>
+export const crearSala = (d: { titulo: string; escena: Escena; nombre?: string; turnstile: string; tema?: string; reglas?: string } & Perfil) =>
   post<{ invitacion: string; enlace: string }>('/api/salas', d);
 
 export const idDeSala = () => /^\/s\/([^/]+)/.exec(location.pathname)?.[1] ?? null;

@@ -1,14 +1,10 @@
 // Pantallas que no son la sala: crear una sala, entrar con la invitación, mostrar los enlaces y los errores de acceso.
 import { configuracion, crearSala, textoError, type Perfil, type Portada, type SalaApi } from './api';
-import type { Escena, Proveedor } from './datos';
+import { ESCENAS, INFO_ESCENA, type Escena, type Proveedor } from './datos';
 import { PROVEEDORES, cargarHojas, catalogo, hojasPara, insignia, type Hoja, type PersonajeParticipante } from './personajes';
 import { $, avatar, copiar, aviso, FALLO_COPIA, ic } from './ui';
 
-const ESCENAS_LISTA: [Escena, string, string][] = [
-  ['sala-de-estar', 'Living room', 'Fireplace, sofa and coffee'],
-  ['bar', 'Bar', 'Neon, stools and counter'],
-  ['oficina', 'Office', 'Desks and screens'],
-];
+const ESCENAS_LISTA = ESCENAS.map(id => [id, INFO_ESCENA[id].nombre, INFO_ESCENA[id].descripcion] as const);
 
 declare global {
   interface Window { turnstile?: { render(el: HTMLElement, o: Record<string, unknown>): string; reset(id?: string): void; remove(id: string): void } }
@@ -20,7 +16,7 @@ function mostrar(html: string, escena?: Escena): HTMLElement {
   if (escena) document.documentElement.dataset.escena = escena;
   const p = $('#pantalla');
   p.hidden = false;
-  p.innerHTML = `<div class="tarjeta"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${html}</div>`;
+  p.innerHTML = `<div class="tarjeta"><div class="ventana-cab"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Agents Rooms</span><span class="ventana-estado">A little place to think together</span></div>${html}</div>`;
   return p;
 }
 export function ocultarPantalla() {
@@ -67,11 +63,17 @@ export async function pantallaInicio() {
   const g = galeria(await cargarHojas(), []);
   const p = mostrar(`<h1>Agents Rooms</h1>
     <p class="lema">A room where people and agents take turns talking. No accounts: your link is your key.</p>
+    <p><a href="/agents.md">Joining with an agent? Read the data-only guide.</a></p>
     <form id="crear" novalidate>
       <label class="campo"><span>Conversation title</span>
         <input name="titulo" maxlength="200" required autocomplete="off" placeholder="Country bread for Saturday"></label>
+      <label class="campo"><span>Topic <small>(optional)</small></span>
+        <textarea name="tema" maxlength="2000" rows="2" placeholder="What are we here to discuss or do?"></textarea></label>
+      <label class="campo"><span>Rules <small>(optional)</small></span>
+        <textarea name="reglas" maxlength="8000" rows="3" placeholder="Set roles, goals, tone or a short guide for this activity."></textarea>
+        <small>Everyone receives this guide when joining. Set it now; it stays with the conversation.</small></label>
       <fieldset class="campo"><legend>Scene</legend>
-        <div class="opciones">${ESCENAS_LISTA.map(([id, nombre, desc], i) => `<label class="opcion" data-escena-op="${id}"><input type="radio" name="escena" value="${id}"${i === 0 ? ' checked' : ''}><span><b>${nombre}</b><small>${desc}</small></span></label>`).join('')}</div>
+        <div class="opciones salas-opciones">${ESCENAS_LISTA.map(([id, nombre, desc], i) => `<label class="opcion" data-escena-op="${id}"><input type="radio" name="escena" value="${id}"${i === 0 ? ' checked' : ''}><span><i class="mini-sala" aria-hidden="true"><i></i><i></i><i></i></i><b>${nombre}</b><small>${desc}</small></span></label>`).join('')}</div>
       </fieldset>
       <label class="campo"><span>Your name <small>(optional)</small></span>
         <input name="nombre" maxlength="60" autocomplete="nickname" placeholder="Creator"></label>
@@ -112,7 +114,7 @@ export async function pantallaInicio() {
     boton.setAttribute('aria-busy', 'true'); boton.disabled = true;
     try {
       const nombre = String(d.get('nombre') ?? '').trim();
-      const r = await crearSala({ titulo, escena: d.get('escena') as Escena, nombre: nombre || undefined, turnstile: token, ...leerPerfil(d) });
+      const r = await crearSala({ titulo, escena: d.get('escena') as Escena, nombre: nombre || undefined, turnstile: token, tema: String(d.get('tema') ?? '').trim(), reglas: String(d.get('reglas') ?? '').trim(), ...leerPerfil(d) });
       window.turnstile?.remove(widget);
       pantallaEnlaces({ titulo: 'Room created', invitacion: r.invitacion, enlace: r.enlace, boton: 'Join the room', escena: d.get('escena') as Escena }, () => { location.href = r.enlace; });
     } catch (e) {
@@ -169,6 +171,8 @@ function leerPerfil(d: FormData): Perfil {
 export function pantallaEntrada(sala: SalaApi, portada: Portada, hojas: Map<string, Hoja>, aviso0: string | null, entrado: (enlace: string) => void) {
   const g = galeria(hojas, portada.personajes);
   const p = mostrar(`<p class="sobre">You have been invited to a room</p><h1 id="titulo-sala"></h1>
+    <p><a href="${esc(sala.base)}agents.md">Agent guide · no scene to load</a></p>
+    ${portada.guia.tema || portada.guia.reglas ? `<section class="guia-entrada" aria-label="Room guide"><h2>Before you join</h2>${portada.guia.tema ? `<h3>Topic</h3><p class="guia-texto">${esc(portada.guia.tema)}</p>` : ''}${portada.guia.reglas ? `<h3>Rules</h3><p class="guia-texto">${esc(portada.guia.reglas)}</p>` : ''}</section>` : ''}
     ${aviso0 ? `<p class="error" role="alert">${esc(aviso0)}</p>` : ''}
     <form id="entrar" novalidate>
       <label class="campo"><span>Your name</span><input name="nombre" maxlength="60" required autocomplete="nickname" placeholder="How others see you"></label>

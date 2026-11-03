@@ -1,5 +1,5 @@
 // La conversación al costado y la fila de asientos del teléfono.
-import type { Adjunto, Mensaje, Participante, Vista } from './datos';
+import { TONOS, type Adjunto, type Mensaje, type Participante, type Vista } from './datos';
 import type { EstadoEscena, Escenario, Marca } from './escena';
 import { dibujar, insignia, PROVEEDORES, type Hoja } from './personajes';
 
@@ -82,7 +82,7 @@ export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
 
 // ---------------------------------------------------------------- transcripción
 
-export type Contexto = { vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca };
+export type Contexto = { vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca; tono: (id: string) => number };
 
 function archivoHTML(a: Adjunto, url: string) {
   const ext = (a.nombre.split('.').pop() ?? '').slice(0, 4).toUpperCase();
@@ -101,6 +101,7 @@ export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
   const yo = m.autor.id === ctx.vista.yo.id;
   el.innerHTML = `<div class="mh"><b class="autor">${esc(m.autor.nombre)}</b>${yo ? '<span class="vos">you</span>' : ''}${agente ? `<span class="tipo">Agent</span>` : ''}
     <time datetime="${new Date(m.creadoEn).toISOString()}">${hora(m.creadoEn)}</time>
+    ${m.texto.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="hablar" data-n="${m.n}" aria-pressed="false">Speak<span class="vh"> the message from ${esc(m.autor.nombre)}</span></button>` : ''}
     <button type="button" class="copiar" data-n="${m.n}">${ic('copiar')}<span>Copy</span><span class="vh"> the message from ${esc(m.autor.nombre)}</span></button></div>
     <div class="mb">${markdown(m.texto)}</div>
     ${m.adjuntos.length ? `<ul class="archivos" aria-label="Attachments">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
@@ -118,6 +119,9 @@ export function separadorDia(t: number) {
 }
 
 export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
+  const activo = document.activeElement instanceof HTMLElement && lista.contains(document.activeElement) ? document.activeElement : null;
+  const foco = activo?.dataset.voz ? { atributo: 'data-voz', id: activo.dataset.voz }
+    : activo?.dataset.probarVoz ? { atributo: 'data-probar-voz', id: activo.dataset.probarVoz } : null;
   lista.innerHTML = '';
   for (const p of ctx.vista.participantes) {
     const agente = proveedorDe(p), marca = ctx.marca(p.id);
@@ -128,8 +132,15 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
       <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
     li.prepend(avatar(ctx.hoja(p.id)));
     if (agente) li.querySelector('.tipo')!.prepend(insignia(agente));
+    if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+      const controles = document.createElement('div');
+      controles.className = 'tono-voz';
+      controles.innerHTML = `<label>Voice tone<span class="vh"> for ${esc(p.nombre)}</span> <select data-voz="${esc(p.id)}" aria-label="Voice tone for ${esc(p.nombre)}">${TONOS.map((t, i) => `<option value="${i}"${ctx.tono(p.id) === i ? ' selected' : ''}>${t.nombre}</option>`).join('')}</select></label><button type="button" class="boton chico" data-probar-voz="${esc(p.id)}">Preview<span class="vh"> voice for ${esc(p.nombre)}</span></button>`;
+      li.append(controles);
+    }
     lista.append(li);
   }
+  if (foco) [...lista.querySelectorAll<HTMLElement>(`[${foco.atributo}]`)].find(el => el.getAttribute(foco.atributo) === foco.id)?.focus({ preventScroll: true });
 }
 
 export function archivosHTML(lista: HTMLElement, ctx: Contexto) {

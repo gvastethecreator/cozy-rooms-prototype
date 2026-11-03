@@ -4,10 +4,10 @@ import { basename, extname, join, normalize, resolve } from 'node:path';
 
 // Los personajes y logos viven en ../assets (los escribe otro hilo). En dev se sirven en /assets;
 // al compilar se copian a dist/assets (el Worker los sirve como estáticos). El código compilado va a dist/build.
-// No se copia lo que solo sirve para producir los personajes (capturas, fuentes, herramientas).
+// Las fuentes WebP se cargan bajo demanda en 3D; capturas, referencias y herramientas quedan fuera.
 const ASSETS = resolve(import.meta.dirname, '../assets');
-const SOLO_FUENTE = /^(capturas|herramientas|fuente..*|referencia.*|README.md)$/i;
-const TIPOS: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const SOLO_FUENTE = /^(capturas|herramientas|fuente\.(?!webp$).*|referencia.*|README.md)$/i;
+const TIPOS: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
 const assets = (): Plugin => ({
   name: 'assets-compartidos',
