@@ -28,9 +28,9 @@ export const idDeSala = () => /^\/s\/([^/]+)/.exec(location.pathname)?.[1] ?? nu
 
 export class SalaApi implements Fuente {
   private oyentes: ((e: Evento) => void)[] = [];
-  private v: Vista | null = null;
   private ws: WebSocket | null = null;
   private reconexion = 0;
+  private fallos = 0; // cortes seguidos sin sincronizar: espaciar los reintentos
   readonly base: string;
 
   constructor(readonly salaId: string) { this.base = `/s/${salaId}/`; }
@@ -39,10 +39,7 @@ export class SalaApi implements Fuente {
   entrar(d: { nombre: string } & Perfil) { return post<{ participante: Participante; enlace: string }>(`${this.base}api/entrar`, d); }
   sesion(clave: string) { return post<{ participante: Participante }>(`${this.base}api/sesion`, { clave }); }
 
-  async cargar() {
-    this.v = await llamar<Vista>(`${this.base}api/estado?desde=0`);
-    return structuredClone(this.v);
-  }
+  cargar() { return llamar<Vista>(`${this.base}api/estado?desde=0`); }
 
   async publicar(texto: string, archivos: File[]) {
     const adjuntos: string[] = [];
@@ -82,6 +79,7 @@ export class SalaApi implements Fuente {
       try {
         const vista = await this.cargar();
         if (this.ws !== ws) return;
+        this.fallos = 0;
         this.emitir({ tipo: 'vista', vista });
         sincronizando = false;
         pendientes.forEach(e => this.emitir(e));
@@ -114,7 +112,7 @@ export class SalaApi implements Fuente {
           }
         }
         this.conectar();
-      }, 2000);
+      }, Math.min(30_000, 2000 * 2 ** this.fallos++));
     };
   }
 }

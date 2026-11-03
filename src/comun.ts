@@ -103,9 +103,17 @@ export async function firmar(secreto: string, partes: string[]): Promise<string>
 
 export async function firmaValida(secreto: string, partes: string[], firma: string, vence: string): Promise<boolean> {
   if (!(Number(vence) > Date.now())) return false;
-  const bytes = Uint8Array.from(atob(firma.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(firma.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  } catch {
+    return false; // base64 mal formado: firma inválida, no un error 500
+  }
   return crypto.subtle.verify("HMAC", await claveHmac(secreto), bytes, new TextEncoder().encode(partes.join("|")));
 }
+
+/** Tipo MIME aceptable para guardar y devolver como `Content-Type`: ASCII visible, sin saltos de línea, hasta 255. */
+export const tipoValido = (t: unknown): t is string => typeof t === "string" && /^[\x20-\x7e]{1,255}$/.test(t);
 
 /** Acepta una invitación o un enlace personal y devuelve sus partes. */
 export function leerEnlace(enlace: string): { salaId: string; clave?: string } | null {

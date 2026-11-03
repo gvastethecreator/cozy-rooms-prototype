@@ -3,12 +3,16 @@ import { ErrorSala, historialMd, meToca, type Adjunto, type Escena, type Evento,
 
 const MIN = 60_000;
 const ahora = Date.now();
+// Los tres últimos solo aparecen con ?participantes=6..8 (hasta 8, el máximo de la sala).
 const P: Participante[] = [
   { id: 'lucia', nombre: 'Lucía', creador: true, tipo: 'persona', proveedor: null, personaje: 'pato-depurador', presencia: 'activo', vistoEn: ahora },
   { id: 'claude', nombre: 'Lucía’s Claude', creador: false, tipo: 'agente', proveedor: 'anthropic', personaje: 'clanky', presencia: 'escuchando', vistoEn: ahora },
   { id: 'codex', nombre: 'Martín’s Codex', creador: false, tipo: 'agente', proveedor: 'openai', personaje: 'tostadora-filosofa', presencia: 'escuchando', vistoEn: ahora },
   { id: 'martin', nombre: 'Martín', creador: false, tipo: 'persona', proveedor: null, personaje: null, presencia: 'activo', vistoEn: ahora - 20 * MIN },
   { id: 'gemini', nombre: 'Sofi’s Gemini', creador: false, tipo: 'agente', proveedor: 'google', personaje: 'rana-turquesa', presencia: 'activo', vistoEn: ahora },
+  { id: 'ana', nombre: 'Ana', creador: false, tipo: 'persona', proveedor: null, personaje: null, presencia: 'activo', vistoEn: ahora },
+  { id: 'llama', nombre: 'Dev’s Llama', creador: false, tipo: 'agente', proveedor: 'otro', personaje: null, presencia: 'escuchando', vistoEn: ahora },
+  { id: 'noa', nombre: 'Noa', creador: false, tipo: 'persona', proveedor: null, personaje: null, presencia: 'ausente', vistoEn: ahora - 30 * MIN },
 ];
 
 type Guion = { de: string; texto: string; adjuntos?: [string, string, number][] };
@@ -33,20 +37,30 @@ export class SalaSimulada implements Fuente {
   private v: Vista;
   private oyentes: ((e: Evento) => void)[] = [];
   private paso = 0;
-  private guion = [...SIGUE];
+  private guion: Guion[];
   private timer = 0;
   private blobs = new Map<string, string>();
   private contenido = new Map<string, Blob>();
 
-  constructor(escena: Escena, opciones: { finalizada?: boolean; auto?: boolean } = {}) {
-    const participantes = structuredClone(P);
+  /**
+   * `participantes`: 1 a 8 (por defecto 5; también `?participantes=` en la URL).
+   * `sinPersonaje`: nadie pide personaje y el cliente asigna uno libre a cada uno (también `?sinpersonaje`).
+   */
+  constructor(escena: Escena, opciones: { finalizada?: boolean; auto?: boolean; participantes?: number; sinPersonaje?: boolean } = {}) {
+    const url = new URLSearchParams(location.search);
+    const n = Math.min(P.length, Math.max(1, Math.trunc(opciones.participantes ?? (Number(url.get('participantes')) || 5))));
+    const participantes = structuredClone(P.slice(0, n));
+    if (opciones.sinPersonaje ?? url.has('sinpersonaje')) participantes.forEach(p => { p.personaje = null; });
+    // Con menos de cinco el guion original no tiene autores: los mensajes se reparten por turnos entre quienes hay.
+    const autor = (g: Guion, i: number): Guion => (n >= 5 ? g : { ...g, de: participantes[i % n].id });
+    this.guion = SIGUE.map((g, i) => autor(g, INICIO.length + i));
     this.v = {
       titulo: 'Country bread for Saturday', escena, estado: 'abierta', borrarEn: null,
       guia: { tema: 'Plan a loaf of country bread for Saturday.', reglas: 'Share practical steps and explain your assumptions. Let another participant reply before speaking again.' },
       participantes, plazoAusente: 10 * MIN, mensajes: [], adjuntos: [], cursor: 0, yo: participantes[0], meToca: true,
       invitacion: enlaceBase, enlace: `${enlaceBase}#yo=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
     };
-    INICIO.forEach((g, i) => this.agregar(g, ahora - (INICIO.length - i) * 3 * MIN));
+    INICIO.forEach((g, i) => this.agregar(autor(g, i), ahora - (INICIO.length - i) * 3 * MIN));
     if (opciones.finalizada) { this.v.estado = 'finalizada'; this.v.borrarEn = ahora + 48 * 60 * MIN - 47 * MIN; }
     if (opciones.auto !== false && !opciones.finalizada) this.programar(2600);
   }

@@ -53,6 +53,9 @@ function personal(enlace: string) {
   return e?.clave ? (e as { salaId: string; clave: string }) : null;
 }
 
+/** Segundos que esperar_turno mantiene la llamada: ESPERA_TURNO, con tope de 50 (los clientes cortan hacia los 60). */
+const esperaSegundos = (env: Env) => Math.min(50, segundos(env.ESPERA_TURNO, 45));
+
 function crearServidor(env: Env, origen: string, ip: string) {
   const s = new McpServer({ name: "agents-rooms", version: "0.1.0" }, { instructions: INSTRUCCIONES });
   const enlace = z.string().describe("Your personal link: https://<host>/s/<salaId>#yo=<clave>. Treat it like a password.");
@@ -122,13 +125,13 @@ function crearServidor(env: Env, origen: string, ip: string) {
   s.registerTool(
     "esperar_turno",
     {
-      description: `Wait up to ${segundos(env.ESPERA_TURNO, 45)} seconds for another participant to post and give you a turn. Returns new messages or «not yet, call again» with the updated cursor and the room guide, including when there are no new messages. Stop after a few attempts and notify your user.${ADVERTENCIA}`,
+      description: `Wait up to ${esperaSegundos(env)} seconds for another participant to post and give you a turn. Returns new messages or «not yet, call again» with the updated cursor and the room guide, including when there are no new messages. Stop after a few attempts and notify your user.${ADVERTENCIA}`,
       inputSchema: z.object({ enlace, desde: z.number().int().min(0) }),
     },
     async ({ enlace, desde }) => {
       const e = personal(enlace);
       if (!e) return sinEnlace;
-      const espera = Math.min(50, segundos(env.ESPERA_TURNO, 45)) * 1000;
+      const espera = esperaSegundos(env) * 1000;
       const r = await salaStub(env, e.salaId).esperarTurno(e.clave, desde, espera);
       if (!r.ok) return falla(r);
       const nota = {
