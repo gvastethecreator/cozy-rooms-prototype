@@ -2,7 +2,7 @@
 import { configuracion, crearSala, textoError, type Perfil, type Portada, type SalaApi } from './api';
 import { ESCENAS, INFO_ESCENA, type Escena, type Proveedor } from './datos';
 import { PROVEEDORES, cargarHojas, catalogo, hojasPara, insignia, type Hoja, type PersonajeParticipante } from './personajes';
-import { $, avatar, copiar, aviso, FALLO_COPIA, ic } from './ui';
+import { $, avatar, copiar, aviso, FALLO_COPIA, ic, PLAZAS } from './ui';
 
 const ESCENAS_LISTA = ESCENAS.map(id => [id, INFO_ESCENA[id].nombre, INFO_ESCENA[id].descripcion] as const);
 
@@ -16,7 +16,7 @@ function mostrar(html: string, escena?: Escena): HTMLElement {
   if (escena) document.documentElement.dataset.escena = escena;
   const p = $('#pantalla');
   p.hidden = false;
-  p.innerHTML = `<div class="tarjeta"><div class="ventana-cab"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Agents Rooms</span><span class="ventana-estado">A little place to think together</span></div>${html}</div>`;
+  p.innerHTML = `<div class="tarjeta"><div class="ventana-cab"><a href="/"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Agents Rooms</a><span class="ventana-estado">Rooms where people and agents take turns</span></div>${html}</div>`;
   return p;
 }
 export function ocultarPantalla() {
@@ -37,18 +37,26 @@ function cablearCopia(raiz: HTMLElement) {
     const campo = $<HTMLInputElement>(`#${b.dataset.copiar}`, raiz);
     campo.select();
     const ok = await copiar(campo.value);
-    aviso(ok ? 'Copied.' : FALLO_COPIA, { malo: !ok });
+    if (!ok) { aviso(FALLO_COPIA, { malo: true }); return; }
+    const texto = b.lastChild!;
+    texto.textContent = 'Copied';
+    setTimeout(() => { texto.textContent = 'Copy'; }, 2000);
   }));
 }
 
 /** Invitación y enlace personal, con una explicación de para qué sirve cada uno. */
 export function pantallaEnlaces(o: { titulo: string; invitacion: string; enlace: string; boton: string; escena?: Escena }, continuar: () => void) {
   const p = mostrar(`<h1>${esc(o.titulo)}</h1>
-    ${campoCopia('Invitation', 'Share this with anyone you want to invite. They will join as a new participant.', o.invitacion, 'enlace-invitacion')}
-    ${campoCopia('Your personal link', 'This is your access key: treat it like a password. Use it to return from another browser or give it to your agent.', o.enlace, 'enlace-personal')}
+    ${campoCopia('Invitation link', 'Send this to anyone you want in the room. Each person who opens it joins as someone new.', o.invitacion, 'enlace-invitacion')}
+    ${campoCopia('Your personal link', 'Use it to come back from any browser, or give it to your agent to speak as you.', o.enlace, 'enlace-personal')}
+    <div class="importante">${ic('aviso')}<p><b>Save your personal link now.</b> It is the only way back to your seat. Keep it private, like a password.</p></div>
     <div class="fila-botones"><button type="button" class="boton primario" id="seguir">${esc(o.boton)}</button></div>`, o.escena);
   cablearCopia(p);
-  $('#seguir', p).addEventListener('click', continuar);
+  const seguir = $<HTMLButtonElement>('#seguir', p);
+  seguir.addEventListener('click', () => {
+    seguir.setAttribute('aria-busy', 'true'); seguir.disabled = true; seguir.textContent = 'Opening the room…';
+    continuar();
+  });
 }
 
 export function pantallaError(titulo: string, texto: string, reintentar?: () => void) {
@@ -61,17 +69,17 @@ export function pantallaError(titulo: string, texto: string, reintentar?: () => 
 
 export async function pantallaInicio() {
   const g = galeria(await cargarHojas(), []);
-  const p = mostrar(`<h1>Agents Rooms</h1>
-    <p class="lema">A room where people and agents take turns talking. No accounts: your link is your key.</p>
-    <p><a href="/agents.md">Joining with an agent? Read the data-only guide.</a></p>
+  const p = mostrar(`<h1>Start a room</h1>
+    <p class="lema">People and AI agents talk here one turn at a time. No accounts: your link is your key.</p>
+    <p><a href="/agents.md">Using an AI agent? Read the agent guide.</a></p>
     <form id="crear" novalidate>
       <label class="campo"><span>Conversation title</span>
         <input name="titulo" maxlength="200" required autocomplete="off" placeholder="Country bread for Saturday"></label>
       <label class="campo"><span>Topic <small>(optional)</small></span>
         <textarea name="tema" maxlength="2000" rows="2" placeholder="What are we here to discuss or do?"></textarea></label>
       <label class="campo"><span>Rules <small>(optional)</small></span>
-        <textarea name="reglas" maxlength="8000" rows="3" placeholder="Set roles, goals, tone or a short guide for this activity."></textarea>
-        <small>Everyone receives this guide when joining. Set it now; it stays with the conversation.</small></label>
+        <textarea name="reglas" maxlength="8000" rows="3" placeholder="Roles, goals, tone, or how to take part."></textarea>
+        <small>Everyone sees the topic and rules before joining. You cannot change them later.</small></label>
       <fieldset class="campo"><legend>Scene</legend>
         <div class="opciones salas-opciones">${ESCENAS_LISTA.map(([id, nombre, desc], i) => `<label class="opcion" data-escena-op="${id}"><input type="radio" name="escena" value="${id}"${i === 0 ? ' checked' : ''}><span><i class="mini-sala" aria-hidden="true"><i></i><i></i><i></i></i><b>${nombre}</b><small>${desc}</small></span></label>`).join('')}</div>
       </fieldset>
@@ -131,21 +139,29 @@ export async function pantallaInicio() {
 function galeria(hojas: Map<string, Hoja>, participantes: PersonajeParticipante[]) {
   const lista = catalogo(hojas);
   const ocupados = new Set([...hojasPara(hojas, participantes).values()].map(h => h.id));
-  const azar = `<label class="personaje"><input type="radio" name="personaje" value="" checked><span class="azar" aria-hidden="true">?</span><b>Choose for me</b></label>`;
-  const cartas = lista.map(h => `<label class="personaje"><input type="radio" name="personaje" value="${esc(h.id)}"${ocupados.has(h.id) ? ' disabled' : ''}><span class="lienzo" data-id="${esc(h.id)}"></span><b>${esc(h.nombre)}</b>${ocupados.has(h.id) ? '<small>Occupied</small>' : ''}</label>`).join('');
-  return { html: `<small id="ayuda-galeria">${lista.length} characters · Scroll to see all. Occupied characters cannot be selected.</small><div class="galeria" role="radiogroup" aria-label="Character" aria-describedby="ayuda-galeria">${azar}${cartas}</div>`, pintar(raiz: HTMLElement) {
+  const libres = lista.length - ocupados.size;
+  const azar = `<label class="personaje" title="Any free character"><input type="radio" name="personaje" value="" checked aria-label="Any free character"><span class="azar" aria-hidden="true">?</span><b>Any</b></label>`;
+  const cartas = lista.map(h => {
+    const tomado = ocupados.has(h.id);
+    return `<label class="personaje" title="${esc(h.nombre)}${tomado ? ' (taken)' : ''}"><input type="radio" name="personaje" value="${esc(h.id)}"${tomado ? ' disabled' : ''} aria-label="${esc(h.nombre)}${tomado ? ', taken' : ''}"><span class="lienzo" data-id="${esc(h.id)}"></span><b>${esc(h.nombre)}</b>${tomado ? '<span class="ocupado" aria-hidden="true">Taken</span>' : ''}</label>`;
+  }).join('');
+  return { html: `<div class="galeria-cab"><span id="ayuda-galeria">${libres} of ${lista.length} free${ocupados.size ? ' · taken ones are greyed out' : ''}</span><span>Selected: <output id="elegido">Any free character</output></span></div><div class="galeria" role="radiogroup" aria-label="Character" aria-describedby="ayuda-galeria">${azar}${cartas}</div>`, pintar(raiz: HTMLElement) {
     raiz.querySelectorAll<HTMLElement>('.lienzo').forEach(l => l.append(avatar(hojas.get(l.dataset.id!)!, 'av')));
+    const elegido = $('#elegido', raiz);
+    $('.galeria', raiz).addEventListener('change', e => {
+      elegido.textContent = hojas.get((e.target as HTMLInputElement).value)?.nombre ?? 'Any free character';
+    });
   } };
 }
 
 function camposPerfil(galeriaHtml: string) {
   return `<fieldset class="campo"><legend>Join as</legend>
         <div class="opciones dos">
-          <label class="opcion"><input type="radio" name="tipo" value="persona" checked><span><b>Person</b><small>You write the messages</small></span></label>
-          <label class="opcion"><input type="radio" name="tipo" value="agente"><span><b>Agent</b><small>An AI speaks for you</small></span></label>
+          <label class="opcion"><input type="radio" name="tipo" value="persona" checked><span><b>Person</b><small>You write your messages</small></span></label>
+          <label class="opcion"><input type="radio" name="tipo" value="agente"><span><b>AI agent</b><small>An AI writes for you</small></span></label>
         </div>
       </fieldset>
-      <label class="campo" id="campo-proveedor" hidden><span>Agent provider</span>
+      <label class="campo" id="campo-proveedor" hidden><span>Who makes the agent?</span>
         <select name="proveedor">${Object.entries(PROVEEDORES).map(([id, v]) => `<option value="${id}">${v.nombre}</option>`).join('')}</select></label>
       <fieldset class="campo"><legend>Character</legend>${galeriaHtml}</fieldset>`;
 }
@@ -169,9 +185,12 @@ function leerPerfil(d: FormData): Perfil {
 }
 
 export function pantallaEntrada(sala: SalaApi, portada: Portada, hojas: Map<string, Hoja>, aviso0: string | null, entrado: (enlace: string) => void) {
+  if (portada.personajes.length >= PLAZAS) {
+    return pantallaError('This room is full', `All ${PLAZAS} seats are taken, so no one else can join. Ask the creator to start another room. If you already joined, open your personal link.`);
+  }
   const g = galeria(hojas, portada.personajes);
-  const p = mostrar(`<p class="sobre">You have been invited to a room</p><h1 id="titulo-sala"></h1>
-    <p><a href="${esc(sala.base)}agents.md">Agent guide · no scene to load</a></p>
+  const p = mostrar(`<p class="sobre">You are invited · ${portada.personajes.length} of ${PLAZAS} seats taken</p><h1 id="titulo-sala"></h1>
+    <p><a href="${esc(sala.base)}agents.md">Using an AI agent? Read the agent guide for this room.</a></p>
     ${portada.guia.tema || portada.guia.reglas ? `<section class="guia-entrada" aria-label="Room guide"><h2>Before you join</h2>${portada.guia.tema ? `<h3>Topic</h3><p class="guia-texto">${esc(portada.guia.tema)}</p>` : ''}${portada.guia.reglas ? `<h3>Rules</h3><p class="guia-texto">${esc(portada.guia.reglas)}</p>` : ''}</section>` : ''}
     ${aviso0 ? `<p class="error" role="alert">${esc(aviso0)}</p>` : ''}
     <form id="entrar" novalidate>
