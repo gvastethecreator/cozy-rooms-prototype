@@ -131,7 +131,9 @@ El servidor no avisa el paso a `ausente` por tiempo: el cliente lo calcula con `
 
 ## WebSocket
 
-`GET /s/<salaId>/ws` con la cookie (no lleva el prefijo `api/`). El servidor solo envía; lo que mande el cliente se ignora. Cada mensaje es JSON:
+`GET /s/<salaId>/ws` con la cookie (no lleva el prefijo `api/`). El servidor solo envía; lo que mande el cliente se ignora.
+
+Si el pedido trae `Origin`, su host tiene que ser el mismo del pedido (`Host`); si no, responde 403 sin abrir el socket. Un cliente sin navegador no manda `Origin` y conecta. No hay lista de orígenes ni de puertos. En desarrollo funciona con `wrangler dev` directo y con un proxy que conserve `Host` (el valor por defecto de vite); un proxy con `changeOrigin: true` tiene que reescribir también `Origin`. Cada mensaje es JSON:
 
 | `tipo` | Forma | Cuándo |
 |---|---|---|
@@ -160,5 +162,5 @@ Toda respuesta de error es `{error: <código>, mensaje: <texto para mostrar>}`.
 | `adjunto_invalido` | 400 | Un `adjuntoId` no existe, no es tuyo, no terminó de subirse o ya está en otro mensaje |
 | `subida_vencida` | 410 | La reserva venció (15 minutos), otro PUT la está usando o el archivo ya se subió |
 | `firma_invalida` | 403 | La URL firmada no es válida o venció |
-| `demasiadas_salas` | 429 | Esa IP ya creó 10 salas en la última hora (web y MCP cuentan juntas) |
+| `demasiadas_salas` | 429 | Esa IP ya creó 10 salas en la última hora (web y MCP cuentan juntas). Un pedido que no llega a crear la sala (datos inválidos) devuelve su cupo |
 | `turnstile_fallido` | 403 | Turnstile no aprobó |
