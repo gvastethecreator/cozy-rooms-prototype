@@ -29,7 +29,7 @@ const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position =
 
 const VERT_PERSONAJE = /* glsl */ `
 uniform vec2 uApoyo, uMira;
-uniform float uAlto, uAncho, uPie, uAvance, uRespira;
+uniform float uAlto, uAncho, uPie, uAvance, uRespira, uInclina;
 varying vec2 vUv;
 void main() {
   vUv = uv;
@@ -42,6 +42,7 @@ void main() {
   float altura = max(-bajo, 0.0) - pierna * longitud + 0.012 * muslo * (1.0 - min(pierna, 1.0));
   vec3 p = vec3((uv.x - uApoyo.x) * uAncho, altura * uAlto, 0.0);
   p.y += max(p.y, 0.0) * uRespira; // Upper-body breath keeps the pelvis on its seat.
+  p.x += max(p.y, 0.0) * uInclina; // Weight shift: the torso leans, the pelvis stays put.
   vec4 mundo = modelMatrix * vec4(p, 1.0);
   vec2 der = normalize(modelMatrix[0].xz);
   vec2 transversal = vec2(uMira.y, -uMira.x);
@@ -99,7 +100,8 @@ void main() {
   gl_FragColor = vec4(reducirPaleta(col, gl_FragCoord.xy), 1.0);
 }`;
 
-type Personaje = { figura: Figura; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; lugar: Lugar | null; brillo: number; placa: HTMLElement; arte: TexturaPersonaje | null };
+type Gesto = { semilla: number; n: number; inicio: number; fin: number; inclina: number; mira: boolean; actual: number };
+type Personaje = { figura: Figura; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; lugar: Lugar | null; brillo: number; placa: HTMLElement; arte: TexturaPersonaje | null; gesto: Gesto };
 
 export class Escena3D implements Escenario {
   private renderer: THREE.WebGLRenderer;
@@ -124,6 +126,7 @@ export class Escena3D implements Escenario {
   private az = Math.PI / 4;         // azimut actual (animado)
   private resolucion = { w: 1, h: 1, escala: 1, mitad: 1 };
   private previo = 0;
+  private ultimaSombra = -1;
   private cuadros: number[] = [];
   private raf = 0;
   private obs: ResizeObserver;
@@ -140,7 +143,9 @@ export class Escena3D implements Escenario {
     this.renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(1);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // La sombra del sol cambia poco: se rehace al mover paredes, al cambiar de sala y cada medio segundo.
+    this.renderer.shadowMap.autoUpdate = false;
     this.post = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG_POST,
       uniforms: {
@@ -345,7 +350,10 @@ export class Escena3D implements Escenario {
   private liberarSala() {
     this.mundo.remove(this.sala!.grupo);
     this.sala!.grupo.traverse(o => {
-      if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); (o.material as THREE.MeshLambertMaterial).map?.dispose(); }
+      if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
+        o.geometry.dispose();
+        for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) { m.dispose(); m.map?.dispose(); }
+      }
       if (o instanceof THREE.DirectionalLight || o instanceof THREE.PointLight || o instanceof THREE.SpotLight) o.shadow.dispose();
     });
   }
@@ -360,6 +368,7 @@ export class Escena3D implements Escenario {
     const s = this.sala = ESCENAS[escena].crear();
     this.mundo.add(s.grupo);
     this.mundo.background = new THREE.Color(s.fondo);
+    this.renderer.shadowMap.needsUpdate = true;
     this.sala.finalizar(!!this.estado?.finalizada);
   }
 
@@ -380,7 +389,7 @@ export class Escena3D implements Escenario {
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT_PERSONAJE, fragmentShader: FRAG_PERSONAJE, blending: THREE.NoBlending, side: THREE.DoubleSide, alphaToCoverage: true,
       uniforms: {
-        uMapa: { value: null }, uRect: { value: new THREE.Vector4() }, uMarco: { value: new THREE.Vector4() }, uEspejo: { value: 0 }, uModoNormal: { value: 0 }, uBrillo: { value: 0 }, uApagado: { value: 0 }, uRespira: { value: 0 },
+        uMapa: { value: null }, uRect: { value: new THREE.Vector4() }, uMarco: { value: new THREE.Vector4() }, uEspejo: { value: 0 }, uModoNormal: { value: 0 }, uBrillo: { value: 0 }, uApagado: { value: 0 }, uRespira: { value: 0 }, uInclina: { value: 0 },
         uApoyo: { value: new THREE.Vector2() }, uMira: { value: new THREE.Vector2() },
         uAlto: { value: alto }, uAncho: { value: ancho }, uPie: { value: h.pivote[1] }, uAvance: { value: 0 },
       },
@@ -392,7 +401,8 @@ export class Escena3D implements Escenario {
     const placa = document.createElement('div');
     placa.className = 'placa';
     this.capa.append(placa);
-    const p: Personaje = { figura: f, mesh, mat, lugar: null, brillo: 0, placa, arte: null };
+    const semilla = [...f.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const p: Personaje = { figura: f, mesh, mat, lugar: null, brillo: 0, placa, arte: null, gesto: { semilla, n: 0, inicio: 0, fin: 0, inclina: 0, mira: false, actual: 0 } };
     void this.textura(h).then(arte => {
       if (this.destruida || this.personajes.get(f.id) !== p) return;
       p.arte = arte;
@@ -470,8 +480,10 @@ export class Escena3D implements Escenario {
     this.colocarCamara();
 
     const haciaCam = new THREE.Vector2(Math.sin(this.az), Math.cos(this.az));
+    if (t - this.ultimaSombra > 0.5) { this.renderer.shadowMap.needsUpdate = true; this.ultimaSombra = t; }
     for (const p of this.sala.paredes) {
       const objetivo = p.normal.x * haciaCam.x + p.normal.z * haciaCam.y > 0.2 ? 0.08 : 1;
+      if (p.baja !== objetivo) this.renderer.shadowMap.needsUpdate = true;
       p.baja = mov ? p.baja + (objetivo - p.baja) * Math.min(1, dt * 9) : objetivo;
       p.grupo.scale.y = p.baja;
       p.grupo.children.forEach((c, i) => { if (i > 1) c.visible = p.baja > 0.92; });
@@ -486,12 +498,17 @@ export class Escena3D implements Escenario {
   private animarPersonajes(t: number, dt: number, mov: boolean, haciaCam: THREE.Vector2) {
     const e = THREE.MathUtils.degToRad(CONFIG.elevacion);
     const der = new THREE.Vector2(Math.cos(this.az), -Math.sin(this.az));
+    const fin = !!this.estado?.finalizada;
+    const quienHabla = [...this.personajes.values()].find(p => p.figura.estado === 'habla' && p.lugar);
     for (const p of this.personajes.values()) {
       if (!p.lugar) continue;
       const f = p.figura, habla = f.estado === 'habla';
+      const g = this.gesto(p, t, !fin);
+      // Mirar alrededor: en reposo, a veces toma su pose de escucha un momento.
+      const estado = f.estado === 'quieto' && g.mira ? 'escucha' : f.estado;
       const frente = p.lugar.mira.dot(haciaCam);
       const vista: NombreVista = frente >= 0.7 ? 'frente' : frente <= -0.7 ? 'espalda' : p.lugar.mira.dot(der) > 0 ? 'derecha' : 'izquierda';
-      const { col, fila, espejo } = cuadroDe(f.hoja, vista, f.estado, mov ? t : 0);
+      const { col, fila, espejo } = cuadroDe(f.hoja, vista, estado, mov ? t : 0);
       const apoyo = f.hoja.apoyo[vista].punto;
       p.mat.uniforms.uApoyo.value.set(...apoyo);
       p.mat.uniforms.uMira.value.copy(p.lugar.mira);
@@ -507,8 +524,17 @@ export class Escena3D implements Escenario {
       p.brillo += ((habla ? 0.18 : 0) - p.brillo) * Math.min(1, dt * 6);
       p.mat.uniforms.uBrillo.value = p.brillo;
       p.mat.uniforms.uApagado.value = f.estado === 'ausente' ? 1 : 0;
-      const fase = [...f.id].reduce((n, c) => n + c.charCodeAt(0), 0);
-      p.mat.uniforms.uRespira.value = mov && !this.estado?.finalizada ? Math.sin(t * (habla ? 4.5 : 1.8) + fase) * (habla ? 0.025 : 0.012) : 0;
+      // Respiración con ritmo y fase propios: nadie respira al mismo tiempo. Quien está ausente respira lento y hondo.
+      const ritmo = f.estado === 'ausente' ? 1.0 : habla ? 4.5 : 1.5 + (g.semilla % 70) / 100;
+      const hondo = f.estado === 'ausente' ? 0.02 : habla ? 0.025 : 0.01 + (g.semilla % 7) / 1000;
+      p.mat.uniforms.uRespira.value = mov && !fin ? Math.sin(t * ritmo + (g.semilla % 628) / 100) * hondo : 0;
+      // Cambio de postura y, al escuchar, un leve giro del torso hacia quien habla.
+      let objetivo = g.inclina;
+      if (mov && !fin && quienHabla && quienHabla !== p && quienHabla.lugar && f.estado !== 'ausente') {
+        objetivo += Math.sign(quienHabla.lugar.pos.clone().sub(p.lugar.pos).dot(new THREE.Vector3(der.x, 0, der.y))) * 0.03;
+      }
+      g.actual += (objetivo - g.actual) * Math.min(1, dt * (mov ? 2.2 : 0.8));
+      p.mat.uniforms.uInclina.value = fin ? 0 : g.actual;
       p.mesh.rotation.y = this.az;
       p.mesh.scale.y = 1 / Math.cos(e);
       // The pelvis stays supported while the sprite's own talking frames animate.
@@ -516,6 +542,18 @@ export class Escena3D implements Escenario {
       p.mesh.position.x += p.lugar.mira.x * avanceCadera;
       p.mesh.position.z += p.lugar.mira.y * avanceCadera;
     }
+  }
+
+  /** Gesto de reposo en curso, con tiempos propios de cada personaje. Movimiento reducido: solo cambios de postura lentos. */
+  private gesto(p: Personaje, t: number, vivo: boolean) {
+    const g = p.gesto, azar = (k: number) => { const v = Math.sin(g.semilla * 12.9898 + (g.n * 4 + k) * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const programar = (desde: number) => { g.n++; g.inicio = desde + 2.5 + azar(0) * 8; g.fin = g.inicio + 1.6 + azar(1) * 3.5; };
+    if (!g.fin) programar(t - 2 + azar(3) * 4);
+    while (t >= g.fin) programar(g.fin);
+    const activo = vivo && t >= g.inicio, mira = azar(2) >= 0.65 && this.movimiento();
+    g.inclina = activo && !mira ? (azar(3) < 0.5 ? -1 : 1) * (0.025 + azar(1) * 0.035) : 0;
+    g.mira = activo && mira;
+    return g;
   }
 
   private render() {
