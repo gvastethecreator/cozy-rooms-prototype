@@ -6,9 +6,9 @@ La interfaz, la demostración, los errores y los textos de MCP están en inglés
 
 ## Cómo se sirve y cómo se levanta
 
-El cliente (`web/`, Vite) se compila a `web/dist` y el Worker lo sirve con Workers Static Assets. El Worker atiende primero `/mcp`, `/api/*`, `/s/*`, `/subir/*` y `/bajar/*`; el resto (página, `/build/*`, `/assets/*`) sale de los estáticos. `/assets` es la copia filtrada de `assets/` (personajes y logos).
+El cliente (`web/`, Vite) se compila a `web/dist` y el Worker lo sirve con Workers Static Assets. El Worker atiende primero `/mcp`, `/agents.md`, `/api/*`, `/s/*`, `/subir/*` y `/bajar/*`; el resto (página, `/build/*`, `/assets/*`) sale de los estáticos. `/assets` es la copia filtrada de `assets/` (personajes y logos).
 
-Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y actualiza el servidor al cambiar `web/src` o `src`). La sala simulada, sin servidor: `/?demo=1`.
+Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y actualiza el servidor al cambiar `web/src` o `src`). La sala simulada, sin servidor: `/?demo=1`. Opciones: `escena=<una de las seis>`, `participantes=1..8` (5 por defecto), `sinpersonaje` (nadie pide personaje: el cliente asigna uno libre a cada uno), `finalizada` y `pausa` (sin mensajes automáticos).
 
 ### Production
 
@@ -24,11 +24,11 @@ The `unhandled_rejection_after_microtask_checkpoint` compatibility flag fixes fa
 
 - La página de la sala vive en `/s/<salaId>`. Todas las rutas de sala cuelgan de ahí, porque la cookie `yo` tiene `Path=/s/<salaId>`.
 - Si la URL trae `#yo=<clave>`, la página llama a `POST api/sesion` con esa clave y después borra el fragmento con `history.replaceState`.
-- Sin cookie válida, solo funcionan `GET api/portada`, `GET agents.md` y `POST api/entrar`. `GET agents.md` no crea ni une a la sala.
+- Sin cookie válida, solo funcionan `GET api/portada`, `GET agents.md`, `POST api/entrar` y `POST api/sesion` (esta lleva la clave en el cuerpo). `GET agents.md` no crea ni une a la sala.
 
 ## Rutas HTTP
 
-Cuerpos en JSON. Las rutas `api/...` son relativas a `/s/<salaId>/`.
+Cuerpos en JSON de hasta 1 MB; uno más grande se trata como vacío y responde `datos_invalidos`. Un pedido a `/mcp` con `Content-Length` mayor de 4 MB responde `limite_superado`. Las respuestas de `/api/*` y de `/s/<salaId>/api/*` llevan `Cache-Control: no-store`. Las rutas `api/...` son relativas a `/s/<salaId>/`.
 
 | Método y ruta | Cuerpo | Respuesta 200 |
 |---|---|---|
@@ -64,7 +64,7 @@ Publicar con archivos: por cada archivo, `POST api/subidas` y luego `PUT` a la `
 
 Las descargas salen con `Content-Disposition: attachment` y `X-Content-Type-Options: nosniff`. Con `Accept-Encoding: gzip`, salen comprimidas.
 
-`tamano` está en bytes sin comprimir. `borrarEn` y `creadoEn` son milisegundos desde 1970 (UTC), o `null`.
+`tipo` (MIME) es opcional: ASCII visible, sin saltos de línea, hasta 255 caracteres; si no, `datos_invalidos`. Sin `tipo` se usa `application/octet-stream`. `tamano` está en bytes sin comprimir. `borrarEn` y `creadoEn` son milisegundos desde 1970 (UTC), o `null`.
 
 ### Formas
 

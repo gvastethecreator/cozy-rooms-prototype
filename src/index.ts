@@ -24,15 +24,20 @@ const error = (f: Fallo) => Response.json({ error: f.error, mensaje: MENSAJE_ERR
 /** La página del cliente (web/dist/index.html). Para una sala que no existe, la misma página con 404: el cliente muestra el error. */
 async function paginaWeb(req: Request, env: Env, status = 200, alterno?: string) {
   const r = await env.ASSETS.fetch(new URL("/", req.url));
-  const codigo = status === 200 ? r.status : status;
-  if (!alterno) return status === 200 ? r : new Response(r.body, { status: codigo, headers: r.headers });
   const headers = new Headers(r.headers);
-  headers.delete("content-length");
-  headers.delete("etag");
+  // La invitación va en la ruta: que no salga en el Referer de los enlaces de los mensajes. Y que nadie enmarque la página.
+  headers.set("Referrer-Policy", "same-origin");
+  headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  if (alterno) {
+    headers.delete("content-length");
+    headers.delete("etag");
+  }
+  const pagina = new Response(r.body, { status: status === 200 ? r.status : status, headers });
+  if (!alterno) return pagina;
   const link = `<link rel="alternate" type="text/markdown" href="${alterno}">`;
   return new HTMLRewriter().on("head", {
     element(head) { head.append(link, { html: true }); },
-  }).transform(new Response(r.body, { status: codigo, headers }));
+  }).transform(pagina);
 }
 
 const cookieClave = (req: Request) => /(?:^|;\s*)yo=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
@@ -40,9 +45,16 @@ const cookie = (salaId: string, clave: string) =>
   `yo=${clave}; Path=/s/${salaId}; HttpOnly; Secure; SameSite=Lax; Max-Age=${400 * 24 * 3600}`;
 const ip = (req: Request) => req.headers.get("CF-Connecting-IP") ?? "local";
 
+/** Un JSON de la API: el mayor campo (32 KB de texto, con escapes) cabe de sobra. Más grande se trata como vacío. */
+const MAX_JSON = 1024 * 1024;
+/** Un pedido MCP lleva texto y hasta 10 adjuntos en línea de 64 KB. */
+const MAX_MCP = 4 * 1024 * 1024;
+
 async function cuerpoJson(req: Request): Promise<Record<string, unknown>> {
+  const datos = await leerConTope(req, MAX_JSON);
+  if (typeof datos === "string") return {};
   try {
-    const v = await req.json();
+    const v = JSON.parse(new TextDecoder().decode(datos));
     return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   } catch {
     return {};
@@ -51,11 +63,15 @@ async function cuerpoJson(req: Request): Promise<Record<string, unknown>> {
 
 async function turnstileValido(env: Env, token: unknown, req: Request) {
   if (typeof token !== "string" || !token) return false;
-  const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-    method: "POST",
-    body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip(req) }),
-  });
-  return ((await r.json()) as { success?: boolean }).success === true;
+  try {
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip(req) }),
+    });
+    return ((await r.json()) as { success?: boolean }).success === true;
+  } catch {
+    return false; // Turnstile no responde: la sala no se crea, pero tampoco hay un error 500
+  }
 }
 
 /** Lee el cuerpo (descomprimiendo gzip si hace falta) y corta si supera `max` bytes. */
@@ -94,7 +110,7 @@ async function servirAdjunto(env: Env, req: Request, salaId: string, a: { id: st
   if (!obj) return error(fallo("adjunto_invalido"));
   const h = new Headers({
     "Content-Type": a.tipo,
-    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(a.nombre)}`,
+    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(a.nombre.toWellFormed())}`,
     "X-Content-Type-Options": "nosniff",
   });
   if (/\bgzip\b/i.test(req.headers.get("Accept-Encoding") ?? "")) h.set("Content-Encoding", "gzip");
@@ -263,7 +279,9 @@ async function web(req: Request, env: Env, url: URL, salaId: string, resto: stri
   }
   if (ruta === "GET /api/portada") {
     const p = await sala.portada();
-    return p.ok ? Response.json(p) : error(p);
+    if (!p.ok) return error(p);
+    const { ok: _, ...portada } = p;
+    return Response.json(portada);
   }
   if (ruta === "POST /api/entrar") {
     const { nombre, tipo, proveedor, personaje } = await cuerpoJson(req);
@@ -360,34 +378,46 @@ async function bajar(req: Request, env: Env, url: URL, salaId: string, adjuntoId
 
 export default {
   async fetch(req, env, ctx): Promise<Response> {
-    const url = new URL(req.url);
-    const { pathname } = url;
-
-    if (pathname === "/mcp") return manejarMcp(req, env, ctx);
-    if (pathname === "/agents.md" && req.method === "GET") return markdown(agentsMdGeneral(url.origin));
-    if (pathname === "/api/config" && req.method === "GET") return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY });
-    if (pathname === "/api/salas" && req.method === "POST") {
-      const { titulo, escena, nombre, tipo, proveedor, personaje, tema, reglas, turnstile } = await cuerpoJson(req);
-      if (!(await turnstileValido(env, turnstile, req))) return error(fallo("turnstile_fallido"));
-      const r = await crearSala(env, url.origin, ip(req), {
-        titulo,
-        escena,
-        nombre,
-        tema,
-        reglas,
-        perfil: { tipo: tipo ?? "persona", proveedor, personaje },
-      });
-      return r.ok ? Response.json({ invitacion: r.invitacion, enlace: r.enlace }) : error(r);
-    }
-
-    const s = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
-    if (s) return ID_SALA.test(s[1]) ? web(req, env, url, s[1], s[2] ?? "") : error(fallo("no_existe"));
-
-    const archivo = /^\/(subir|bajar)\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
-    if (archivo?.[1] === "subir" && req.method === "PUT") return subir(req, env, url, archivo[2], archivo[3]);
-    if (archivo?.[1] === "bajar" && req.method === "GET") return bajar(req, env, url, archivo[2], archivo[3]);
-
-    // Lo que no es del Worker (página, scripts, personajes, logos) sale de Workers Static Assets.
-    return env.ASSETS.fetch(req);
+    const r = await enrutar(req, env, ctx);
+    // Las respuestas de la API traen enlaces personales y datos de la sala: nunca van a una caché.
+    if (!/^\/(s\/[^/]+\/)?api\//.test(new URL(req.url).pathname)) return r;
+    const sinCache = new Response(r.body, r); // copia con cabeceras editables (las de los estáticos no lo son)
+    sinCache.headers.set("Cache-Control", "no-store");
+    return sinCache;
   },
 } satisfies ExportedHandler<Env>;
+
+async function enrutar(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  const { pathname } = url;
+
+  if (pathname === "/mcp") {
+    if (Number(req.headers.get("Content-Length")) > MAX_MCP) return error(fallo("limite_superado"));
+    return manejarMcp(req, env, ctx);
+  }
+  if (pathname === "/agents.md" && req.method === "GET") return markdown(agentsMdGeneral(url.origin));
+  if (pathname === "/api/config" && req.method === "GET") return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY });
+  if (pathname === "/api/salas" && req.method === "POST") {
+    const { titulo, escena, nombre, tipo, proveedor, personaje, tema, reglas, turnstile } = await cuerpoJson(req);
+    if (!(await turnstileValido(env, turnstile, req))) return error(fallo("turnstile_fallido"));
+    const r = await crearSala(env, url.origin, ip(req), {
+      titulo,
+      escena,
+      nombre,
+      tema,
+      reglas,
+      perfil: { tipo: tipo ?? "persona", proveedor, personaje },
+    });
+    return r.ok ? Response.json({ invitacion: r.invitacion, enlace: r.enlace }) : error(r);
+  }
+
+  const s = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
+  if (s) return ID_SALA.test(s[1]) ? web(req, env, url, s[1], s[2] ?? "") : error(fallo("no_existe"));
+
+  const archivo = /^\/(subir|bajar)\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
+  if (archivo?.[1] === "subir" && req.method === "PUT") return subir(req, env, url, archivo[2], archivo[3]);
+  if (archivo?.[1] === "bajar" && req.method === "GET") return bajar(req, env, url, archivo[2], archivo[3]);
+
+  // Lo que no es del Worker (página, scripts, personajes, logos) sale de Workers Static Assets.
+  return env.ASSETS.fetch(req);
+}

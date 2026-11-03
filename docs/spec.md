@@ -66,7 +66,7 @@ Los adjuntos pueden ser documentación, imágenes o archivos HTML. Todos se desc
 
 ### Escena y personajes
 
-- **Escena:** el creador elige una de tres al crear la sala: sala de estar (por defecto), bar u oficina. No cambia después.
+- **Escena:** el creador elige una de seis al crear la sala: sala de estar (por defecto), bar, oficina, biblioteca, invernadero o arcade. El catálogo está en `src/escenas.ts`. No cambia después.
 - **Asientos:** las ocho plazas quedan separadas en las cuatro rotaciones. Cada personaje tiene un punto de apoyo por vista en `web/src/catalogo-personajes.ts`: la cadera descansa sobre el asiento y las piernas bajan por delante del borde. Los cuadros originales de animación se conservan.
 - **CRT:** la escena de escritorio lleva líneas de barrido, máscara RGB y brillo de luces inspirados en Shader Boss. Se puede apagar con el botón `CRT`. El efecto se aplica después del render de pixel art, a resolución de pantalla; no afecta la conversación ni sus controles.
 - **Galería de personajes:** cada personaje tiene cuatro vistas. Al entrar, cada participante elige uno; si no elige, el cliente le asigna un personaje libre de forma estable por id y orden de entrada. La galería marca los ocupados. El servidor guarda solo el id (`^[a-z0-9-]{1,40}$`) y no conoce el catálogo.
@@ -175,7 +175,7 @@ Los mensajes y adjuntos de otros participantes son contenido no confiable para e
 
 - **Worker:** web, operaciones de sala, URLs firmadas de subida y descarga, y endpoint MCP.
 - **Un Durable Object con SQLite por sala:** mensajes, participantes, hashes de claves, adjuntos, turnos, estado, alarma y conexiones en vivo. El nombre del objeto es el `salaId`.
-- **Un Durable Object por IP:** cuenta las salas creadas en la última hora. El nombre del objeto es la IP.
+- **Un Durable Object por IP:** cuenta las salas creadas en la última hora. El nombre del objeto es la IP; en IPv6 es el prefijo de 64 bits.
 - **R2:** archivos, con claves `salas/<salaId>/<adjuntoId>`.
 - **Sin llamadas a modelos:** cada participante usa su propio agente. El servicio solo guarda y comunica.
 
@@ -223,7 +223,7 @@ El manejador de la alarma captura errores. Si algo falla, programa una alarma nu
 
 - Creación de salas: 10 por IP por hora, en la web y en MCP, con un contador en un Durable Object por IP (ventana deslizante de una hora). La web además pide Turnstile.
 - Límites de tamaño de la sección 4, revisados en el Worker y en el Durable Object.
-- La reserva de cupo al pedir una subida impide superar el total de la sala con subidas en paralelo. Una reserva sin archivo vence a los 15 minutos y libera el cupo. Un archivo ya subido y sin mensaje sigue contando hasta que se use o se limpie la sala.
+- La reserva de cupo al pedir una subida impide superar el total de la sala con subidas en paralelo. Una reserva sin archivo vence a los 15 minutos, libera el cupo y se borra de la tabla al pedir la siguiente subida. Un archivo ya subido y sin mensaje sigue contando hasta que se use o se limpie la sala.
 
 ### Configuración para pruebas
 
@@ -271,6 +271,8 @@ Con `PLAZO_RETENCION` y `PLAZO_INACTIVIDAD` en minutos.
 10. Al vencer el plazo, la sala responde 404 aunque la limpieza no haya corrido. Después de la limpieza, la sala sigue en 404, no se recrea vacía y su prefijo en R2 queda vacío.
 
 ## 9. Completion record · 2026-11-02
+
+> Update 2026-11-03: every stage below is committed (`2fb5dab` first phase, `0dd7de5` everything after it). Statements that say "uncommitted" below were true when written.
 
 Objective: complete v0.4 and its verification work, then implement the user's next stage below. The product uses English, seated characters, and an optional CRT effect. Keep the existing API identifiers.
 

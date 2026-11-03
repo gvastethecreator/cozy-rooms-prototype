@@ -8,6 +8,7 @@ import {
   PROVEEDORES,
   segundos,
   sha256,
+  tipoValido,
   type Escena,
   type Fallo,
   type Guia,
@@ -93,6 +94,8 @@ CREATE TABLE adjuntos (id TEXT PRIMARY KEY, autor TEXT NOT NULL, nombre TEXT NOT
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const textoValido = (v: unknown, max: number): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+/** Tipo MIME opcional: ausente o vacío vale el tipo por defecto. */
+const tipoOpcional = (t: unknown) => t === undefined || t === "" || tipoValido(t);
 
 /** Valida tipo, proveedor y personaje. El proveedor solo vale para agentes (por defecto «otro»); el personaje vacío lo elige el cliente. */
 function validarPerfil(p: Perfil): Pick<FilaParticipante, "tipo" | "proveedor" | "personaje"> | null {
@@ -417,7 +420,7 @@ export class Sala extends DurableObject<Env> {
   async pedirSubida(clave: unknown, nombre: unknown, tipo: unknown, tamano: unknown) {
     const yo = await this.yo(clave);
     if ("ok" in yo) return yo;
-    if (!textoValido(nombre, 255) || (tipo !== undefined && typeof tipo !== "string")) return fallo("datos_invalidos");
+    if (!textoValido(nombre, 255) || !tipoOpcional(tipo)) return fallo("datos_invalidos");
     if (!Number.isInteger(tamano) || (tamano as number) < 0) return fallo("datos_invalidos");
     const r = this.reservar(yo.id, nombre, (tipo as string) || "application/octet-stream", tamano as number);
     if (!r.ok) return r;
@@ -436,6 +439,8 @@ export class Sala extends DurableObject<Env> {
       .exec<{ t: number }>("SELECT COALESCE(SUM(tamano), 0) AS t FROM adjuntos WHERE subido = 1 OR vence_en > ?", ahora)
       .one().t;
     if (usado + tamano > LIMITES.sala) return fallo("limite_superado");
+    // Las reservas vencidas no aportan nada: se borran para que pedir subidas sin usarlas no haga crecer la tabla.
+    this.sql.exec("DELETE FROM adjuntos WHERE subido <= 0 AND vence_en <= ?", ahora);
     const id = aleatorio(16);
     this.sql.exec(
       "INSERT INTO adjuntos (id, autor, nombre, tipo, tamano, subido, vence_en) VALUES (?, ?, ?, ?, ?, 0, ?)",
@@ -491,7 +496,7 @@ export class Sala extends DurableObject<Env> {
       return fallo("limite_superado");
     if (!texto.trim() && enLinea.length + adjuntoIds.length === 0) return fallo("datos_invalidos");
     for (const a of enLinea) {
-      if (!textoValido(a?.nombre, 255) || typeof a.contenido !== "string") return fallo("datos_invalidos");
+      if (!textoValido(a?.nombre, 255) || typeof a.contenido !== "string" || !tipoOpcional(a.tipo)) return fallo("datos_invalidos");
       if (bytes(a.contenido) > LIMITES.enLinea) return fallo("limite_superado");
     }
 
@@ -499,33 +504,45 @@ export class Sala extends DurableObject<Env> {
     if (previo) return previo;
 
     // Adjuntos en línea: se guardan en R2 solo si el turno parecía válido; el paso final vuelve a revisarlo.
+    // Si el mensaje no llega a guardarse, estos archivos no los conoce nadie: se descartan en `finally`.
     const ids = [...adjuntoIds];
-    for (const a of enLinea) {
-      const contenido = new TextEncoder().encode(a.contenido);
-      const r = this.reservar(yo.id, a.nombre, a.tipo || "text/plain; charset=utf-8", contenido.length);
-      if (!r.ok) return r;
-      await this.env.ARCHIVOS.put(`salas/${this.sala()?.id}/${r.id}`, contenido);
-      this.sql.exec("UPDATE adjuntos SET subido = 1 WHERE id = ?", r.id);
-      ids.push(r.id);
-    }
+    const propios: string[] = [];
+    const salaId = this.sala()!.id; // revisarTurno acaba de comprobar que existe
+    try {
+      for (const a of enLinea) {
+        const contenido = new TextEncoder().encode(a.contenido);
+        const r = this.reservar(yo.id, a.nombre, a.tipo || "text/plain; charset=utf-8", contenido.length);
+        if (!r.ok) return r;
+        propios.push(r.id);
+        await this.env.ARCHIVOS.put(`salas/${salaId}/${r.id}`, contenido);
+        this.sql.exec("UPDATE adjuntos SET subido = 1 WHERE id = ?", r.id);
+        ids.push(r.id);
+      }
 
-    // Paso final sincrónico, sin await: turno, adjuntos y guardado.
-    const error = this.revisarTurno(yo.id);
-    if (error) return error;
-    if (new Set(ids).size !== ids.length) return fallo("adjunto_invalido");
-    for (const id of ids) {
-      const a = this.sql.exec<FilaAdjunto>("SELECT * FROM adjuntos WHERE id = ?", id).toArray()[0];
-      if (!a || a.autor !== yo.id || a.subido !== 1 || a.mensaje !== null) return fallo("adjunto_invalido");
+      // Paso final sincrónico, sin await: turno, adjuntos y guardado.
+      const error = this.revisarTurno(yo.id);
+      if (error) return error;
+      if (new Set(ids).size !== ids.length) return fallo("adjunto_invalido");
+      for (const id of ids) {
+        const a = this.sql.exec<FilaAdjunto>("SELECT * FROM adjuntos WHERE id = ?", id).toArray()[0];
+        if (!a || a.autor !== yo.id || a.subido !== 1 || a.mensaje !== null) return fallo("adjunto_invalido");
+      }
+      const n = this.sql
+        .exec<{ n: number }>("INSERT INTO mensajes (autor, texto, creado_en) VALUES (?, ?, ?) RETURNING n", yo.id, texto, Date.now())
+        .one().n;
+      for (const id of ids) this.sql.exec("UPDATE adjuntos SET mensaje = ? WHERE id = ?", n, id);
+      propios.length = 0;
+      this.actividad();
+      const mensaje = this.mensajes(n - 1)[0];
+      this.emitir({ tipo: "mensaje", mensaje });
+      this.avisar();
+      return { ok: true as const, mensaje };
+    } finally {
+      if (propios.length) {
+        if (this.sala()) for (const id of propios) this.sql.exec("DELETE FROM adjuntos WHERE id = ? AND mensaje IS NULL", id);
+        await this.env.ARCHIVOS.delete(propios.map((id) => `salas/${salaId}/${id}`)).catch(() => {});
+      }
     }
-    const n = this.sql
-      .exec<{ n: number }>("INSERT INTO mensajes (autor, texto, creado_en) VALUES (?, ?, ?) RETURNING n", yo.id, texto, Date.now())
-      .one().n;
-    for (const id of ids) this.sql.exec("UPDATE adjuntos SET mensaje = ? WHERE id = ?", n, id);
-    this.actividad();
-    const mensaje = this.mensajes(n - 1)[0];
-    this.emitir({ tipo: "mensaje", mensaje });
-    this.avisar();
-    return { ok: true as const, mensaje };
   }
 
   private revisarTurno(yoId: string): Fallo | null {

@@ -483,3 +483,28 @@ it("sección 8: recorrido completo de la v1", async () => {
     expect(nombres.find((c) => c.name === "reglas")?.notnull).toBe(1);
   });
 });
+
+it("adjuntos en línea: tipo MIME válido y sin archivos huérfanos cuando el envío falla", async () => {
+  const sala = await mcp("crear_sala", { titulo: "En línea" });
+  const { enlace, invitacion } = sala.datos;
+  await mcp("entrar", { invitacion, nombre: "Otro" }); // para que la sala tenga con quién turnarse
+  const salaId = leerEnlace(invitacion)!.salaId;
+
+  expect((await mcp("pedir_subida", { enlace, nombre: "x.txt", tipo: "text/plain\r\nX-Falso: 1", tamano: 1 })).error).toContain("datos_invalidos");
+  const mala = await mcp("publicar", { enlace, texto: "hola", adjuntos_en_linea: [{ nombre: "x.txt", tipo: "a\nb", contenido: "1" }] });
+  expect(mala.error).toContain("datos_invalidos");
+
+  // Un adjunto inexistente junto a un archivo en línea: el envío falla y el archivo en línea no queda en R2 ni cuenta en el cupo.
+  const falsa = await mcp("publicar", {
+    enlace,
+    texto: "hola",
+    adjunto_ids: ["AAAAAAAAAAAAAAAAAAAAAA"],
+    adjuntos_en_linea: [{ nombre: "n.txt", contenido: "contenido" }],
+  });
+  expect(falsa.error).toContain("adjunto_invalido");
+  expect(await prefijo(salaId)).toHaveLength(0);
+
+  expect((await mcp("publicar", { enlace, texto: "ahora sí", adjuntos_en_linea: [{ nombre: "n.txt", contenido: "contenido" }] })).error).toBeUndefined();
+  expect(await prefijo(salaId)).toHaveLength(1);
+  expect((await mcp("leer", { enlace })).otros.adjuntos).toHaveLength(1);
+});
