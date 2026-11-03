@@ -4,10 +4,12 @@ import { textoError } from './api';
 import type { Escena3D, Escenario, EstadoEscena, Marca } from './escena';
 import { hojasPara, type Estado, type Hoja } from './personajes';
 import { Voz } from './voz';
+import { pantallaError } from './pantallas';
+import { cerrarSonido, ponerSonido, sonidoDeEscena, sonidoEncendido, sonidoGuardado } from './sonido';
 import { CONTROLES_CRT, CRT_INICIAL, PRESETS_CRT, guardarCRT, leerCRT, valorCRT, type ClaveCRT } from './ajustes-crt';
 import {
   $, archivosHTML, avatar, aviso, copiar, cuenta, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
-  participantesHTML, proveedorDe, separadorDia, tamano, type Contexto,
+  mismoDia, participantesHTML, PLAZAS, proveedorDe, separadorDia, tamano, type Contexto,
 } from './ui';
 
 /** La sala: escena, conversación y composer. Recibe la fuente ya elegida (API real o demo) y la vista ya cargada. */
@@ -170,7 +172,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     void montarEscenario();
   });
 
-  const pintarEscena = () => escenario?.actualizar(estadoEscena());
+  const pintarEscena = () => { sonidoDeEscena(vista.escena); escenario?.actualizar(estadoEscena()); };
 
   function girar(dir: 1 | -1) {
     if (!escena3d) return;
@@ -189,7 +191,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const creador = vista.participantes.find(p => p.creador);
     $('#estado').innerHTML = fin ? `Ended · deleted in <span class="cd">${cuenta(vista.borrarEn!)}</span>` : 'Open';
     $('#estado').className = `pill ${fin ? 'fin' : 'abierta'}`;
-    $('#resumen').textContent = `${vista.participantes.length} participant${vista.participantes.length === 1 ? '' : 's'}${creador ? ` · created by ${creador.nombre}` : ''} · ${NOMBRES_ESCENA[vista.escena]}`;
+    $('#resumen').textContent = `${vista.participantes.length} of ${PLAZAS} seats taken${creador ? ` · created by ${creador.nombre}` : ''} · ${NOMBRES_ESCENA[vista.escena]}`;
     $('#escena-titulo').textContent = `Scene: ${NOMBRES_ESCENA[vista.escena]}`;
     $('#tema-texto').textContent = vista.guia.tema;
     $('#reglas-texto').textContent = vista.guia.reglas;
@@ -204,15 +206,16 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     $('#n-part').textContent = vista.participantes.length.toLocaleString('en-US');
     $('#n-arch').textContent = vista.adjuntos.length.toLocaleString('en-US');
     $('#n-msj').textContent = vista.mensajes.length.toLocaleString('en-US');
-    const n = vista.mensajes.length, a = vista.adjuntos.length;
-    $('#conteo').textContent = `${n.toLocaleString('en-US')} message${n === 1 ? '' : 's'} · ${a.toLocaleString('en-US')} attachment${a === 1 ? '' : 's'}`;
+    $('#voz-auto').hidden = fin;
     participantesHTML($('#lista-part'), ctx());
     pintarVoz();
     archivosHTML($('#lista-arch'), ctx());
   }
 
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  let posicionTx: number | null = null; // null: stay at the newest message
   function elegirTab(t: HTMLButtonElement, foco = false) {
+    if (!$('#panel-conv').hidden && t.id !== 'tab-conv') posicionTx = cerca() ? null : tx.scrollTop;
     for (const x of tabs) {
       const si = x === t;
       x.setAttribute('aria-selected', String(si));
@@ -220,7 +223,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       $(`#${x.getAttribute('aria-controls')}`).hidden = !si;
     }
     if (foco) t.focus();
-    if (t.id === 'tab-conv') abajo();
+    if (t.id === 'tab-conv') { if (posicionTx === null) abajo(); else tx.scrollTop = posicionTx; }
   }
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => elegirTab(t));
@@ -239,12 +242,13 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   $('#voz-controles').hidden = !voz.soportada;
   function pintarVoz() {
     $('#voz-auto').setAttribute('aria-pressed', String(voz.automatico));
-    $<HTMLButtonElement>('#voz-parar').disabled = voz.activo === null;
+    $('#voz-parar').hidden = voz.activo === null;
     $('#voz-estado').textContent = voz.activo === null ? 'Reading stopped.' : 'Reading a message.';
     tx.querySelectorAll<HTMLButtonElement>('.hablar').forEach(b => {
       const activo = Number(b.dataset.n) === voz.activo;
       b.setAttribute('aria-pressed', String(activo));
-      b.firstChild!.textContent = activo ? 'Stop' : 'Speak';
+      b.querySelector('use')!.setAttribute('href', activo ? '#i-parar' : '#i-escuchando');
+      b.title = activo ? 'Stop reading' : 'Read aloud';
     });
     document.querySelectorAll<HTMLButtonElement>('[data-probar-voz]').forEach(b => {
       const activo = voz.activo === -1 && b.dataset.probarVoz === voz.autorActivo;
@@ -277,12 +281,23 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     if (m) { if (voz.activo === m.n) voz.parar(); else voz.leer(m); }
   });
   const cerca = () => tx.scrollHeight - tx.scrollTop - tx.clientHeight < 140;
-  function abajo() { tx.scrollTop = tx.scrollHeight; $('#nuevos').hidden = true; }
+  let sinLeer = 0;
+  function abajo() { tx.scrollTop = tx.scrollHeight; sinLeer = 0; $('#nuevos').hidden = true; }
+  /** Messages with a day label before each new calendar day. */
+  function conDias(lista: Mensaje[], anterior?: Mensaje): HTMLElement[] {
+    return lista.flatMap((m, i) => {
+      const previo = i ? lista[i - 1] : anterior;
+      const el = mensajeEl(m, ctx());
+      return previo && mismoDia(previo.creadoEn, m.creadoEn) ? [el] : [separadorDia(m.creadoEn), el];
+    });
+  }
 
   function pintarTranscripcion() {
     tx.innerHTML = '';
-    if (!vista.mensajes.length) tx.innerHTML = '<p class="vacio">No messages yet. Anyone can start.</p>';
-    else tx.append(separadorDia(vista.mensajes[0].creadoEn), ...vista.mensajes.map(m => mensajeEl(m, ctx())));
+    if (!vista.mensajes.length) tx.innerHTML = vista.estado === 'finalizada'
+      ? '<p class="vacio"><b>No messages</b>This conversation ended before anyone wrote.</p>'
+      : '<p class="vacio"><b>No messages yet</b>Anyone can write first. Share the invitation to bring others in.</p>';
+    else tx.append(...conDias(vista.mensajes));
     pintarVoz();
     requestAnimationFrame(abajo);
   }
@@ -290,14 +305,18 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   function agregarMensaje(m: Mensaje) {
     const seguir = cerca();
     tx.querySelector('.vacio')?.remove();
-    if (!tx.querySelector('.dia')) tx.append(separadorDia(m.creadoEn));
-    const el = mensajeEl(m, ctx());
-    el.classList.add('llega');
-    tx.append(el);
+    const nuevos = conDias([m], vista.mensajes.at(-2));
+    nuevos.at(-1)!.classList.add('llega');
+    tx.append(...nuevos);
     pintarVoz();
-    if (seguir || m.autor.id === vista.yo.id) abajo(); else $('#nuevos').hidden = false;
+    if (seguir || m.autor.id === vista.yo.id) abajo();
+    else {
+      sinLeer++;
+      $('#nuevos-texto').textContent = `${sinLeer} new message${sinLeer === 1 ? '' : 's'}`;
+      $('#nuevos').hidden = false;
+    }
   }
-  tx.addEventListener('scroll', () => { if (cerca()) $('#nuevos').hidden = true; });
+  tx.addEventListener('scroll', () => { if (cerca()) { sinLeer = 0; $('#nuevos').hidden = true; } });
   $('#nuevos').addEventListener('click', abajo);
 
   const comoMd = (m: Mensaje) => historialMd({ ...vista, guia: { tema: '', reglas: '' }, mensajes: [m] }).replace(/^# .*\n\n/, '');
@@ -325,7 +344,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     $('#solo-lectura').hidden = !fin;
     if (fin) {
       $('#fin-texto').textContent = `Read-only until ${fechaBorrado(vista.borrarEn!)}. Messages and files will then be deleted.`;
-      for (const [id, f] of [['#fin-md', 'md'], ['#fin-json', 'json'], ['#bajar-md', 'md'], ['#bajar-json', 'json']] as const) {
+      for (const [id, f] of [['#fin-md', 'md'], ['#fin-json', 'json']] as const) {
         const a = $<HTMLAnchorElement>(id);
         a.href = fuente.urlHistorial(f);
         a.download = `${vista.titulo}.${f}`;
@@ -335,8 +354,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const toca = meToca(vista), u = vista.mensajes.at(-1);
     $('#composer').classList.toggle('bloqueado', !toca);
     $('#turno').innerHTML = toca
-      ? `${ic('lapiz')}<b>Your turn:</b> you can reply${u ? `<span class="ult">Last: ${u.autor.nombre.replace(/[<&]/g, '')}</span>` : ''}`
-      : `${ic('reloj')}<b>Wait for another participant to reply.</b><span class="ult">You can draft your reply.</span>`;
+      ? `${ic('lapiz')}<b>Your turn</b>${u ? `<span class="ult">${u.autor.nombre.replace(/[<&]/g, '')} wrote last</span>` : '<span class="ult">Start the conversation</span>'}`
+      : `${ic('reloj')}<b>Waiting for a reply</b><span class="ult">You can write a draft meanwhile</span>`;
     enviar.setAttribute('aria-disabled', String(!toca));
   }
 
@@ -422,6 +441,19 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     preferenciasCRT.activo = !preferenciasCRT.activo;
     guardarYPintarCRT();
   });
+  // Sonido ambiente: apagado por defecto. Si quedó encendido de otra visita, suena desde el primer gesto en la página.
+  const botonSonido = document.createElement('button');
+  Object.assign(botonSonido, { type: 'button', className: 'boton chico', id: 'sonido', textContent: 'Sound', title: 'Ambient sound for this room' });
+  botonSonido.setAttribute('aria-label', 'Ambient sound');
+  const pintarSonido = (si: boolean) => botonSonido.setAttribute('aria-pressed', String(si));
+  pintarSonido(false);
+  $('#crt').after(botonSonido);
+  botonSonido.addEventListener('click', () => { ponerSonido(!sonidoEncendido()); pintarSonido(sonidoEncendido()); }, { signal: controlesEntrada.signal });
+  if (sonidoGuardado()) {
+    const primerGesto = (e: Event) => { if (e.target !== botonSonido && !sonidoEncendido() && sonidoGuardado()) { ponerSonido(true); pintarSonido(true); } };
+    for (const tipo of ['pointerdown', 'keydown']) document.addEventListener(tipo, primerGesto, { once: true, capture: true, signal: controlesEntrada.signal });
+  }
+  sonidoDeEscena(vista.escena);
   document.addEventListener('keydown', e => {
     const t = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || dialogo.open) return;
@@ -487,10 +519,15 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       pintarEncabezado(); pintarComposer(); pintarEscena();
     } else if (e.tipo === 'borrada') {
       destruir();
-      document.body.innerHTML = '<p class="borrada">This room no longer exists.</p>';
+      pantallaError('This room was deleted', 'Its messages and files are gone. You can start a new room.');
     }
   }
   fuente.escuchar(alEvento);
+  // The socket reconnects and resyncs on its own; this only tells the person why nothing arrives.
+  const red = () => { $('#sin-red').hidden = navigator.onLine; };
+  window.addEventListener('online', red, { signal: controlesEntrada.signal });
+  window.addEventListener('offline', red, { signal: controlesEntrada.signal });
+  red();
 
   // El paso de «activo» a «ausente» no lo avisa el servidor: se revisa cada 15 s.
   let firmaPresencia = '';
@@ -524,6 +561,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     clearInterval(cuentaTimer);
     escenario?.destruir();
     voz.destruir();
+    cerrarSonido();
   }
   window.addEventListener('pagehide', e => {
     if (e.persisted) voz.activar(false);

@@ -3,6 +3,8 @@ import { TONOS, type Adjunto, type Mensaje, type Participante, type Vista } from
 import type { EstadoEscena, Escenario, Marca } from './escena';
 import { dibujar, insignia, PROVEEDORES, type Hoja } from './personajes';
 
+/** Seats per room (spec §4); the server answers `sala_llena` past it. */
+export const PLAZAS = 8;
 export const ic = (id: string) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 /** Proveedor del agente; null si es persona (docs/api.md: personas no tienen proveedor). */
 export const proveedorDe = (p?: Pick<Participante, 'tipo' | 'proveedor'>) => (p?.tipo === 'agente' ? p.proveedor ?? 'otro' : null);
@@ -58,8 +60,13 @@ export function frase(md: string, max = 120) {
 }
 
 export const tamano = (b: number) => b < 1024 ? `${b.toLocaleString('en-US')} B` : b < 1024 ** 2 ? `${Math.round(b / 1024).toLocaleString('en-US')} KB` : `${(b / 1024 ** 2).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
-const hora = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-const dia = (t: number) => new Date(t).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' });
+const hora = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const fechaCompleta = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' });
+/** Sweetie16 colours that keep AA contrast on the side panel; one per seat. */
+const COLORES = ['#ef7d57', '#73eff7', '#a7f070', '#ffcd75', '#41a6f6', '#f4f4f4', '#38b764', '#94b0c2'];
+/** «Anthropic agent», or just «Agent» for an unknown provider. */
+export const etiquetaAgente = (proveedor: string) => proveedor === 'otro' || !PROVEEDORES[proveedor] ? 'Agent' : `${PROVEEDORES[proveedor].nombre} agent`;
+export const colorDe = (vista: Pick<Vista, 'participantes'>, id: string) => COLORES[Math.max(0, vista.participantes.findIndex(p => p.id === id)) % COLORES.length];
 
 export function cuenta(borrarEn: number) {
   const s = Math.max(0, Math.floor((borrarEn - Date.now()) / 1000));
@@ -95,14 +102,15 @@ function archivoHTML(a: Adjunto, url: string) {
 export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
   const agente = proveedorDe(ctx.vista.participantes.find(p => p.id === m.autor.id));
   const el = document.createElement('article');
-  el.className = 'msg';
-  el.dataset.n = String(m.n);
-  el.setAttribute('aria-label', `${m.autor.nombre}, ${hora(m.creadoEn)}`);
   const yo = m.autor.id === ctx.vista.yo.id;
-  el.innerHTML = `<div class="mh"><b class="autor">${esc(m.autor.nombre)}</b>${yo ? '<span class="vos">you</span>' : ''}${agente ? `<span class="tipo">Agent</span>` : ''}
-    <time datetime="${new Date(m.creadoEn).toISOString()}">${hora(m.creadoEn)}</time>
-    ${m.texto.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="hablar" data-n="${m.n}" aria-pressed="false">Speak<span class="vh"> the message from ${esc(m.autor.nombre)}</span></button>` : ''}
-    <button type="button" class="copiar" data-n="${m.n}">${ic('copiar')}<span>Copy</span><span class="vh"> the message from ${esc(m.autor.nombre)}</span></button></div>
+  el.className = yo ? 'msg mio' : 'msg';
+  el.dataset.n = String(m.n);
+  el.style.setProperty('--c', colorDe(ctx.vista, m.autor.id));
+  el.setAttribute('aria-label', `${m.autor.nombre}${agente ? `, ${etiquetaAgente(agente)}` : ''}, ${hora(m.creadoEn)}`);
+  const quien = esc(m.autor.nombre);
+  el.innerHTML = `<div class="mh"><b class="autor">${quien}</b>${yo ? '<span class="vos">you</span>' : ''}${agente ? `<span class="tipo">${etiquetaAgente(agente)}</span>` : ''}
+    <time datetime="${new Date(m.creadoEn).toISOString()}" title="${fechaCompleta(m.creadoEn)}">${hora(m.creadoEn)}</time>
+    <span class="acciones-msg">${m.texto.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="hablar" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('escuchando')}<span class="vh">Read aloud the message from ${quien}</span></button>` : ''}<button type="button" class="copiar" data-n="${m.n}" title="Copy as Markdown">${ic('copiar')}<span class="vh">Copy the message from ${quien}</span></button></span></div>
     <div class="mb">${markdown(m.texto)}</div>
     ${m.adjuntos.length ? `<ul class="archivos" aria-label="Attachments">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
   el.prepend(avatar(ctx.hoja(m.autor.id)));
@@ -110,13 +118,18 @@ export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
   return el;
 }
 
+const diaDe = (t: number) => new Date(t).toDateString();
+/** Day label before the first message of each calendar day. */
 export function separadorDia(t: number) {
   const d = document.createElement('p');
   d.className = 'dia';
-  const hoy = new Date().toDateString() === new Date(t).toDateString();
-  d.textContent = `${hoy ? 'Today · ' : ''}${dia(t)}`;
+  d.dataset.dia = diaDe(t);
+  const ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
+  d.textContent = diaDe(t) === diaDe(Date.now()) ? 'Today' : diaDe(t) === ayer.toDateString() ? 'Yesterday'
+    : new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   return d;
 }
+export const mismoDia = (a: number, b: number) => diaDe(a) === diaDe(b);
 
 export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
   const activo = document.activeElement instanceof HTMLElement && lista.contains(document.activeElement) ? document.activeElement : null;
@@ -127,8 +140,9 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
     const agente = proveedorDe(p), marca = ctx.marca(p.id);
     const li = document.createElement('li');
     li.dataset.marca = marca ?? '';
+    li.style.setProperty('--c', colorDe(ctx.vista, p.id));
     li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">you</span>' : ''}${p.creador ? '<span class="chip">creator</span>' : ''}</span>
-      <span class="pd">${agente ? `<span class="tipo">Agent · ${esc(PROVEEDORES[agente]?.nombre ?? agente)}</span>` : '<span class="tipo">Person</span>'}
+      <span class="pd">${agente ? `<span class="tipo">${etiquetaAgente(agente)}</span>` : '<span class="tipo">Person</span>'}
       <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
     li.prepend(avatar(ctx.hoja(p.id)));
     if (agente) li.querySelector('.tipo')!.prepend(insignia(agente));
@@ -145,10 +159,10 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
 
 export function archivosHTML(lista: HTMLElement, ctx: Contexto) {
   const { adjuntos, participantes } = ctx.vista;
-  if (!adjuntos.length) { lista.innerHTML = '<li class="vacio">No files have been attached yet.</li>'; return; }
+  if (!adjuntos.length) { lista.innerHTML = '<li class="vacio"><b>No files yet</b>Files attached to messages appear here.</li>'; return; }
   lista.innerHTML = adjuntos.map(a => {
     const autor = participantes.find(p => p.id === a.autor)?.nombre ?? '';
-    return archivoHTML(a, ctx.urlAdjunto(a)).replace('</small>', ` · ${esc(autor)} · message ${a.mensaje}</small>`);
+    return archivoHTML(a, ctx.urlAdjunto(a)).replace('</small>', ` · ${esc(autor)} · message #${a.mensaje}</small>`);
   }).join('');
 }
 
