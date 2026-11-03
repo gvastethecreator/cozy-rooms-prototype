@@ -14,6 +14,11 @@ export class LimiteIp extends DurableObject<Env> {
     return true;
   }
 
+  /** Devuelve el cupo de la creación más reciente: la sala no llegó a crearse. */
+  devolver() {
+    this.ctx.storage.sql.exec("DELETE FROM creaciones WHERE rowid = (SELECT MAX(rowid) FROM creaciones)");
+  }
+
   async alarm() {
     await this.ctx.storage.deleteAll();
   }

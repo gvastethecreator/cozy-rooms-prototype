@@ -275,6 +275,9 @@ async function web(req: Request, env: Env, url: URL, salaId: string, resto: stri
   }
   if (ruta === "GET /ws") {
     if (req.headers.get("Upgrade") !== "websocket") return new Response(null, { status: 426 });
+    // Un navegador manda siempre su Origin: si no es esta misma web, otro sitio intenta abrir el socket. Los clientes sin navegador no lo mandan.
+    const origen = req.headers.get("Origin");
+    if (origen !== null && URL.parse(origen)?.host !== url.host) return new Response(null, { status: 403 });
     return sala.fetch(req);
   }
   if (ruta === "GET /api/portada") {

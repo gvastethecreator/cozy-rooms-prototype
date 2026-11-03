@@ -162,8 +162,8 @@ export async function crearSala(
   ip: string,
   datos: { titulo: unknown; escena?: unknown; nombre?: unknown; tema?: unknown; reglas?: unknown; perfil: Perfil },
 ) {
-  if (!(await env.LIMITE_IP.getByName(claveIp(ip)).consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs)))
-    return fallo("demasiadas_salas");
+  const limite = env.LIMITE_IP.getByName(claveIp(ip));
+  if (!(await limite.consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs))) return fallo("demasiadas_salas");
   const salaId = aleatorio(16);
   const r = await salaStub(env, salaId).crear(
     salaId,
@@ -174,7 +174,10 @@ export async function crearSala(
     datos.tema,
     datos.reglas,
   );
-  if (!r.ok) return r;
+  if (!r.ok) {
+    await limite.devolver(); // un pedido inválido no gasta una de las salas por hora
+    return r;
+  }
   return {
     ok: true as const,
     salaId,

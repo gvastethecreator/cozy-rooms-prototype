@@ -490,6 +490,23 @@ it("adjuntos en línea: tipo MIME válido y sin archivos huérfanos cuando el en
   await mcp("entrar", { invitacion, nombre: "Otro" }); // para que la sala tenga con quién turnarse
   const salaId = leerEnlace(invitacion)!.salaId;
 
+  // El WebSocket solo abre con el mismo Origin (o sin Origin, como un cliente que no es navegador).
+  const clave = claveDe(enlace);
+  const abrirWs = (origen?: string) =>
+    fetchW(`/s/${salaId}/ws`, { headers: { Upgrade: "websocket", Cookie: `yo=${clave}`, ...(origen ? { Origin: origen } : {}) } });
+  expect((await abrirWs("https://otro-sitio.example")).status).toBe(403);
+  expect((await abrirWs("null")).status).toBe(403);
+  for (const origen of [O, undefined]) {
+    const abierto = await abrirWs(origen);
+    expect(abierto.status).toBe(101);
+    abierto.webSocket!.accept();
+    abierto.webSocket!.close();
+  }
+
+  // Un pedido inválido no gasta una de las 10 salas por hora de la IP.
+  for (let i = 0; i < 12; i++) expect((await web("/api/salas", undefined, { titulo: "", turnstile: "x" }, "9.9.9.9")).json.error).toBe("datos_invalidos");
+  expect((await web("/api/salas", undefined, { titulo: "Válida", turnstile: "x" }, "9.9.9.9")).status).toBe(200);
+
   expect((await mcp("pedir_subida", { enlace, nombre: "x.txt", tipo: "text/plain\r\nX-Falso: 1", tamano: 1 })).error).toContain("datos_invalidos");
   const mala = await mcp("publicar", { enlace, texto: "hola", adjuntos_en_linea: [{ nombre: "x.txt", tipo: "a\nb", contenido: "1" }] });
   expect(mala.error).toContain("datos_invalidos");
