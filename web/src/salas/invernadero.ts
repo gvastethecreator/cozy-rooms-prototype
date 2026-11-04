@@ -6,9 +6,10 @@
 // hora; llueve a ratos sobre el vidrio, los nebulizadores rocían, hay polen de día y luciérnagas de noche.
 import * as THREE from 'three';
 import {
-  Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, texturaPiso, vapor, ventana,
+  Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, vapor, ventana,
   type Sala,
 } from './comun';
+import { GIROS, bola, hoja, maceta, marcoDe, segmento, type Lado } from './piezas';
 
 const HIERRO = '#3f6a5c', HIERRO_OSC = '#2c4d43', MADERA = '#9a6a42', MADERA_OSC = '#6a4630', MADERA_CLARA = '#c08a58';
 const TERRACOTA = '#c0683f', TIERRA = '#4a3226', PIEDRA = '#b4b09c', PIEDRA_OSC = '#848676', LATON = '#d0a048', CABLE = '#2a2a2a';
@@ -18,18 +19,6 @@ const CREMA = '#f4ead2', ROJO = '#d0465a', ROSA = '#f08ab0', LILA = '#b48ae0', A
 const MACETAS = [TERRACOTA, TERRACOTA, AZUL, CREMA, TEAL, TERRACOTA];
 const FLORES = [ROJO, ROSA, AMARILLO, LILA, NARANJA];
 
-/** Marco local de una pared: x a lo largo de la pared, cara interna en z = -5, la sala hacia +z. */
-const GIROS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
-type Lado = keyof typeof GIROS;
-function marcoDe(padre: THREE.Object3D, giro: number) {
-  const g = new THREE.Group(); g.rotation.y = giro; padre.add(g);
-  return g;
-}
-function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
-  const t = texturaPiso(w, h, pintar);
-  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
-  return t;
-}
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const VANO = 9.5, MONTANTES = 8;
 const montante = (i: number) => -VANO / 2 + (VANO * i) / MONTANTES;
@@ -49,67 +38,31 @@ function pintarLadrillo(g: CanvasRenderingContext2D) {
 export function invernadero(): Sala {
   const k = new Kit(), r = azar(2207);
   type P = THREE.Object3D;
-  const mat = (c: string | THREE.Material) => typeof c === 'string' ? k.mat(c) : c;
 
   // ---------------------------------------------------------------- piezas
-
-  /** Hoja con forma de lente desde su base; `inclina` > 0 apunta arriba, `gira` la orienta. Devuelve la punta. */
-  const hoja = (p: P, x: number, y: number, z: number, largo: number, ancho: number, color: string, inclina: number, gira: number, sombra = false) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 3), k.mat(color));
-    m.scale.set(ancho, Math.max(0.015, ancho * 0.18), largo);
-    m.rotation.set(-inclina, gira, 0, 'YXZ');
-    const d = new THREE.Vector3(0, 0, 1).applyEuler(m.rotation);
-    m.position.set(x + d.x * largo / 2, y + d.y * largo / 2, z + d.z * largo / 2);
-    m.castShadow = sombra; m.receiveShadow = true;
-    p.add(m);
-    return V(x + d.x * largo, y + d.y * largo, z + d.z * largo);
-  };
-  const bola = (p: P, x: number, y: number, z: number, rad: number, color: string | THREE.Material, sy = 1) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(rad, 8, 6), mat(color));
-    m.scale.y = sy; m.position.set(x, y + rad * sy, z);
-    m.castShadow = m.receiveShadow = true;
-    p.add(m);
-    return m;
-  };
-  /** Barra entre dos puntos: caños, cables, mangos y tallos. */
-  const segmento = (p: P, a: THREE.Vector3, b: THREE.Vector3, grosor: number, color: string | THREE.Material) => {
-    const d = b.clone().sub(a), m = new THREE.Mesh(new THREE.BoxGeometry(grosor, grosor, d.length()), mat(color));
-    m.position.copy(a).addScaledVector(d, 0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize());
-    m.receiveShadow = true;
-    p.add(m);
-    return m;
-  };
-  /** Maceta con borde y tierra; devuelve la altura de la tierra. */
-  const maceta = (p: P, x: number, y: number, z: number, rad: number, alto: number, color: string) => {
-    k.cil(p, rad, rad * 0.72, alto, color, x, y, z, 10);
-    fino(k.cil(p, rad * 1.1, rad * 1.1, Math.min(0.06, alto * 0.22), color, x, y + alto * 0.8, z, 10));
-    fino(k.cil(p, rad * 0.92, rad * 0.92, 0.02, TIERRA, x, y + alto - 0.02, z, 8));
-    return y + alto;
-  };
 
   // Plantas: cada una se arma sobre la tierra de su maceta.
   const helecho = (p: P, x: number, y: number, z: number, s = 1, color = VERDE) => {
     for (let i = 0; i < 10; i++) {
       const g = i * 0.63 + r() * 0.3, c = i % 3 ? color : VERDE_OSC;
-      const a = hoja(p, x, y, z, 0.26 * s, 0.12 * s, c, 0.75 + (i % 2) * 0.3, g);
-      hoja(p, a.x, a.y, a.z, 0.24 * s, 0.1 * s, c, -0.35 - r() * 0.3, g);
+      const a = hoja(k, p, x, y, z, 0.26 * s, 0.12 * s, c, 0.75 + (i % 2) * 0.3, g);
+      hoja(k, p, a.x, a.y, a.z, 0.24 * s, 0.1 * s, c, -0.35 - r() * 0.3, g);
     }
   };
   const suculenta = (p: P, x: number, y: number, z: number, s = 1) => {
-    for (let i = 0; i < 8; i++) hoja(p, x, y, z, 0.12 * s, 0.07 * s, SALVIA, 0.25, i * 0.785);
-    for (let i = 0; i < 4; i++) hoja(p, x, y, z, 0.09 * s, 0.06 * s, VERDE_CLARO, 0.8, i * 1.57 + 0.4);
+    for (let i = 0; i < 8; i++) hoja(k, p, x, y, z, 0.12 * s, 0.07 * s, SALVIA, 0.25, i * 0.785);
+    for (let i = 0; i < 4; i++) hoja(k, p, x, y, z, 0.09 * s, 0.06 * s, VERDE_CLARO, 0.8, i * 1.57 + 0.4);
   };
   const cactus = (p: P, x: number, y: number, z: number, s = 1) => {
     const c = CACTUS;
     k.cil(p, 0.07 * s, 0.08 * s, 0.36 * s, c, x, y, z, 8);
-    bola(p, x, y + 0.29 * s, z, 0.07 * s, c);
-    segmento(p, V(x, y + 0.18 * s, z), V(x + 0.13 * s, y + 0.18 * s, z), 0.06 * s, c);
+    bola(k, p, x, y + 0.29 * s, z, 0.07 * s, c);
+    segmento(k, p, V(x, y + 0.18 * s, z), V(x + 0.13 * s, y + 0.18 * s, z), 0.06 * s, c);
     k.cil(p, 0.035 * s, 0.04 * s, 0.16 * s, c, x + 0.13 * s, y + 0.16 * s, z, 6);
     fino(k.caja(p, 0.06 * s, 0.05 * s, 0.06 * s, ROSA, x, y + 0.43 * s, z));
   };
   const flores = (p: P, x: number, y: number, z: number, s = 1, color = ROJO) => {
-    for (let i = 0; i < 7; i++) hoja(p, x, y, z, 0.14 * s, 0.11 * s, HOJA, 0.35 + (i % 2) * 0.3, i * 0.9);
+    for (let i = 0; i < 7; i++) hoja(k, p, x, y, z, 0.14 * s, 0.11 * s, HOJA, 0.35 + (i % 2) * 0.3, i * 0.9);
     for (let i = 0; i < 6; i++) {
       const a = i * 1.05 + r(), d = (0.03 + r() * 0.07) * s;
       fino(k.caja(p, 0.06 * s, 0.055 * s, 0.06 * s, i % 4 === 3 ? BLANCO : color, x + Math.sin(a) * d, y + (0.1 + r() * 0.08) * s, z + Math.cos(a) * d, a));
@@ -123,13 +76,13 @@ export function invernadero(): Sala {
     }
   };
   const orquidea = (p: P, x: number, y: number, z: number, s = 1, color = BLANCO) => {
-    for (const g of [0.3, 3.4]) hoja(p, x, y, z, 0.17 * s, 0.09 * s, VERDE_OSC, 0.15, g);
+    for (const g of [0.3, 3.4]) hoja(k, p, x, y, z, 0.17 * s, 0.09 * s, VERDE_OSC, 0.15, g);
     const b = V(x + 0.02, y + 0.3 * s, z), c = V(x + 0.15 * s, y + 0.36 * s, z + 0.02);
-    segmento(p, V(x, y, z), b, 0.014, TALLO); segmento(p, b, c, 0.014, TALLO);
+    segmento(k, p, V(x, y, z), b, 0.014, TALLO); segmento(k, p, b, c, 0.014, TALLO);
     for (let i = 0; i < 4; i++) fino(k.caja(p, 0.065 * s, 0.055 * s, 0.03, i ? color : ROSA, b.x + (c.x - b.x) * (i / 3), b.y + (c.y - b.y) * (i / 3) - 0.035, b.z + 0.015));
   };
   const surtido = (p: P, x: number, y: number, z: number, i: number, s = 1) => {
-    const top = maceta(p, x, y, z, (0.09 + r() * 0.04) * s, (0.12 + r() * 0.07) * s, MACETAS[Math.floor(r() * MACETAS.length)]);
+    const top = maceta(k, p, x, y, z, (0.09 + r() * 0.04) * s, (0.12 + r() * 0.07) * s, MACETAS[Math.floor(r() * MACETAS.length)]);
     const tipo = i % 7;
     if (tipo === 0) helecho(p, x, top, z, 0.85 * s);
     else if (tipo === 1) suculenta(p, x, top, z, s);
@@ -150,7 +103,7 @@ export function invernadero(): Sala {
   const colgante = (p: P, x: number, ytop: number, z: number, largo: number, color = HOJA) => {
     const g = new THREE.Group(); g.position.set(x, ytop, z); p.add(g);
     fino(k.caja(g, 0.015, largo, 0.015, CABLE, 0, -largo, 0));
-    for (const a of [0, 2.1, 4.2]) fino(segmento(g, V(0, -largo, 0), V(Math.sin(a) * 0.18, -largo - 0.18, Math.cos(a) * 0.18), 0.012, CABLE));
+    for (const a of [0, 2.1, 4.2]) fino(segmento(k, g, V(0, -largo, 0), V(Math.sin(a) * 0.18, -largo - 0.18, Math.cos(a) * 0.18), 0.012, CABLE));
     k.cil(g, 0.2, 0.13, 0.16, FIBRA, 0, -largo - 0.34, 0, 10);
     fino(k.cil(g, 0.19, 0.19, 0.02, TIERRA, 0, -largo - 0.2, 0, 10));
     helecho(g, 0, -largo - 0.18, 0, 0.7, color);
@@ -158,35 +111,35 @@ export function invernadero(): Sala {
       const a = i * 1.05 + r() * 0.4;
       let px = Math.sin(a) * 0.19, pz = Math.cos(a) * 0.19, py = -largo - 0.22;
       for (let j = 0; j < 4 + (i % 3); j++) {
-        hoja(g, px, py, pz, 0.11, 0.08, j % 2 ? color : VERDE_CLARO, -1.2, a + j);
+        hoja(k, g, px, py, pz, 0.11, 0.08, j % 2 ? color : VERDE_CLARO, -1.2, a + j);
         px += Math.sin(a) * 0.015; pz += Math.cos(a) * 0.015; py -= 0.09;
       }
     }
     return g;
   };
   const palmera = (p: P, x: number, z: number) => {
-    const top = maceta(p, x, 0, z, 0.32, 0.5, AZUL);
+    const top = maceta(k, p, x, 0, z, 0.32, 0.5, AZUL);
     for (let i = 0; i < 3; i++) k.cil(p, 0.06 - i * 0.01, 0.07 - i * 0.01, 0.32, i % 2 ? FIBRA : MADERA_CLARA, x + i * 0.02, top + i * 0.3, z, 7);
     const copa = new THREE.Group(); copa.position.set(x + 0.05, top + 0.9, z); p.add(copa);
     for (let i = 0; i < 9; i++) {
       const g = i * 0.7 + r() * 0.2;
       let pt = V(0, 0, 0);
       [0.9, 0.35, -0.3, -0.8].forEach((inc, j) => {
-        const sig = hoja(copa, pt.x, pt.y, pt.z, 0.32 - j * 0.03, 0.06, VERDE_OSC, inc + (i % 2) * 0.2, g, true);
-        for (const lado of [-1, 1]) hoja(copa, pt.x, pt.y, pt.z, 0.26 - j * 0.04, 0.08, j % 2 ? VERDE : HOJA, inc - 0.4, g + lado * 0.7);
+        const sig = hoja(k, copa, pt.x, pt.y, pt.z, 0.32 - j * 0.03, 0.06, VERDE_OSC, inc + (i % 2) * 0.2, g, true);
+        for (const lado of [-1, 1]) hoja(k, copa, pt.x, pt.y, pt.z, 0.26 - j * 0.04, 0.08, j % 2 ? VERDE : HOJA, inc - 0.4, g + lado * 0.7);
         pt = sig;
       });
     }
     return copa;
   };
   const banano = (p: P, x: number, z: number) => {
-    const top = maceta(p, x, 0, z, 0.3, 0.45, TERRACOTA);
+    const top = maceta(k, p, x, 0, z, 0.3, 0.45, TERRACOTA);
     k.cil(p, 0.08, 0.1, 0.75, TALLO, x, top, z, 8);
     const copa = new THREE.Group(); copa.position.set(x, top + 0.7, z); p.add(copa);
     for (let i = 0; i < 6; i++) {
       const g = i * 1.1, inc = 0.5 + (i % 3) * 0.3;
-      const base = hoja(copa, 0, 0, 0, 0.25, 0.05, TALLO, inc + 0.4, g);
-      hoja(copa, base.x, base.y, base.z, 0.9 - (i % 2) * 0.2, 0.34, i % 2 ? VERDE : HOJA, inc - 0.25, g, true);
+      const base = hoja(k, copa, 0, 0, 0, 0.25, 0.05, TALLO, inc + 0.4, g);
+      hoja(k, copa, base.x, base.y, base.z, 0.9 - (i % 2) * 0.2, 0.34, i % 2 ? VERDE : HOJA, inc - 0.25, g, true);
     }
     return copa;
   };
@@ -198,22 +151,22 @@ export function invernadero(): Sala {
     const copa = new THREE.Group(); copa.position.set(x, 1.2, z); p.add(copa);
     for (let i = 0; i < 6; i++) {
       const a = i * 1.15, cx = Math.sin(a) * 0.24, cz = Math.cos(a) * 0.24, cy = (i % 2) * 0.18;
-      bola(copa, cx, cy, cz, 0.24, i % 3 ? VERDE_OSC : HOJA, 0.85);
+      bola(k, copa, cx, cy, cz, 0.24, i % 3 ? VERDE_OSC : HOJA, 0.85);
       for (let j = 0; j < 2; j++) {
         const b = j * 2.4 + a, e = 0.5 + j * 0.6;
-        fino(bola(copa, cx + Math.sin(b) * 0.22, cy + 0.1 + Math.sin(e) * 0.12, cz + Math.cos(b) * 0.22, 0.045, AMARILLO));
+        fino(bola(k, copa, cx + Math.sin(b) * 0.22, cy + 0.1 + Math.sin(e) * 0.12, cz + Math.cos(b) * 0.22, 0.045, AMARILLO));
       }
     }
-    bola(copa, 0, 0.3, 0, 0.26, VERDE_OSC, 0.9);
+    bola(k, copa, 0, 0.3, 0, 0.26, VERDE_OSC, 0.9);
     return copa;
   };
   const regadera = (p: P, x: number, y: number, z: number, giro: number, color = HIERRO) => {
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = giro; p.add(g);
     k.cil(g, 0.1, 0.11, 0.2, color, 0, 0, 0, 10);
-    segmento(g, V(0.08, 0.05, 0), V(0.3, 0.24, 0), 0.03, color);
+    segmento(k, g, V(0.08, 0.05, 0), V(0.3, 0.24, 0), 0.03, color);
     fino(k.cil(g, 0.035, 0.025, 0.04, LATON, 0.31, 0.22, 0, 8)).rotation.z = -0.9;
-    segmento(g, V(-0.1, 0.18, 0), V(-0.02, 0.29, 0), 0.025, color);
-    segmento(g, V(-0.02, 0.29, 0), V(0.06, 0.2, 0), 0.025, color);
+    segmento(k, g, V(-0.1, 0.18, 0), V(-0.02, 0.29, 0), 0.025, color);
+    segmento(k, g, V(-0.02, 0.29, 0), V(0.06, 0.2, 0), 0.025, color);
     return g;
   };
   const farol = (p: P, x: number, y: number, z: number, vidrioFarol: THREE.Material) => {
@@ -281,11 +234,16 @@ export function invernadero(): Sala {
     for (const [a, b] of tramos) k.caja(g, b - a, 0.94, 0.12, ladrillo(Math.round(b - a)), (a + b) / 2, 0, -4.93);
     ventana(k, g, { x: 0, z: -4.99, giro: 0, base: 1.0, ancho: VANO, alto: 1.85, marco: HIERRO, paisaje: 'jardin', haz: lado === 'n' || lado === 'o' ? 0.75 : 0, hojas: [MONTANTES, 2] });
     k.caja(g, 10.44, 0.1, 0.3, HIERRO_OSC, 0, 2.92, -5.04);
-    // Alero de vidrio inclinado con sus cabios: sugiere el techo sin tapar la sala.
-    const alero = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.04, 1.0), vidrio);
+    // Alero de vidrio inclinado con sus cabios: sugiere el techo sin tapar la sala. Las puntas van cortadas
+    // a 45°, así los cuatro aleros se juntan en las esquinas sobre una limatesa en vez de cruzarse.
+    const plano = new THREE.BoxGeometry(1, 0.04, 1.0), pos = plano.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setX(i, Math.sign(pos.getX(i)) * (5.01 - (pos.getZ(i) + 0.5) * 0.915));
+    plano.computeVertexNormals();
+    const alero = new THREE.Mesh(plano, vidrio);
     alero.position.set(0, 3.2, -4.55); alero.rotation.x = -0.42; alero.receiveShadow = true; g.add(alero);
-    for (let i = 0; i <= MONTANTES; i++) { const c = fino(k.caja(g, 0.05, 0.07, 1.06, HIERRO, montante(i), 0, -4.55)); c.position.y = 3.16; c.rotation.x = -0.42; }
-    fino(k.caja(g, 10.2, 0.07, 0.07, HIERRO, 0, 3.33, -4.08));
+    for (let i = 1; i < MONTANTES; i++) { const c = fino(k.caja(g, 0.05, 0.07, 1.06, HIERRO, montante(i), 0, -4.55)); c.position.y = 3.16; c.rotation.x = -0.42; }
+    fino(k.caja(g, 8.2, 0.07, 0.07, HIERRO, 0, 3.33, -4.08));
+    fino(segmento(k, g, V(5.02, 2.95, -5.02), V(4.08, 3.37, -4.08), 0.07, HIERRO));
     // Caño de nebulizadores.
     const cano = fino(k.cil(g, 0.025, 0.025, 9.4, METAL, 0, 0, -4.72, 6));
     cano.rotation.z = Math.PI / 2; cano.position.y = 2.88;
@@ -294,8 +252,8 @@ export function invernadero(): Sala {
     const trepa = lado === 'n' || lado === 's' ? [2, 6] : [1, 5];
     for (const i of trepa) {
       const x = montante(i);
-      for (let y = 1.05, j = 0; y < 2.8; y += 0.1, j++) hoja(g, x, y, -4.9, 0.13, 0.09, j % 3 ? VERDE : HOJA, 0.4, j % 2 ? 1.25 : -1.25);
-      for (let xx = x, j = 0; xx < x + 1.5; xx += 0.11, j++) hoja(g, xx, 2.82, -4.88, 0.13 - j * 0.004, 0.09, j % 2 ? VERDE_OSC : VERDE, -0.9 - (j % 3) * 0.2, j % 2 ? 0.6 : -0.6);
+      for (let y = 1.05, j = 0; y < 2.8; y += 0.1, j++) hoja(k, g, x, y, -4.9, 0.13, 0.09, j % 3 ? VERDE : HOJA, 0.4, j % 2 ? 1.25 : -1.25);
+      for (let xx = x, j = 0; xx < x + 1.5; xx += 0.11, j++) hoja(k, g, xx, 2.82, -4.88, 0.13 - j * 0.004, 0.09, j % 2 ? VERDE_OSC : VERDE, -0.9 - (j % 3) * 0.2, j % 2 ? 0.6 : -0.6);
     }
     // Gotas que bajan por el vidrio y rocío de los nebulizadores.
     particulas(k, g, 34, {
@@ -312,11 +270,11 @@ export function invernadero(): Sala {
     for (const x0 of [-2.6, 2.6]) {
       const a = V(x0, 3.3, -4.08), b = V(0, 3.14, 0);
       const punto = (t: number) => a.clone().lerp(b, t).add(V(0, -0.42 * Math.sin(Math.PI * t), 0));
-      for (let i = 0; i < 10; i++) fino(segmento(g, punto(i / 10), punto((i + 1) / 10), 0.012, CABLE));
+      for (let i = 0; i < 10; i++) fino(segmento(k, g, punto(i / 10), punto((i + 1) / 10), 0.012, CABLE));
       for (let i = 1; i <= 5; i++) {
         const q = punto(i / 6.2);
         fino(k.cil(g, 0.012, 0.012, 0.05, CABLE, q.x, q.y - 0.05, q.z, 4));
-        bola(g, q.x, q.y - 0.12, q.z, 0.042, focos, 1.2).castShadow = false;
+        bola(k, g, q.x, q.y - 0.12, q.z, 0.042, focos, 1.2).castShadow = false;
         if (i % 2) halosGuirnalda.push([g, q.x, q.y - 0.08, q.z]); // halo en focos alternados: cada uno es un draw call
       }
     }
@@ -339,13 +297,13 @@ export function invernadero(): Sala {
     k.caja(g, 0.5, 0.36, 0.3, SACO, -0.6, 0, -4.4, 0.2);
     fino(k.caja(g, 0.3, 0.16, 0.31, CREMA, -0.6, 0.1, -4.4, 0.2));
     // Monstera grande en maceta crema.
-    const top = maceta(g, 2.1, 0, -4.3, 0.26, 0.42, CREMA);
+    const top = maceta(k, g, 2.1, 0, -4.3, 0.26, 0.42, CREMA);
     for (let i = 0; i < 7; i++) {
       const gi = i * 0.9 + 0.3, inc = 0.9 - (i % 3) * 0.25;
-      const tallo = hoja(g, 2.1, top, -4.3, 0.42 + (i % 2) * 0.15, 0.04, TALLO, inc + 0.3, gi);
-      hoja(g, tallo.x, tallo.y, tallo.z, 0.42, 0.38, i % 2 ? VERDE_OSC : VERDE, inc - 0.5, gi, true);
+      const tallo = hoja(k, g, 2.1, top, -4.3, 0.42 + (i % 2) * 0.15, 0.04, TALLO, inc + 0.3, gi);
+      hoja(k, g, tallo.x, tallo.y, tallo.z, 0.42, 0.38, i % 2 ? VERDE_OSC : VERDE, inc - 0.5, gi, true);
     }
-    for (const x of [1.05, 1.35, 3.05]) { const t = maceta(g, x, 1.0, -4.88, 0.06, 0.08, x > 3 ? AZUL : TERRACOTA); (x > 1.2 ? cactus : suculenta)(g, x, t, -4.88, 0.55); }
+    for (const x of [1.05, 1.35, 3.05]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, x > 3 ? AZUL : TERRACOTA); (x > 1.2 ? cactus : suculenta)(g, x, t, -4.88, 0.55); }
     copas.push(palmera(g, 4.0, -4.0));
     cestas.push(colgante(g, -2.2, 3.26, -4.35, 0.75)); colgante(g, 1.4, 3.26, -4.35, 0.6, VERDE);
   }
@@ -361,9 +319,9 @@ export function invernadero(): Sala {
     k.caja(g, 3.0, 0.25, 0.04, MADERA, -1.5, 0.86, -4.8);
     // Bandejas de plantines bajo la luz de cultivo, tierra con pala, macetas apiladas, guantes, sobres y taza.
     plantines(g, -2.35, 0.86, -4.45); plantines(g, -1.75, 0.86, -4.45);
-    bola(g, -0.75, 0.86, -4.42, 0.22, TIERRA, 0.4);
-    segmento(g, V(-0.7, 0.92, -4.4), V(-0.5, 1.1, -4.3), 0.03, METAL);
-    segmento(g, V(-0.5, 1.1, -4.3), V(-0.42, 1.18, -4.26), 0.035, MADERA_OSC);
+    bola(k, g, -0.75, 0.86, -4.42, 0.22, TIERRA, 0.4);
+    segmento(k, g, V(-0.7, 0.92, -4.4), V(-0.5, 1.1, -4.3), 0.03, METAL);
+    segmento(k, g, V(-0.5, 1.1, -4.3), V(-0.42, 1.18, -4.26), 0.035, MADERA_OSC);
     for (let i = 0; i < 4; i++) k.cil(g, 0.1, 0.075, 0.12, TERRACOTA, -0.3, 0.86 + i * 0.05, -4.6, 10);
     for (const [x, ry] of [[-1.15, 0.3], [-1.05, -0.2]] as const) fino(k.caja(g, 0.1, 0.025, 0.17, AMARILLO, x, 0.86, -4.25, ry));
     for (const [i, c] of [ROJO, AZUL, NARANJA].entries()) fino(k.caja(g, 0.1, 0.012, 0.14, c, -1.35 + i * 0.07, 0.86 + i * 0.012, -4.6, 0.3 * i - 0.3));
@@ -381,8 +339,8 @@ export function invernadero(): Sala {
     for (const x of [1.2, 2.0]) k.caja(g, 0.2, 0.55, 0.45, ladrillo(1), x, 0, -4.62);
     k.caja(g, 1.1, 0.3, 0.52, PIEDRA, 1.6, 0.55, -4.62);
     fino(k.caja(g, 0.95, 0.012, 0.4, k.pulido('#5aa8b0', 90, '#ffffff'), 1.6, 0.85, -4.62));
-    segmento(g, V(1.6, 0.9, -4.88), V(1.6, 1.18, -4.88), 0.04, LATON);
-    segmento(g, V(1.6, 1.16, -4.88), V(1.6, 1.16, -4.62), 0.035, LATON);
+    segmento(k, g, V(1.6, 0.9, -4.88), V(1.6, 1.18, -4.88), 0.04, LATON);
+    segmento(k, g, V(1.6, 1.16, -4.88), V(1.6, 1.16, -4.62), 0.035, LATON);
     fino(k.cil(g, 0.02, 0.02, 0.06, LATON, 1.6, 1.1, -4.62, 6));
     fino(k.caja(g, 0.1, 0.02, 0.02, ROJO, 1.6, 1.22, -4.86));
     particulas(k, g, 3, {
@@ -392,7 +350,7 @@ export function invernadero(): Sala {
     const rollo = k.cil(g, 0.24, 0.24, 0.08, VERDE_OSC, 2.75, 0, -4.82, 14); rollo.rotation.x = Math.PI / 2; rollo.position.y = 0.62;
     const eje = fino(k.cil(g, 0.06, 0.06, 0.1, HIERRO_OSC, 2.75, 0, -4.8, 8));
     eje.rotation.x = Math.PI / 2; eje.position.y = 0.62;
-    for (const x of [-0.6, 2.95]) { const t = maceta(g, x, 1.0, -4.88, 0.06, 0.08, x > 0 ? CREMA : TERRACOTA); suculenta(g, x, t, -4.88, 0.55); }
+    for (const x of [-0.6, 2.95]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, x > 0 ? CREMA : TERRACOTA); suculenta(g, x, t, -4.88, 0.55); }
     copas.push(banano(g, 4.0, -4.0));
     cestas.push(colgante(g, 2.6, 3.26, -4.35, 0.85)); colgante(g, -0.3, 3.26, -4.35, 0.7, VERDE);
   }
@@ -430,12 +388,12 @@ export function invernadero(): Sala {
     k.caja(g, 0.5, 0.36, 0.3, SACO, -2.4, 0, -4.66, -0.1);
     // Herramientas apoyadas en el zócalo: rastrillo, pala y escoba.
     for (const [x0, x1, cabeza] of [[2.0, 2.15, 'rastrillo'], [2.35, 2.45, 'pala'], [2.7, 2.78, 'escoba']] as const) {
-      segmento(g, V(x0, 0.25, -4.62), V(x1, 1.55, -4.83), 0.035, MADERA_CLARA);
+      segmento(k, g, V(x0, 0.25, -4.62), V(x1, 1.55, -4.83), 0.035, MADERA_CLARA);
       if (cabeza === 'rastrillo') { fino(k.caja(g, 0.32, 0.04, 0.04, METAL_OSC, x0, 0.18, -4.6)); for (let i = 0; i < 6; i++) fino(k.caja(g, 0.015, 0.1, 0.015, METAL_OSC, x0 - 0.14 + i * 0.056, 0.08, -4.58)); }
       else if (cabeza === 'pala') fino(k.caja(g, 0.18, 0.26, 0.03, METAL_OSC, x0, 0, -4.6));
       else fino(k.caja(g, 0.24, 0.26, 0.08, SACO, x0, 0, -4.6));
     }
-    for (const x of [-3.6, 3.0]) { const t = maceta(g, x, 1.0, -4.88, 0.06, 0.08, TERRACOTA); flores(g, x, t, -4.88, 0.5, x < 0 ? ROSA : AMARILLO); }
+    for (const x of [-3.6, 3.0]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, TERRACOTA); flores(g, x, t, -4.88, 0.5, x < 0 ? ROSA : AMARILLO); }
     copas.push(limonero(g, 4.0, -4.0));
     cestas.push(colgante(g, -1.5, 3.26, -4.35, 0.7, VERDE)); colgante(g, 2.8, 3.26, -4.35, 0.6);
     // Polillas alrededor del farol de noche.
@@ -456,7 +414,7 @@ export function invernadero(): Sala {
       k.caja(g, 1.45, 0.035, 0.3, HIERRO, -2.45, y, -4.62);
       fino(k.caja(g, 1.45, 0.06, 0.015, HIERRO, -2.45, y + 0.03, -4.47));
       for (let i = 0; i < 3; i++) {
-        const x = -2.95 + i * 0.5, t = maceta(g, x, y + 0.035, -4.62, 0.08, 0.13, f === 1 ? CREMA : BLANCO);
+        const x = -2.95 + i * 0.5, t = maceta(k, g, x, y + 0.035, -4.62, 0.08, 0.13, f === 1 ? CREMA : BLANCO);
         (f === 2 && i === 1 ? helecho : orquidea)(g, x, t, -4.62, f === 2 && i === 1 ? 0.7 : 0.9, [BLANCO, LILA, ROSA][(i + f) % 3]);
       }
     });
@@ -464,7 +422,7 @@ export function invernadero(): Sala {
     const xt = montante(3);
     fino(k.caja(g, 0.09, 0.46, 0.02, BLANCO, xt, 1.3, -4.88));
     fino(k.caja(g, 0.016, 0.32, 0.025, ROJO, xt, 1.38, -4.87));
-    fino(bola(g, xt, 1.31, -4.86, 0.025, ROJO));
+    fino(bola(k, g, xt, 1.31, -4.86, 0.025, ROJO));
     // Cantero elevado lleno de flores.
     k.caja(g, 2.3, 0.5, 0.58, MADERA, 0.2, 0, -4.52);
     for (const y of [0.16, 0.33]) fino(k.caja(g, 2.32, 0.025, 0.6, MADERA_OSC, 0.2, y, -4.52));
@@ -473,9 +431,9 @@ export function invernadero(): Sala {
       const x = -0.75 + i * 0.24, z = -4.52 + (i % 2 ? 0.1 : -0.1);
       if (i % 3 === 1) {
         for (const dz of [-0.06, 0.06]) {
-          segmento(g, V(x, 0.5, z + dz), V(x, 0.78, z + dz), 0.014, TALLO);
+          segmento(k, g, V(x, 0.5, z + dz), V(x, 0.78, z + dz), 0.014, TALLO);
           fino(k.cil(g, 0.045, 0.03, 0.08, FLORES[(i + (dz > 0 ? 1 : 0)) % 5], x, 0.76, z + dz, 6));
-          hoja(g, x, 0.5, z + dz, 0.2, 0.06, HOJA, 1.1, dz * 10);
+          hoja(k, g, x, 0.5, z + dz, 0.2, 0.06, HOJA, 1.1, dz * 10);
         }
       } else flores(g, x, 0.5, z, 1.05, FLORES[i % 5]);
     }
@@ -490,21 +448,21 @@ export function invernadero(): Sala {
     // Helecho grande sobre un pedestal.
     k.cil(g, 0.14, 0.17, 0.7, PIEDRA, 2.4, 0, -4.4, 8);
     k.cil(g, 0.22, 0.22, 0.05, PIEDRA, 2.4, 0.7, -4.4, 8);
-    helecho(g, 2.4, maceta(g, 2.4, 0.75, -4.4, 0.18, 0.22, TERRACOTA), -4.4, 1.6);
+    helecho(g, 2.4, maceta(k, g, 2.4, 0.75, -4.4, 0.18, 0.22, TERRACOTA), -4.4, 1.6);
     // Rincón seco: cantero de arena con cactus, agave y piedras.
     k.caja(g, 1.35, 0.28, 1.35, PIEDRA_OSC, 4.05, 0, -4.05);
     fino(k.caja(g, 1.25, 0.02, 1.25, ARENA, 4.05, 0.28, -4.05));
         k.cil(g, 0.11, 0.12, 1.45, CACTUS, 4.15, 0.28, -4.2, 8);
-    bola(g, 4.15, 1.63, -4.2, 0.11, CACTUS);
+    bola(k, g, 4.15, 1.63, -4.2, 0.11, CACTUS);
     for (const [lado, y0, alto] of [[-1, 0.8, 0.45], [1, 1.05, 0.35]] as const) {
-      segmento(g, V(4.15, y0, -4.2), V(4.15 + lado * 0.24, y0, -4.2), 0.1, CACTUS);
+      segmento(k, g, V(4.15, y0, -4.2), V(4.15 + lado * 0.24, y0, -4.2), 0.1, CACTUS);
       k.cil(g, 0.07, 0.08, alto, CACTUS, 4.15 + lado * 0.24, y0 - 0.04, -4.2, 8);
-      bola(g, 4.15 + lado * 0.24, y0 + alto - 0.1, -4.2, 0.07, CACTUS);
+      bola(k, g, 4.15 + lado * 0.24, y0 + alto - 0.1, -4.2, 0.07, CACTUS);
     }
     fino(k.caja(g, 0.07, 0.06, 0.07, ROSA, 4.15, 1.84, -4.2));
-    for (const [x, z, rad] of [[3.6, -3.65, 0.13], [4.45, -3.7, 0.1]] as const) { bola(g, x, 0.28, z, rad, CACTUS, 0.9); fino(k.caja(g, 0.05, 0.04, 0.05, AMARILLO, x, 0.28 + rad * 1.8, z)); }
-    for (let i = 0; i < 8; i++) hoja(g, 3.65, 0.3, -4.5, 0.38, 0.08, SALVIA, 0.75, i * 0.785);
-    for (const [x, z] of [[3.85, -3.55], [4.5, -4.5], [3.5, -4.15]]) fino(bola(g, x, 0.28, z, 0.06, PIEDRA, 0.6));
+    for (const [x, z, rad] of [[3.6, -3.65, 0.13], [4.45, -3.7, 0.1]] as const) { bola(k, g, x, 0.28, z, rad, CACTUS, 0.9); fino(k.caja(g, 0.05, 0.04, 0.05, AMARILLO, x, 0.28 + rad * 1.8, z)); }
+    for (let i = 0; i < 8; i++) hoja(k, g, 3.65, 0.3, -4.5, 0.38, 0.08, SALVIA, 0.75, i * 0.785);
+    for (const [x, z] of [[3.85, -3.55], [4.5, -4.5], [3.5, -4.15]]) fino(bola(k, g, x, 0.28, z, 0.06, PIEDRA, 0.6));
     cestas.push(colgante(g, 1.6, 3.26, -4.35, 0.65, VERDE)); colgante(g, -1.1, 3.26, -4.35, 0.7);
   }
 
@@ -519,14 +477,14 @@ export function invernadero(): Sala {
     // Sureste: regadera verde y un helecho bajo.
     const e = suelo.e;
     regadera(e, 2.75, 0, -2.85, 2.2);
-    helecho(e, 3.15, maceta(e, 3.15, 0, -3.3, 0.14, 0.2, TEAL), -3.3, 0.9);
+    helecho(e, 3.15, maceta(k, e, 3.15, 0, -3.3, 0.14, 0.2, TEAL), -3.3, 0.9);
     const manguera = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 5, 18), k.mat(VERDE_OSC));
     manguera.rotation.x = Math.PI / 2; manguera.position.set(2.2, 0.035, -4.1); manguera.castShadow = true; e.add(manguera);
     // Suroeste: enano de jardín y hongos; felpudo y botas junto a la puerta.
     const s = suelo.s;
     k.cil(s, 0.09, 0.1, 0.18, AZUL, 2.85, 0, -2.9, 8);
-    bola(s, 2.85, 0.18, -2.9, 0.07, CREMA);
-    fino(bola(s, 2.85, 0.2, -2.83, 0.06, BLANCO, 0.8));
+    bola(k, s, 2.85, 0.18, -2.9, 0.07, CREMA);
+    fino(bola(k, s, 2.85, 0.2, -2.83, 0.06, BLANCO, 0.8));
     k.cil(s, 0.0, 0.09, 0.2, ROJO, 2.85, 0.3, -2.9, 8);
     for (const [x, z, c] of [[3.15, -3.15, ROJO], [3.3, -3.0, CREMA]] as const) { fino(k.cil(s, 0.015, 0.02, 0.06, CREMA, x, 0, z, 6)); fino(k.cil(s, 0.06, 0.02, 0.04, c, x, 0.06, z, 8)); }
     k.caja(s, 1.2, 0.025, 0.6, FIBRA, 0, 0, -4.45);
@@ -535,9 +493,9 @@ export function invernadero(): Sala {
     // Noroeste: canasta con limones recién cosechados.
     const o = suelo.o;
     k.cil(o, 0.26, 0.2, 0.2, FIBRA, 2.9, 0, -2.95, 12);
-    for (let i = 0; i < 7; i++) fino(bola(o, 2.9 + Math.sin(i * 0.9) * 0.13, 0.16 + (i === 6 ? 0.06 : 0), -2.95 + Math.cos(i * 0.9) * 0.13, 0.055, i % 3 ? AMARILLO : VERDE_CLARO));
-    segmento(o, V(2.66, 0.2, -2.95), V(2.9, 0.42, -2.95), 0.025, FIBRA);
-    segmento(o, V(2.9, 0.42, -2.95), V(3.14, 0.2, -2.95), 0.025, FIBRA);
+    for (let i = 0; i < 7; i++) fino(bola(k, o, 2.9 + Math.sin(i * 0.9) * 0.13, 0.16 + (i === 6 ? 0.06 : 0), -2.95 + Math.cos(i * 0.9) * 0.13, 0.055, i % 3 ? AMARILLO : VERDE_CLARO));
+    segmento(k, o, V(2.66, 0.2, -2.95), V(2.9, 0.42, -2.95), 0.025, FIBRA);
+    segmento(k, o, V(2.9, 0.42, -2.95), V(3.14, 0.2, -2.95), 0.025, FIBRA);
   }
 
   // ---------------------------------------------------------------- centro: fuente con peces, nenúfares y rana
@@ -556,7 +514,7 @@ export function invernadero(): Sala {
   const aguaTaza = new THREE.MeshPhongMaterial({ color: '#8ad0d0', emissive: '#2a6a70', shininess: 110, specular: '#ffffff' });
   fino(k.cil(k.grupo, 0.36, 0.36, 0.015, aguaTaza, 0, 0.935, 0, 10));
   k.cil(k.grupo, 0.04, 0.06, 0.16, PIEDRA, 0, 0.94, 0, 8);
-  bola(k.grupo, 0, 1.08, 0, 0.055, PIEDRA);
+  bola(k, k.grupo, 0, 1.08, 0, 0.055, PIEDRA);
   particulas(k, k.grupo, 28, {
     color: '#dff6ff', tam: 0.035, vida: 0.9, brillo: true,
     pos: (q, u, _t, out) => { const a = q[0] * Math.PI * 2, rr = 0.42 + u * 0.07; out.set(Math.sin(a) * rr, 0.93 - u * u * 0.62, Math.cos(a) * rr); },
@@ -573,13 +531,13 @@ export function invernadero(): Sala {
   });
   // Nenúfares, una flor de loto y una rana que infla el buche.
   for (const [x, z, rad] of [[0.75, 0.35, 0.16], [-0.55, 0.7, 0.13], [-0.8, -0.3, 0.15], [0.3, -0.85, 0.12]] as const) fino(k.cil(k.grupo, rad, rad, 0.012, HOJA, x, 0.305, z, 10));
-  for (let i = 0; i < 7; i++) hoja(k.grupo, 0.75, 0.32, 0.35, 0.12, 0.07, i % 2 ? ROSA : BLANCO, 0.7, i * 0.9);
-  fino(bola(k.grupo, 0.75, 0.32, 0.35, 0.03, AMARILLO));
+  for (let i = 0; i < 7; i++) hoja(k, k.grupo, 0.75, 0.32, 0.35, 0.12, 0.07, i % 2 ? ROSA : BLANCO, 0.7, i * 0.9);
+  fino(bola(k, k.grupo, 0.75, 0.32, 0.35, 0.03, AMARILLO));
   const rana = new THREE.Group(); rana.position.set(-0.8, 0.317, -0.3); rana.rotation.y = 0.9; k.grupo.add(rana);
   k.caja(rana, 0.1, 0.05, 0.12, HOJA, 0, 0, 0);
-  for (const dx of [-0.035, 0.035]) { fino(bola(rana, dx, 0.04, 0.04, 0.022, VERDE_CLARO)); fino(k.caja(rana, 0.012, 0.012, 0.01, '#1a1c2c', dx, 0.06, 0.06)); }
+  for (const dx of [-0.035, 0.035]) { fino(bola(k, rana, dx, 0.04, 0.04, 0.022, VERDE_CLARO)); fino(k.caja(rana, 0.012, 0.012, 0.01, '#1a1c2c', dx, 0.06, 0.06)); }
   for (const dx of [-0.06, 0.06]) fino(k.caja(rana, 0.03, 0.02, 0.07, VERDE_OSC, dx, 0, -0.02));
-  const buche = k.vivo(fino(bola(rana, 0, 0.0, 0.055, 0.028, VERDE_CLARO)));
+  const buche = k.vivo(fino(bola(k, rana, 0, 0.0, 0.055, 0.028, VERDE_CLARO)));
   const koi = [NARANJA, BLANCO, '#ffb040'].map((c, i) => {
     const g = k.vivo(new THREE.Group()); k.grupo.add(g);
     fino(k.caja(g, 0.07, 0.012, 0.18, k.plano(c), 0, 0, 0));
@@ -609,7 +567,7 @@ export function invernadero(): Sala {
   });
   const caracol = k.vivo(new THREE.Group()); lados.n.add(caracol);
   fino(k.caja(caracol, 0.11, 0.025, 0.035, CREMA, 0, 0, 0));
-  fino(bola(caracol, -0.01, 0.015, 0, 0.04, TERRACOTA));
+  fino(bola(k, caracol, -0.01, 0.015, 0, 0.04, TERRACOTA));
   for (const dz of [-0.01, 0.01]) fino(k.caja(caracol, 0.008, 0.04, 0.008, CREMA, 0.05, 0.02, dz));
   k.fundir(caracol);
   particulas(k, k.grupo, 24, {

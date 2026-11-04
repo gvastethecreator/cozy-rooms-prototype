@@ -4,29 +4,16 @@
 // local (cara interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
 import * as THREE from 'three';
 import {
-  ALTO, Kit, Luces, azar, charco, fino, halo, lugar, mecer, particulas, reloj, texturaPiso, vapor, ventana,
+  ALTO, Kit, Luces, azar, charco, fino, halo, lugar, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
+import { GIROS, marcoDe, pantalla } from './piezas';
 
 const BLANCO = '#eef1f3', PAPEL = '#fbfaf5', GRIS = '#a7b4c4', GRIS_OSC = '#7a8ba2', PIZARRA = '#55667d', TINTA = '#3a4a5e';
 const NEGRO = '#24303f', NEGRO2 = '#141b26', AZUL = '#2f5180', AZUL_OSC = '#1f3550', CIELO = '#6fd0ff', NARANJA = '#d4682f';
 const VERDE = '#4c8a54', VERDE_OSC = '#2f5e3e', VERDE_CLARO = '#86c46c', MADERA = '#a07a52', MADERA_CLARA = '#c9a478';
 const ROJO = '#e05a5a', CREMA = '#ffd8a8', ALU = '#c3cad2', PETROLEO = '#4f7a78', MACETA = '#9aa3ad';
 const MESA = 0.86;
-
-/** Marco local de una pared: x a lo largo de la pared, cara interna en z = -5, la sala hacia +z. */
-const GIROS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
-function marcoDe(pared: THREE.Group, giro: number) {
-  const g = new THREE.Group(); g.rotation.y = giro; pared.add(g);
-  return g;
-}
-function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
-  const t = texturaPiso(w, h, pintar);
-  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
-  return t;
-}
-/** Pantalla encendida: la textura se ve por emisión, igual de día y de noche, y la atenúa su luz. */
-const pantalla = (map: THREE.Texture) => new THREE.MeshLambertMaterial({ color: '#000000', emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 1 });
 
 export function oficina(): Sala {
   const k = new Kit();
@@ -301,22 +288,22 @@ export function oficina(): Sala {
 
   // ---------------------------------------------------------------- oeste: ventanal con persianas, jardinera y bicicleta
 
-  ventana(k, o, { x: 0, z: -4.99, giro: 0, base: 0.8, ancho: 3.4, alto: 1.8, marco: TINTA, paisaje: 'ciudad', haz: 0.9, hojas: [3, 9] });
+  ventana(k, o, { x: 0, z: -4.99, giro: 0, base: 0.8, ancho: 4.4, alto: 1.8, marco: TINTA, paisaje: 'ciudad', haz: 0.9, hojas: [3, 9] });
   // Persiana veneciana bajada con las tablillas abiertas: dibuja las rayas de luz en el piso.
-  k.caja(o, 3.6, 0.09, 0.09, '#e6eaee', 0, 2.62, -4.88);
-  for (let i = 1; i < 9; i++) fino(k.caja(o, 3.4, 0.045, 0.03, '#e6eaee', 0, 0.8 + (1.8 * i) / 9 - 0.03, -4.89)).rotation.x = 0.55;
-  fino(k.caja(o, 3.4, 0.04, 0.05, '#cfd6dd', 0, 0.82, -4.88));
-  const cordon = new THREE.Group(); cordon.position.set(1.55, 2.62, -4.84); o.add(cordon);
+  k.caja(o, 4.6, 0.09, 0.09, '#e6eaee', 0, 2.62, -4.88);
+  for (let i = 1; i < 9; i++) fino(k.caja(o, 4.4, 0.045, 0.03, '#e6eaee', 0, 0.8 + (1.8 * i) / 9 - 0.03, -4.89)).rotation.x = 0.55;
+  fino(k.caja(o, 4.4, 0.04, 0.05, '#cfd6dd', 0, 0.82, -4.88));
+  const cordon = new THREE.Group(); cordon.position.set(2.05, 2.62, -4.84); o.add(cordon);
   fino(k.caja(cordon, 0.012, 0.95, 0.012, '#cfd6dd', 0, -0.95, 0));
   fino(k.cil(cordon, 0.022, 0.016, 0.06, BLANCO, 0, -1.0, 0, 6));
   mecer(k, [cordon], 0.05, 0.7, 'x');
   // Jardinera baja bajo el ventanal: lenguas de suegra, helechos y un cactus.
-  k.caja(o, 3.8, 0.42, 0.38, MADERA, 0, 0, -4.77);
-  k.caja(o, 3.86, 0.03, 0.42, MADERA_CLARA, 0, 0.42, -4.77);
-  fino(k.caja(o, 3.7, 0.02, 0.3, '#3a2a20', 0, 0.43, -4.77));
+  k.caja(o, 4.6, 0.42, 0.38, MADERA, 0, 0, -4.77);
+  k.caja(o, 4.66, 0.03, 0.42, MADERA_CLARA, 0, 0.42, -4.77);
+  fino(k.caja(o, 4.5, 0.02, 0.3, '#3a2a20', 0, 0.43, -4.77));
   const plantas: THREE.Object3D[] = [];
   const r = azar(97);
-  for (let x = -1.6; x <= 1.65; x += 0.54) {
+  for (let x = -2.05; x <= 2.1; x += 0.54) {
     const p = new THREE.Group(); p.position.set(x + (r() - 0.5) * 0.08, 0.44, -4.77 + (r() - 0.5) * 0.1); o.add(p);
     const tipo = Math.floor(r() * 3);
     if (tipo === 0) for (let j = 0; j < 4; j++) k.caja(p, 0.05, 0.32 + r() * 0.2, 0.02, VERDE_OSC, (j - 1.5) * 0.04, 0, (r() - 0.5) * 0.06, j * 0.8);

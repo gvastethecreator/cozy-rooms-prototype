@@ -4,26 +4,15 @@
 // local (cara interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
 import * as THREE from 'three';
 import {
-  ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, mirarAlCentro, particulas, reloj, texturaPiso, vapor, ventana,
+  ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, mirarAlCentro, particulas, reloj, textura, vapor, ventana,
   type Sala,
 } from './comun';
+import { GIROS, marcoDe } from './piezas';
 
 const MADERA = '#6e4c34', MADERA_OSC = '#4e3628', MADERA_CLARA = '#94683f', ORO = '#c49a52', VERDE = '#426c56', VERDE_OSC = '#2f4a3f';
 const CUERO = '#7a3b2e', CUERO_OSC = '#5a2a22', PAPEL = '#f4e5bf', CREMA = '#e6d4ac', MARMOL = '#d8d4cc', HOJA = '#5c754d';
 const LOMOS = ['#7c4543', '#426879', '#668050', '#a58045', '#503a57', '#bd9968', '#8d4641', '#2f4a3f', '#c4584f', '#3a5f69', CREMA, '#5c3a2a'];
 const MESA = 0.88;
-
-/** Marco local de una pared: x a lo largo de la pared, cara interna en z = -5, la sala hacia +z. */
-const GIROS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
-function marcoDe(pared: THREE.Group, giro: number) {
-  const g = new THREE.Group(); g.rotation.y = giro; pared.add(g);
-  return g;
-}
-function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
-  const t = texturaPiso(w, h, pintar);
-  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
-  return t;
-}
 
 /** Adorno chico para un hueco de estante: florero, vela, planta, reloj de arena o calavera de estudio. */
 function adorno(k: Kit, padre: THREE.Object3D, x: number, y: number, z: number, tipo: number) {

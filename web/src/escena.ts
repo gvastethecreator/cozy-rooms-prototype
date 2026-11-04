@@ -128,6 +128,12 @@ export class Escena3D implements Escenario {
   private previo = 0;
   private ultimaSombra = -1;
   private cuadros: number[] = [];
+  /**
+   * Calidad automática: con menos de 50 fps durante 3 s apaga la sombra del sol y deja la mitad de las
+   * partículas; con 57 fps o más durante `espera` segundos vuelve. Si cae otra vez poco después de volver,
+   * la espera se duplica (hasta 2 min): así no parpadea entre los dos estados.
+   */
+  private calidad = { baja: false, desde: -1, subio: -Infinity, espera: 10, calma: 0 };
   private raf = 0;
   private obs: ResizeObserver;
   private entrada = new AbortController();
@@ -368,7 +374,8 @@ export class Escena3D implements Escenario {
     const s = this.sala = ESCENAS[escena].crear();
     this.mundo.add(s.grupo);
     this.mundo.background = new THREE.Color(s.fondo);
-    this.renderer.shadowMap.needsUpdate = true;
+    this.calidad.calma = performance.now() / 1000 + 4;
+    this.ponerCalidad(this.calidad.baja);
     this.sala.finalizar(!!this.estado?.finalizada);
   }
 
@@ -473,6 +480,7 @@ export class Escena3D implements Escenario {
     this.cuadros.push(ms);
     while (this.cuadros.length > 2 && ms - this.cuadros[0] > 2000) this.cuadros.shift();
     if (!this.sala || !this.estado) return;
+    this.vigilarCalidad(t);
 
     const meta = Math.PI / 4 + this.giro * (Math.PI / 2);
     this.az = mov ? this.az + (meta - this.az) * Math.min(1, dt * 7) : meta;
@@ -488,11 +496,31 @@ export class Escena3D implements Escenario {
       p.grupo.scale.y = p.baja;
       p.grupo.children.forEach((c, i) => { if (i > 1) c.visible = p.baja > 0.92; });
     }
-    this.sala.animar(t, mov);
+    this.sala.animar(t, mov, this.calidad.baja);
     this.animarPersonajes(t, dt, mov, haciaCam);
     animarCRT(this.crtMaterial, t, mov, this.crt, this.ajustesCRT);
     this.render();
     this.ubicarCapa();
+  }
+
+  private vigilarCalidad(t: number) {
+    const c = this.calidad, fps = this.fps;
+    if (this.cuadros.length < 2 || t < c.calma) { c.desde = -1; return; } // armar la sala da un tirón: no cuenta
+    const cambia = c.baja ? fps >= 57 : fps < 50;
+    if (!cambia) { c.desde = -1; return; }
+    if (c.desde < 0) c.desde = t;
+    if (t - c.desde < (c.baja ? c.espera : 3)) return;
+    c.desde = -1;
+    if (c.baja) c.subio = t;
+    else c.espera = t - c.subio < 30 ? Math.min(c.espera * 2, 120) : 10;
+    this.ponerCalidad(!c.baja);
+  }
+
+  private ponerCalidad(baja: boolean) {
+    this.calidad.baja = baja;
+    this.lienzo.dataset.calidad = baja ? 'baja' : 'alta';
+    this.sala?.grupo.traverse(o => { if (o instanceof THREE.DirectionalLight) o.castShadow = !baja; });
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private animarPersonajes(t: number, dt: number, mov: boolean, haciaCam: THREE.Vector2) {
