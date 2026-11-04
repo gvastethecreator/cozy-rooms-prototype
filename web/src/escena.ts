@@ -148,6 +148,8 @@ export class Escena3D implements Escenario {
   private arrastre: { id: number; x: number; y: number } | null = null;
   private ajustesCRT = { ...CRT_INICIAL };
   private calor = p3d?.calentar(this.mundo) ?? null;
+  /** Personajes 3D que se levantan, caminan y hacen cosas cuando no hablan (solo con la bandera). */
+  private rutinas: InstanceType<NonNullable<typeof p3d>['Rutinas']> | null = null;
   movimiento = () => true;
   crt = true;
 
@@ -389,6 +391,7 @@ export class Escena3D implements Escenario {
     this.calidad.calma = performance.now() / 1000 + 4;
     this.ponerCalidad(this.calidad.baja);
     this.sala.finalizar(!!this.estado?.finalizada);
+    this.rutinas = p3d ? new p3d.Rutinas(s) : null;
   }
 
   private textura(h: Hoja) {
@@ -509,7 +512,8 @@ export class Escena3D implements Escenario {
     this.colocarCamara();
 
     const haciaCam = new THREE.Vector2(Math.sin(this.az), Math.cos(this.az));
-    if (t - this.ultimaSombra > 0.5) { this.renderer.shadowMap.needsUpdate = true; this.ultimaSombra = t; }
+    // Con alguien caminando, la sombra lo sigue más seguido.
+    if (t - this.ultimaSombra > (this.rutinas?.dePie ? 0.1 : 0.5)) { this.renderer.shadowMap.needsUpdate = true; this.ultimaSombra = t; }
     for (const p of this.sala.paredes) {
       const objetivo = p.normal.x * haciaCam.x + p.normal.z * haciaCam.y > 0.2 ? 0.08 : 1;
       if (p.baja !== objetivo) this.renderer.shadowMap.needsUpdate = true;
@@ -552,10 +556,12 @@ export class Escena3D implements Escenario {
     const der = new THREE.Vector2(Math.cos(this.az), -Math.sin(this.az));
     const fin = !!this.estado?.finalizada;
     const quienHabla = [...this.personajes.values()].find(p => p.figura.estado === 'habla' && p.lugar);
+    const dondeHabla = quienHabla && (quienHabla.modelo?.grupo.position ?? quienHabla.lugar!.pos);
+    this.rutinas?.cuadro([...this.personajes.values()].flatMap(p => (p.modelo && p.lugar ? [{ modelo: p.modelo, estado: p.figura.estado }] : [])), t, mov, this.calidad.baja, fin);
     for (const p of this.personajes.values()) {
       if (!p.lugar) continue;
       if (p.modelo) {
-        p.modelo.animar(p.figura.estado, t, dt, mov, fin, quienHabla && quienHabla !== p ? quienHabla.lugar!.pos : null);
+        p.modelo.animar(p.figura.estado, t, dt, mov, fin, quienHabla && quienHabla !== p ? dondeHabla! : null);
         continue;
       }
       const f = p.figura, habla = f.estado === 'habla';

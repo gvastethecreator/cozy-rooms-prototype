@@ -201,6 +201,7 @@ export function oficina(): Sala {
     g.fillStyle = '#e05a5a'; g.fillRect(70, 2, 6, 1);
   }) });
   k.caja(n, 2.9, 1.42, 0.05, ALU, -1.6, 0.92, -4.95);
+  k.punto(n, -1.6, -4.95, 'mirar');
   fino(k.caja(n, 2.8, 1.32, 0.012, pizarra, -1.6, 0.97, -4.92));
   k.caja(n, 2.6, 0.04, 0.12, ALU, -1.6, 0.9, -4.88);
   for (const [i, c] of [AZUL, ROJO, VERDE, NEGRO].entries()) fino(k.caja(n, 0.13, 0.025, 0.025, c, -2.6 + i * 0.17, 0.94, -4.88)).rotation.y = 0.05 * i;
@@ -246,6 +247,7 @@ export function oficina(): Sala {
 
   // Impresora multifunción sobre un mueble, con resmas, papelera y estante de carpetas.
   k.caja(n, 1.5, 0.72, 0.55, BLANCO, 3.05, 0, -4.72);
+  k.punto(n, 3.05, -4.72, 'manos');
   for (const x of [2.68, 3.42]) { fino(k.caja(n, 0.7, 0.62, 0.01, '#dfe4e8', x, 0.05, -4.44)); fino(k.caja(n, 0.12, 0.02, 0.02, GRIS_OSC, x + (x < 3 ? 0.25 : -0.25), 0.55, -4.43)); }
   const imp = new THREE.Group(); imp.position.set(2.85, 0.72, -4.72); n.add(imp);
   k.caja(imp, 0.66, 0.36, 0.5, '#dfe3e6', 0, 0, 0);
@@ -402,6 +404,7 @@ export function oficina(): Sala {
   }
   // Bebedero con bidón; cada tanto sube un borbotón de burbujas.
   const bx = 0.95;
+  k.punto(e, bx, -4.72, 'beber');
   k.caja(e, 0.38, 1.0, 0.36, BLANCO, bx, 0, -4.72);
   fino(k.caja(e, 0.3, 0.3, 0.01, '#dfe4e8', bx, 0.12, -4.535));
   fino(k.caja(e, 0.26, 0.12, 0.08, GRIS, bx, 0.62, -4.52));

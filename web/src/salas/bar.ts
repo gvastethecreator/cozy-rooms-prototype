@@ -241,6 +241,8 @@ export function bar(): Sala {
 
   // Barra: frente con paneles, apoyapiés de bronce y tapa lustrada.
   const ZB = -3.95;
+  k.punto(n, X0 + 3.2, ZB, 'beber'); // en la punta de la barra: el frente lo tapan las banquetas
+  k.bebida = 'vaso';
   k.caja(n, 6.4, 0.98, 0.5, MADERA_OSC, X0, 0, ZB);
   for (let i = 0; i < 7; i++) {
     const x = X0 - 3.2 + 0.457 * (2 * i + 1);
@@ -325,6 +327,7 @@ export function bar(): Sala {
   for (const [x, c] of [[0.2, CREMA], [0.32, '#ff9ac0'], [0.9, '#ffd890']] as const) fino(k.caja(e, 0.07, 0.02, 0.02, c, x, 1.37, -4.93));
   // Rocola: mueble de madera con arco de luces que cambian, tubos de burbujas y un disco girando.
   const JX = 2.6, JZ = -4.68;
+  k.punto(e, JX, JZ, 'manos');
   k.caja(e, 1.0, 1.1, 0.62, '#6a2c24', JX, 0, JZ);
   const arco = k.cil(e, 0.5, 0.5, 0.62, '#6a2c24', 0, 0, 0, 18); arco.rotation.x = Math.PI / 2; arco.position.set(JX, 1.1, JZ);
   const cromo = new THREE.MeshPhongMaterial({ color: '#d8dce4', shininess: 90, specular: '#ffffff' });
@@ -432,6 +435,7 @@ export function bar(): Sala {
   for (let i = 0; i < 6; i++) fino(k.cil(o, 0.03, 0.035, 0.1, k.mat('#3f8a52', 0.3), 2.75 + (i % 3) * 0.14, 0.6, -4.82 + Math.floor(i / 3) * 0.14, 6));
   // Tablero de dardos en su gabinete abierto, con tanteador de tiza en las puertas y una lámpara arriba.
   const XD = 1.5, YD = 1.75;
+  k.punto(o, XD, -4.97, 'dardos', 1.6);
   k.caja(o, 0.95, 0.95, 0.05, MADERA_OSC, XD, YD - 0.475, -4.97);
   const tiza = lienzo(16, 24, g => {
     g.fillStyle = '#26352e'; g.fillRect(0, 0, 16, 24);

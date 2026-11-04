@@ -13,9 +13,12 @@
 import * as THREE from 'three';
 import type { Descripcion, Modelo, Plantilla } from './armador';
 import { pintarCara, type Expresion } from './cara';
+import { ACCIONES, type Accion } from './acciones';
 
 export type Estado = Expresion['estado'];
 export type Gesto = 'saludar' | 'asentir' | 'mirar' | 'propio';
+/** Cómo se traslada cuando se levanta: con pasos, a saltitos (sin piernas) o flotando. */
+export type Andar = 'pasos' | 'salta' | 'flota';
 
 const suave = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 export const envolvente = (u: number, a: number, b: number, c: number, d: number) => suave((u - a) / (b - a)) * (1 - suave((u - c) / (d - c)));
@@ -107,6 +110,9 @@ function gesto(g: Gesto, u: number, p: Canales, d: Descripcion) {
   } else d.caracter.gestoPropio?.mover(u, p);
 }
 
+/** El brazo colgado sale de la plantilla: se calcula una vez por personaje. */
+const COLGAR = new WeakMap<Plantilla, { brazo: number; alza: number; codo: number }[]>();
+
 const T = { q: new THREE.Quaternion(), qi: new THREE.Quaternion(), r: new THREE.Vector3(), dir: new THREE.Vector3(), e: new THREE.Quaternion() };
 
 export class Animador {
@@ -122,6 +128,18 @@ export class Animador {
   private previo = { cabeceo: 0, ladeo: 0 };
   /** Ángulo base de las piernas: las estira hacia adelante si el asiento es bajo (lo fija `Personaje3D.sentar`). */
   piernaBase = 0;
+  /** Elige sus propios gestos de reposo. `Personaje3D` lo apaga cuando las rutinas de la sala eligen por él. */
+  propios = true;
+  /** De 0 (sentado) a 1 (de pie), cuánto camina (0 a 1) y la fase del paso, en radianes. Los fija `Personaje3D`. */
+  pie = 0;
+  marcha = 0;
+  paso = 0;
+  readonly anda: Andar;
+  /** La acción en curso (una a la vez), con su duración. */
+  accion: { a: Accion; inicio: number; dur: number } | null = null;
+  /** De pie: el giro que deja los brazos colgando (hombro y codo) y la rodilla de reposo de cada pierna. */
+  private colgar: { brazo: number; alza: number; codo: number }[];
+  private rodillas: THREE.Vector3[];
 
   constructor(private m: Modelo, private d: Descripcion, private pl: Plantilla, private semilla: number) {
     const j = m.juntas;
@@ -130,7 +148,34 @@ export class Animador {
     this.azar = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
     this.proximoGesto = 3 + this.azar() * 5;
     this.resortes = pl.cadenas.map(() => ({ x: 0, vx: 0, z: 0, vz: 0 }));
+    // Sin dato propio: flota si flota, camina si tiene rodilla y si no, salta.
+    this.anda = d.anda ?? (d.flota ? 'flota' : pl.rodilla ? 'pasos' : 'salta');
+    this.rodillas = [j.piernaI, j.piernaD].map(b => b?.position.clone() ?? new THREE.Vector3());
+    // El brazo de reposo va hacia las rodillas. De pie cuelga: se buscan los giros del hombro (adelante y al costado)
+    // que dejan el codo debajo, un poco afuera, y el del codo que deja la mano abajo.
+    this.colgar = COLGAR.get(pl) ?? COLGAR.set(pl, (['I', 'D'] as const).map((l, i) => {
+      const codo = j['antebrazo' + l]?.position, mano = j['mano' + l]?.position;
+      if (!codo) return { brazo: 0, alza: 0, codo: 0 };
+      const s = i ? -1 : 1, abajo = new THREE.Vector3(0.18 * s, -1, 0).normalize(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3();
+      let mejor = { rx: 0, rz: 0, d: Infinity };
+      for (let rx = -2; rx <= 2; rx += 0.05) for (let rz = -2; rz <= 2; rz += 0.05) {
+        const d = v.copy(codo).normalize().applyEuler(e.set(rx, 0, rz)).angleTo(abajo);
+        if (d < mejor.d) mejor = { rx, rz, d };
+      }
+      let c = 0, dc = Infinity;
+      if (mano) for (let x = -2.5; x <= 2.5; x += 0.05) {
+        const d = v.copy(mano).normalize().applyEuler(e.set(x, 0, 0)).applyEuler(e.set(mejor.rx, 0, mejor.rz)).angleTo(abajo);
+        if (d < dc) { dc = d; c = x; }
+      }
+      return { brazo: -mejor.rx, alza: mejor.rz * s, codo: -c };
+    })).get(pl)!;
   }
+
+  /** Empieza una acción de la lista (`acciones.ts`). `dur` cambia la de la tabla (las de pie duran lo que se quede). */
+  hacer(a: Accion, t: number, dur = ACCIONES[a].dur) { this.accion = { a, inicio: t, dur }; }
+
+  /** Sin acción ni gesto en curso (saludar no cuenta: es corto). */
+  libre(t: number) { return (!this.accion || t - this.accion.inicio >= this.accion.dur) && !this.gestos.some(x => x.g !== 'saludar'); }
 
   private duracion(g: Gesto) { return g === 'propio' ? this.d.caracter.gestoPropio?.duracion ?? 0 : DURACION[g]; }
 
@@ -150,7 +195,7 @@ export class Animador {
     for (const e of Object.keys(this.pesos) as Estado[]) if (this.pesos[e] > 0.001) sumar(p, pose(e, tt, this.d, this.semilla), this.pesos[e]);
 
     // Gestos de reposo propios, con tiempos que no coinciden entre personajes.
-    if (mov && !fin && t > this.proximoGesto) {
+    if (this.propios && mov && !fin && t > this.proximoGesto) {
       const propio: Gesto[] = c.gestoPropio ? ['propio', 'propio'] : [];
       const opciones: Gesto[] = estado === 'quieto' ? ['mirar', 'mirar', ...propio, 'asentir'] : estado === 'escucha' ? ['asentir', ...propio.slice(1)] : [];
       if (opciones.length) this.gesto(opciones[Math.floor(this.azar() * opciones.length)], t);
@@ -158,6 +203,10 @@ export class Animador {
     }
     this.gestos = this.gestos.filter(x => t - x.inicio < this.duracion(x.g));
     if (mov) for (const x of this.gestos) gesto(x.g, (t - x.inicio) / this.duracion(x.g), p, this.d);
+    const ac = this.accion;
+    if (ac && t - ac.inicio >= ac.dur) this.accion = null;
+    else if (ac && mov && t >= ac.inicio) ACCIONES[ac.a].mover((t - ac.inicio) / ac.dur, p, t - ac.inicio);
+    if (mov) this.deEstar(p);
 
     // Parpadeo: cada 2 a 5 s, a veces doble.
     if (mov && estado !== 'ausente') {
@@ -182,6 +231,24 @@ export class Animador {
     this.aplicar(p, estado, tt, mov ? Math.max(dt, 1e-3) : 0);
   }
 
+  /** De pie: los brazos cuelgan (salvo lo que pida la acción) y, caminando, piernas y brazos van a destiempo. */
+  private deEstar(p: Canales) {
+    const s = this.pie, m = this.marcha, f = Math.sin(this.paso);
+    if (s > 0) {
+      const c = this.accion ? ACCIONES[this.accion.a].cuelga ?? [1, 1] : [1, 1];
+      p.brazo.forEach((b, i) => { const k = this.colgar[i], w = s * c[i]; b.adelante += k.brazo * w; b.alza += k.alza * w; b.codo += k.codo * w; });
+    }
+    if (m <= 0) return;
+    if (this.anda === 'pasos') {
+      p.piernas += 0.5 * f * m;
+      p.brazo[0].adelante += 0.35 * f * m; p.brazo[1].adelante -= 0.35 * f * m;
+      p.lado += 0.04 * f * m; p.rebote += 0.012 * Math.abs(Math.cos(this.paso)) * m;
+    } else if (this.anda === 'salta') {
+      p.respira -= 0.05 * Math.max(0, -Math.sin(this.paso * 2)) * m; // se aplasta al caer
+      p.inclina += 0.06 * m;
+    } else p.inclina += 0.12 * m;
+  }
+
   private aplicar(p: Canales, estado: Estado, t: number, dt: number) {
     const j = this.m.juntas, c = this.d.caracter;
     j.torso?.rotation.set(p.inclina, p.gira, p.lado);
@@ -198,8 +265,15 @@ export class Animador {
       j[a]?.rotation.set(-l.codo, 0, s * l.muneca, 'YXZ');
     });
     if (p.saludo > 0.001) this.saludar(p.saludo, p.agita);
-    j.piernaI?.rotation.set(this.piernaBase + p.piernas, 0, 0);
-    j.piernaD?.rotation.set(this.piernaBase - p.piernas, 0, 0);
+    // De pie (con pasos): los muslos, que van en la raíz, giran hacia abajo y cada rodilla baja con ellos.
+    const de = this.anda === 'pasos' ? this.pie * Math.PI / 2 : 0, base = this.piernaBase * (1 - this.pie);
+    j.raiz?.rotation.set(de, 0, 0);
+    ([j.piernaI, j.piernaD] as const).forEach((b, i) => {
+      if (!b) return;
+      const r = this.rodillas[i];
+      b.position.set(r.x, r.y * Math.cos(de) - r.z * Math.sin(de), r.y * Math.sin(de) + r.z * Math.cos(de));
+      b.rotation.set(base + (i ? -p.piernas : p.piernas), 0, 0);
+    });
     this.cadenas(p, estado, t, dt);
     this.cara(p, estado, t);
   }

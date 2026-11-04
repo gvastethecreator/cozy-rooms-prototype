@@ -305,6 +305,7 @@ export function invernadero(): Sala {
     }
     for (const x of [1.05, 1.35, 3.05]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, x > 3 ? AZUL : TERRACOTA); (x > 1.2 ? cactus : suculenta)(g, x, t, -4.88, 0.55); }
     copas.push(palmera(g, 4.0, -4.0));
+    k.punto(g, -1.2, -3.9, 'regar'); // las gradas de macetas
     cestas.push(colgante(g, -2.2, 3.26, -4.35, 0.75)); colgante(g, 1.4, 3.26, -4.35, 0.6, VERDE);
   }
 
@@ -352,6 +353,7 @@ export function invernadero(): Sala {
     eje.rotation.x = Math.PI / 2; eje.position.y = 0.62;
     for (const x of [-0.6, 2.95]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, x > 0 ? CREMA : TERRACOTA); suculenta(g, x, t, -4.88, 0.55); }
     copas.push(banano(g, 4.0, -4.0));
+    k.punto(g, -1.5, -4.46, 'manos'); // la mesa de trasplante
     cestas.push(colgante(g, 2.6, 3.26, -4.35, 0.85)); colgante(g, -0.3, 3.26, -4.35, 0.7, VERDE);
   }
 
@@ -395,6 +397,7 @@ export function invernadero(): Sala {
     }
     for (const x of [-3.6, 3.0]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, TERRACOTA); flores(g, x, t, -4.88, 0.5, x < 0 ? ROSA : AMARILLO); }
     copas.push(limonero(g, 4.0, -4.0));
+    k.punto(g, 4.0, -4.0, 'oler');
     cestas.push(colgante(g, -1.5, 3.26, -4.35, 0.7, VERDE)); colgante(g, 2.8, 3.26, -4.35, 0.6);
     // Polillas alrededor del farol de noche.
     particulas(k, g, 6, {
@@ -409,6 +412,7 @@ export function invernadero(): Sala {
   {
     const g = lados.o;
     // Escalerita de orquídeas.
+    k.punto(g, -2.45, -4.6, 'oler');
     for (const x of [-3.15, -1.75]) fino(k.caja(g, 0.04, 1.4, 0.04, HIERRO_OSC, x, 0, -4.55));
     [0.45, 0.85, 1.25].forEach((y, f) => {
       k.caja(g, 1.45, 0.035, 0.3, HIERRO, -2.45, y, -4.62);

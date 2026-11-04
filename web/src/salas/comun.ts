@@ -9,6 +9,13 @@ import { horaLocal } from './hora';
 export { horaLocal };
 
 export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2; frente: number };
+/** Qué hace de pie un personaje 3D junto a un objeto de la sala (ver `personajes3d/acciones.ts`). */
+export type AccionDePie = 'mirar' | 'manos' | 'alcanzar' | 'beber' | 'regar' | 'oler' | 'calentarse' | 'dardos';
+/**
+ * Punto de interés: el objeto en el mundo (x, z), desde dónde buscar lugar para pararse (`pie`) y lo que se hace
+ * ahí. La celda libre exacta la elige la grilla del piso.
+ */
+export type Interes = { objeto: THREE.Vector2; pie: THREE.Vector2; accion: AccionDePie };
 export type Pared = { grupo: THREE.Group; normal: THREE.Vector3; baja: number };
 export type Sala = {
   escena: Escena;
@@ -16,6 +23,9 @@ export type Sala = {
   fondo: string;
   asientos: Lugar[];
   paredes: Pared[];
+  interes: Interes[];
+  /** Lo que se toma sentado en esta sala. */
+  bebida: 'vaso' | 'taza';
   /** `poco`: calidad baja automática, la mitad de las partículas. */
   animar(t: number, movimiento: boolean, poco: boolean): void;
   finalizar(si: boolean): void;
@@ -60,6 +70,8 @@ export class Kit {
   private mats = new Map<string, THREE.Material>();
   private animadores: Animador[] = [];
   private previo = 0;
+  private interes: Interes[] = [];
+  bebida: 'vaso' | 'taza' = 'taza';
   fin = false;
   hora = momento(horaLocal());
 
@@ -133,6 +145,15 @@ export class Kit {
     const c: Cuadro = { t, dt, mov, fin: this.fin, poco, hora: this.hora };
     for (const fn of this.animadores) fn(c);
   }
+  /**
+   * Punto de interés en el marco `padre` (una pared, un grupo girado o la sala), con las mismas medidas del objeto.
+   * `frente`: a cuánto pararse, hacia +z del marco (hacia la sala en las paredes); 0 es lo más cerca posible.
+   */
+  punto(padre: THREE.Object3D, x: number, z: number, accion: AccionDePie, frente = 0) {
+    padre.updateWorldMatrix(true, false);
+    const v = padre.localToWorld(new THREE.Vector3(x, 0, z)), w = padre.localToWorld(new THREE.Vector3(x, 0, z + frente));
+    this.interes.push({ objeto: new THREE.Vector2(v.x, v.z), pie: new THREE.Vector2(w.x, w.z), accion });
+  }
   /** Marca objetos que se mueven o cambian de visibilidad: no se funden con lo estático. */
   vivo<T extends THREE.Object3D>(...objetos: T[]) { objetos.forEach(o => { o.userData.vivo = true; }); return objetos[0]; }
 
@@ -171,7 +192,7 @@ export class Kit {
     for (const p of this.paredes) this.fundir(p.grupo, 2);
     this.fundir(this.grupo, 0);
     return {
-      escena, grupo: this.grupo, fondo, asientos, paredes: this.paredes,
+      escena, grupo: this.grupo, fondo, asientos, paredes: this.paredes, interes: this.interes, bebida: this.bebida,
       animar: (t, mov, poco) => this.animar(t, mov, poco),
       finalizar: si => { this.fin = si; },
     };
