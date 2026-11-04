@@ -228,8 +228,12 @@ export class Animador {
       const r = this.resortes[i];
       if (tipo === 'cuelga' && dt > 0) {
         // Resorte amortiguado: la punta se queda atrás cuando la cabeza se mueve y vuelve rebotando.
-        r.vx += (-90 * r.x - 9 * r.vx - empuje.x * 2.5) * dt; r.x = THREE.MathUtils.clamp(r.x + r.vx * dt, -1, 1);
-        r.vz += (-90 * r.z - 9 * r.vz - empuje.z * 2.5 * c.lado) * dt; r.z = THREE.MathUtils.clamp(r.z + r.vz * dt, -1, 1);
+        // Subpasos de 1/60 s: con un paso largo (cuadro trabado, banco con `&t=`) el resorte explota.
+        for (let resto = Math.min(dt, 0.25); resto > 1e-6; resto -= 1 / 60) {
+          const h = Math.min(resto, 1 / 60);
+          r.vx += (-90 * r.x - 9 * r.vx - empuje.x * 2.5) * h; r.x = THREE.MathUtils.clamp(r.x + r.vx * h, -1, 1);
+          r.vz += (-90 * r.z - 9 * r.vz - empuje.z * 2.5 * c.lado) * h; r.z = THREE.MathUtils.clamp(r.z + r.vz * h, -1, 1);
+        }
       }
       c.huesos.forEach((nombre, k) => {
         const f = (k + 1) / n;
