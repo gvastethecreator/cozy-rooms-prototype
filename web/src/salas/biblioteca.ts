@@ -210,6 +210,8 @@ export function biblioteca(): Sala {
 
   estanteria(k, n, -4.55, -0.85, 2.75, 11);
   estanteria(k, n, 0.85, 4.55, 2.75, 23);
+  k.punto(n, -2.7, -4.8, 'alcanzar');
+  k.punto(n, 2.7, -4.8, 'alcanzar');
   // Escalera de biblioteca colgada de un riel de bronce, con ruedas al pie.
   const riel = fino(k.cil(n, 0.02, 0.02, 3.7, ORO, 2.7, 0, -4.5, 6)); riel.rotation.z = Math.PI / 2; riel.position.y = 2.55;
   for (const x of [0.95, 4.45]) fino(k.caja(n, 0.04, 0.04, 0.12, ORO, x, 2.53, -4.53));
@@ -254,6 +256,7 @@ export function biblioteca(): Sala {
 
   estanteria(k, o, 1.0, 4.55, 2.75, 37);
   estanteria(k, o, -3.6, -1.0, 2.75, 53);
+  k.punto(o, 2.7, -4.8, 'alcanzar');
   // Pedestal de mármol con un busto y una placa.
   k.caja(o, 0.5, 0.08, 0.5, MARMOL, 0, 0, -4.6);
   k.cil(o, 0.18, 0.2, 1.0, MARMOL, 0, 0.08, -4.6, 10);
@@ -332,6 +335,7 @@ export function biblioteca(): Sala {
     g.fillStyle = 'rgba(255,255,255,0.25)'; for (let x = 0; x < 48; x += 6) g.fillRect(x, 0, 1, 24); g.fillRect(0, 12, 48, 1);
   });
   const gx = 3.6, gz = -4.3;
+  k.punto(e, gx, gz, 'manos'); // lo hace girar
   for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; const pata = fino(k.caja(e, 0.05, 0.75, 0.05, MADERA_OSC, gx + Math.sin(a) * 0.22, 0, gz + Math.cos(a) * 0.22)); pata.rotation.set(Math.cos(a) * 0.15, 0, -Math.sin(a) * 0.15); }
   k.cil(e, 0.4, 0.4, 0.04, MADERA, gx, 0.72, gz, 16);
   const eje = new THREE.Group(); eje.position.set(gx, 1.08, gz); eje.rotation.z = 0.4; e.add(eje);

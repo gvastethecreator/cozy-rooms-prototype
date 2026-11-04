@@ -213,6 +213,7 @@ export function arcade(): Sala {
   for (const pared of [paredes.n, paredes.o]) for (const x of [-2.8, 0, 2.8]) {
     const i = n++, color = COLORES[i], W = 0.92;
     const c = new THREE.Group(); c.position.set(x, 0, -4.52); pared.add(c);
+    k.punto(pared, x, -4.52, 'manos');
     // Gabinete: base, panel de control inclinado, cuerpo con pantalla y marquesina iluminada.
     k.caja(c, W, 0.92, 0.76, color, 0, 0, 0);
     k.caja(c, W - 0.1, 0.5, 0.02, NOCHE, 0, 0.18, 0.38);
@@ -258,6 +259,8 @@ export function arcade(): Sala {
   const e = paredes.e;
   // Máquina de peluches: base rosa, vitrina de vidrio con la pila de premios y una garra que busca.
   const XG = -2.6, ZG = -4.45;
+  k.punto(e, XG, ZG, 'manos');
+  k.bebida = 'vaso';
   k.caja(e, 1.0, 0.9, 0.9, '#d05a90', XG, 0, ZG);
   fino(k.caja(e, 0.3, 0.3, 0.02, NOCHE, XG + 0.25, 0.3, ZG + 0.46));
   fino(k.caja(e, 0.24, 0.06, 0.12, '#2a2a3a', XG - 0.2, 0.9, ZG + 0.4));

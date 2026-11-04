@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { EstiloCara, Expresion } from './cara';
-import type { Canales } from './animacion';
+import type { Andar, Canales } from './animacion';
 
 /** Altura de la coronilla sobre el asiento, en unidades de la sala (las ilustraciones sentadas miden lo mismo). */
 export const ALTO_OBJETIVO = 0.72;
@@ -71,6 +71,11 @@ export type Descripcion = {
   caracter: Caracter;
   /** No se sienta: flota sobre su asiento, subiendo y bajando. */
   flota?: { amplitud: number; ritmo: number };
+  /**
+   * Cómo anda cuando se levanta. Sin dato: `flota` si flota, `pasos` si tiene `piernaI` y si no, `salta`. Con
+   * `pasos`, el hueso `raiz` (los muslos) gira 90° hacia abajo: en la raíz van solo los muslos.
+   */
+  anda?: Andar;
 };
 
 export type CadenaArmada = { huesos: string[]; mueve: Mueve; a1: THREE.Vector3; a2: THREE.Vector3; lado: number };

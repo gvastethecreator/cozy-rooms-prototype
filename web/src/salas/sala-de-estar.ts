@@ -193,6 +193,7 @@ export function salaDeEstar(): Sala {
   // Boca: hueco oscuro con laterales, para que el fuego se vea adentro.
   const hollin = '#170f17';
   k.caja(o, 1.3, 0.96, 0.05, hollin, 0, 0.12, -4.2);
+  k.punto(o, 0, -4.2, 'calentarse');
   for (const x of [-0.68, 0.68]) k.caja(o, 0.08, 0.96, 0.42, '#2a1a1a', x, 0.12, -4.0);
   k.caja(o, 1.44, 0.14, 0.44, '#8a6e5a', 0, 1.06, -3.99);
   k.caja(o, 2.7, 0.12, 0.7, '#8a6e5a', 0, 0, -3.95);
@@ -318,6 +319,7 @@ export function salaDeEstar(): Sala {
   fino(k.cil(e, 0.2, 0.3, 0.34, pantallaPie, -2.2, 1.72, -4.5, 12));
   // Aparador al sureste con pecera, planta y discos.
   k.caja(e, 1.9, 0.78, 0.55, MADERA, 2.6, 0, -4.68);
+  k.punto(e, 2.6, -4.68, 'mirar'); // la pecera
   k.caja(e, 1.96, 0.05, 0.6, k.pulido(MADERA_OSC, 50), 2.6, 0.78, -4.68);
   for (const x of [2.15, 3.05]) { fino(k.caja(e, 0.85, 0.62, 0.02, MADERA_CLARA, x, 0.08, -4.39)); fino(k.caja(e, 0.05, 0.05, 0.03, '#c9932f', x + 0.3, 0.4, -4.37)); }
   pecera(k, e, 2.95, 0.83, -4.72, 0.8, 0.5, 0.36);
@@ -343,6 +345,7 @@ export function salaDeEstar(): Sala {
   mecer(k, [bufanda], 0.05, 0.5, 'x');
   // Consola baja con tocadiscos, discos y un póster.
   k.caja(s, 2.2, 0.68, 0.5, MADERA_OSC, 0.5, 0, -4.72);
+  k.punto(s, 0.5, -4.72, 'manos'); // el tocadiscos
   k.caja(s, 2.26, 0.05, 0.54, k.pulido(MADERA, 50), 0.5, 0.68, -4.72);
   for (let i = 0; i < 12; i++) fino(k.caja(s, 0.03, 0.5, 0.42, [NOCHE, ROJO, MOSTAZA, AZUL][i % 4], -0.4 + i * 0.045, 0.1, -4.72));
   k.caja(s, 0.62, 0.12, 0.44, '#d6b48e', 0.95, 0.73, -4.72);

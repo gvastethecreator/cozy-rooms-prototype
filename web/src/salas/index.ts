@@ -8,7 +8,7 @@ import { biblioteca } from './biblioteca';
 import { invernadero } from './invernadero';
 import { arcade } from './arcade';
 
-export type { Lugar, Sala } from './comun';
+export type { AccionDePie, Interes, Lugar, Sala } from './comun';
 export { CAPA_EFECTOS } from './comun';
 
 export const ESCENAS: Record<Escena, { crear: () => Sala }> = {
