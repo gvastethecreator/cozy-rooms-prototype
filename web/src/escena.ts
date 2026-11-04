@@ -107,6 +107,21 @@ void main() {
 type Gesto = { semilla: number; n: number; inicio: number; fin: number; inclina: number; mira: boolean; actual: number };
 type Personaje = { figura: Figura; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; lugar: Lugar | null; brillo: number; placa: HTMLElement; arte: TexturaPersonaje | null; gesto: Gesto; modelo: Personaje3D | null };
 
+// Un solo renderizador por lienzo: three.js no libera al hacer dispose() sus 4 texturas vacías, 3 framebuffers
+// de trabajo ni las variantes de programa de sombra, y el contexto del lienzo sigue vivo al rearmar la escena.
+let compartido: THREE.WebGLRenderer | null = null;
+function renderizadorDe(lienzo: HTMLCanvasElement) {
+  if (compartido?.domElement === lienzo) return compartido;
+  compartido?.dispose();
+  const r = compartido = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: 'high-performance' });
+  r.setPixelRatio(1);
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = THREE.PCFShadowMap;
+  // La sombra del sol cambia poco: se rehace al mover paredes, al cambiar de sala y cada medio segundo.
+  r.shadowMap.autoUpdate = false;
+  return r;
+}
+
 export class Escena3D implements Escenario {
   private renderer: THREE.WebGLRenderer;
   private camara = new THREE.OrthographicCamera();
@@ -154,12 +169,7 @@ export class Escena3D implements Escenario {
   crt = true;
 
   constructor(private marco: HTMLElement, private lienzo: HTMLCanvasElement, private capa: HTMLElement, private cambioVista = (_zoom: number) => {}) {
-    this.renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(1);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    // La sombra del sol cambia poco: se rehace al mover paredes, al cambiar de sala y cada medio segundo.
-    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer = renderizadorDe(lienzo);
     this.post = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG_POST,
       uniforms: {
@@ -354,7 +364,6 @@ export class Escena3D implements Escenario {
     for (const scene of [this.postEscena, this.crtEscena]) scene.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     // The canvas keeps its WebGL context: leave unpack state clean for the next renderer (Light view, retry).
     this.renderer.resetState();
-    this.renderer.dispose();
     this.capa.innerHTML = '';
   }
 
