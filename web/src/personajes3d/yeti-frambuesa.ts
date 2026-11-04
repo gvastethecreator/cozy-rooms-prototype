@@ -1,27 +1,17 @@
 // Yeti Frambuesa: yeti peludo color frambuesa con cara de sueño, cuernitos y pies enormes.
 // Hoja: assets/personajes/yeti-frambuesa/fuente.webp. Cadera en el origen; el armador lo lleva a la altura común.
 import type { Descripcion, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { pintarCara, type EstiloCara, type Expresion } from './cara';
 import { envolvente } from './animacion';
 
 const PELO = '#ec4a7c', PELO_OSC = '#d23866', CARA = '#f7c6a0', MANO = '#f59aa6', CUERNO = '#f2d7a6', TINTA = '#141418';
 
-/** Ojos grandes con las pupilas para arriba y párpados pesados; sonrisa tranquila. */
+/** Ojos grandes con las pupilas para arriba y párpados pesados (pintor común); sonrisa tranquila. */
+const OJOS: EstiloCara = { piel: CARA, ojos: { x: 0.17, y: 0.4, r: [0.15, 0.15], pupila: 0.42, pupilaY: -0.35, parpado: 0.35 } };
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
-  const dormido = e.estado === 'ausente' || e.parpado > 0.92, oy = h * 0.4, rx = w * 0.15, ry = w * 0.15;
+  pintarCara(OJOS, g, w, h, e);
+  const dormido = e.estado === 'ausente' || e.parpado > 0.92;
   g.lineCap = g.lineJoin = 'round'; g.strokeStyle = TINTA; g.lineWidth = w * 0.035;
-  for (const l of [-1, 1]) {
-    const cx = w / 2 + l * w * 0.17;
-    if (dormido) { g.beginPath(); g.ellipse(cx, oy + ry * 0.2, rx * 0.8, ry * 0.4, 0, 0.15, Math.PI - 0.15); g.stroke(); continue; }
-    g.fillStyle = '#fbfbf3'; g.beginPath(); g.ellipse(cx, oy, rx, ry, 0, 0, Math.PI * 2); g.fill();
-    g.save(); g.clip();
-    g.fillStyle = TINTA; g.beginPath(); g.arc(cx + e.mirada * rx * 0.3, oy - ry * 0.3, rx * 0.42, 0, Math.PI * 2); g.fill();
-    const borde = oy - ry + 2 * ry * Math.max(0.35, e.parpado);
-    g.fillStyle = CARA; g.fillRect(cx - rx - 2, oy - ry - 2, rx * 2 + 4, borde - oy + ry + 2);
-    g.beginPath(); g.moveTo(cx - rx, borde); g.lineTo(cx + rx, borde); g.stroke();
-    g.restore();
-    g.beginPath(); g.ellipse(cx, oy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
-  }
   const by = h * 0.74, m = w * 0.13;
   g.beginPath();
   if (e.boca > 0.05 && !dormido) {

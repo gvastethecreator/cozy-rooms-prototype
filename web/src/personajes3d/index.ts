@@ -3,7 +3,7 @@
 // aparte, cuando alguien de la sala lo usa.
 import * as THREE from 'three';
 export { calentar } from './armador';
-import { construir, instanciar, liberarModelo, liberarPlantilla, CONTORNO, type Descripcion, type Modelo, type Plantilla } from './armador';
+import { construir, instanciar, liberarModelo, liberarPlantilla, CONTORNO, PIXEL, type Descripcion, type Modelo, type Plantilla } from './armador';
 import { Animador, type Estado, type Gesto } from './animacion';
 import { ACCIONES, crearObjeto, ubicar, type Objeto, type Sentada } from './acciones';
 import type { AccionDePie, Lugar } from '../salas';
@@ -19,9 +19,10 @@ export const conArchivo = () => Object.keys(ARCHIVOS).map(r => r.slice(2, -3));
 
 /**
  * Contorno: un píxel de la imagen final (240 filas en Soft CRT) para que se lea a tamaño de sala, y nunca menos
- * que el trazo de las hojas al acercar o sin CRT. `mundoPorPixel`: unidades de la sala por píxel final.
+ * que el trazo de las hojas al acercar o sin CRT. `mundoPorPixel`: unidades de la sala por píxel final. También
+ * fija el trazo mínimo de las caras pintadas (3/4 de píxel final), que se aplica al repintarlas.
  */
-export const fijarContorno = (mundoPorPixel: number) => { CONTORNO.value = Math.max(0.022, mundoPorPixel); };
+export const fijarContorno = (mundoPorPixel: number) => { CONTORNO.value = Math.max(0.022, mundoPorPixel); PIXEL.value = mundoPorPixel; };
 
 // Armado por partes: a lo sumo ~4 ms por cuadro, para que entrar a una sala con ocho personajes no dé tirones.
 const cola: { it: Generator<void, Plantilla>; listo: (p: Plantilla) => void; fallo: (e: unknown) => void }[] = [];
@@ -77,7 +78,7 @@ export async function crearPersonaje3D(id: string, semilla: number): Promise<Per
 type Fase = 'sentado' | 'parar' | 'ir' | 'hacer' | 'charla' | 'volver' | 'girar' | 'sentar';
 const LEVANTA = 0.8;      // s para levantarse o sentarse
 const VELOCIDAD = 0.8;    // unidades de la sala por segundo
-const ZANCADA = { pasos: 0.2, salta: 0.3, flota: 0.5 }; // avance por medio ciclo del paso
+const ZANCADA = { pasos: 0.2, salta: 0.3, desliza: 0.25, flota: 0.5 }; // avance por medio ciclo del paso
 const suave = (k: number) => k * k * (3 - 2 * k);
 const angulo = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const Q = { a: new THREE.Quaternion(), b: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector2() };
@@ -151,7 +152,7 @@ export class Personaje3D {
     this.asiento.pos.set(l.pos.x + l.mira.x * avance, l.pos.y, l.pos.z + l.mira.y * avance);
     this.asiento.yaw = Math.atan2(l.mira.x, l.mira.y);
     const libre = r ? l.pos.y + r[1] - 0.025 : 0; // piso en y = 0
-    this.animador.piernaBase = r && this.pl.caida > libre ? -Math.acos(THREE.MathUtils.clamp(libre / this.pl.caida, 0, 1)) : 0;
+    this.animador.piernaBase = r && this.d.estira !== false && this.pl.caida > libre ? -Math.acos(THREE.MathUtils.clamp(libre / this.pl.caida, 0, 1)) : 0;
     if (otro || this.fase === 'sentado') this.alAsiento();
   }
 
@@ -286,11 +287,15 @@ export class Personaje3D {
     const a = this.animador;
     a.marcha += ((moviendo ? 1 : 0) - a.marcha) * Math.min(1, dt * 6);
     a.pie = suave(this.s);
-    // Altura: del asiento a parado (con piernas: muslo más canilla; sin piernas, en el piso; flotando, igual).
-    const r = this.pl.rodilla, alto = a.anda === 'pasos' && r ? r[0] + this.pl.caida + 0.01 : a.anda === 'salta' ? 0.02 : this.asiento.pos.y;
-    this.y = THREE.MathUtils.lerp(this.asiento.pos.y, alto, a.pie);
+    this.y = THREE.MathUtils.lerp(this.asiento.pos.y, this.altoDePie, a.pie);
     if (a.anda === 'salta') this.y += 0.07 * Math.abs(Math.sin(a.paso)) * a.marcha;
     this.grupo.position.set(this.posicion.x, this.y, this.posicion.y);
+  }
+
+  /** Altura de la cadera parado: con piernas, muslo más canilla; sin piernas, en el piso; flotando, la del asiento. */
+  get altoDePie() {
+    const r = this.pl.rodilla, a = this.animador.anda;
+    return a === 'pasos' && r ? r[0] + this.pl.caida + 0.01 : a === 'salta' || a === 'desliza' ? 0.02 : this.asiento.pos.y;
   }
 
   animar(estado: Estado, t: number, dt: number, mov: boolean, fin: boolean, haciaQuien: THREE.Vector3 | null) {

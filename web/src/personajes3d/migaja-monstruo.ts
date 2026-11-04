@@ -7,8 +7,10 @@ import { pintarCara, type EstiloCara, type Expresion } from './cara';
 const MIGA = '#e9a43a', PATAS = '#f0b04a', PUNTO = '#a8631c', TINTA = '#141418';
 const C: V3 = [0, 0.33, 0], R: V3 = [0.26, 0.27, 0.22];
 
-const OJO_GRANDE: EstiloCara = { piel: MIGA, trazo: 0.03, ojos: { x: 0.2, y: 0.36, r: [0.15, 0.16], blanco: '#fbf3dc', iris: '#3a2410', pupila: 0.42 } };
-const OJO_CHICO: EstiloCara = { piel: MIGA, trazo: 0.026, ojos: { x: 0.2, y: 0.42, r: [0.06, 0.065], blanco: '#fbf3dc', iris: '#3a2410', pupila: 0.5 } };
+const OJOS: EstiloCara = { piel: MIGA, trazo: 0.03, ojos: [
+  { x: 0.2, y: 0.36, r: [0.15, 0.16], blanco: '#fbf3dc', iris: '#3a2410', pupila: 0.42 },  // su izquierda, el grande
+  { x: 0.2, y: 0.42, r: [0.06, 0.065], blanco: '#fbf3dc', iris: '#3a2410', pupila: 0.5 }, // su derecha, el chico
+] };
 
 /** Un ojo grande (su izquierda), uno chico, migas pintadas alrededor y la boca: sonrisa cerrada o dientes. */
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
@@ -16,10 +18,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   for (const [x, y, a] of [[0.12, 0.15, 0.3], [0.85, 0.12, 2], [0.1, 0.62, 1.2], [0.9, 0.7, 3], [0.3, 0.95, 4], [0.72, 0.95, 5.2]]) {
     g.beginPath(); g.arc(x * w, y * h, w * 0.03, a, a + 4); g.stroke();
   }
-  for (const [lado, s] of [[1, OJO_GRANDE], [-1, OJO_CHICO]] as const) {
-    g.save(); g.beginPath(); g.rect(lado > 0 ? w / 2 : 0, 0, w / 2, h); g.clip();
-    pintarCara(s, g, w, h, e); g.restore();
-  }
+  pintarCara(OJOS, g, w, h, e);
   const cx = w / 2, y = h * 0.72, m = w * 0.17;
   g.strokeStyle = TINTA; g.lineWidth = w * 0.03; g.lineJoin = 'round';
   if (e.boca > 0.05 && e.estado !== 'ausente') {

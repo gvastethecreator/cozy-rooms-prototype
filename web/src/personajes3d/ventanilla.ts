@@ -51,7 +51,7 @@ export default {
   cara: { en: 'cabeza', pos: [0, 0.34, 0.178], t: [0.36, 0.31], rot: [-PENDIENTE, 0, 0], pintar: cara },
   piezas: [
     // Cono de papel de seis caras con una cara al frente.
-    { en: 'cabeza', forma: { tipo: 'torno', perfil: [[0, 0], [0.27, 0], [0.28, 0.12], [0, 0.7]], seg: 6 }, pos: [0, 0.06, 0], rot: [0, 30, 0], color: PAPEL },
+    { en: 'cabeza', forma: { tipo: 'torno', perfil: [[0, 0], [0.27, 0], [0.28, 0.12], [0, 0.7]], seg: 6, plano: true }, pos: [0, 0.06, 0], rot: [0, 30, 0], color: PAPEL },
     // Esquina doblada arriba a su derecha.
     { en: 'cabeza', forma: { tipo: 'extrusion', contorno: [[0, 0], [0.15, -0.02], [0.02, -0.2]], prof: 0.012 }, pos: [-0.16, 0.56, 0.06], rot: [-PENDIENTE, -40, 8], color: DOBLEZ, contorno: 0.6 },
 

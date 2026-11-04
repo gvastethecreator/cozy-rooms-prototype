@@ -1,7 +1,7 @@
 // Armador de personajes 3D: convierte la descripción de un personaje (articulaciones, piezas, cadenas y cara) en
 // una sola malla con huesos. Cada pieza va pegada a un hueso; el contorno negro es un casco invertido dentro de la
 // misma geometría, que el shader infla según el tamaño del píxel final. Resultado: una llamada de dibujo para el
-// cuerpo y otra para la cara, sin texturas salvo el lienzo de la cara.
+// cuerpo y otra para la cara (todas sus ventanas juntas), sin texturas salvo el lienzo de la cara.
 //
 // Espacio del personaje: origen en el punto del asiento donde apoya la cadera, +y arriba, +z hacia donde mira,
 // +x a su izquierda. Las piezas, articulaciones y cadenas con `espejo` se describen del lado izquierdo (sufijo I,
@@ -11,18 +11,20 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { EstiloCara, Expresion } from './cara';
-import type { Andar, Canales } from './animacion';
+import type { Andar, Canales, Estado } from './animacion';
 
 /** Altura de la coronilla sobre el asiento, en unidades de la sala (las ilustraciones sentadas miden lo mismo). */
 export const ALTO_OBJETIVO = 0.72;
 /** Ancho del contorno en unidades de la sala; la escena lo ajusta a cada cuadro (ver `fijarContorno`). */
 export const CONTORNO = { value: 0.022 };
+/** Unidades de la sala por píxel de la imagen final (0: sin mínimo). Fija el trazo mínimo de la cara. */
+export const PIXEL = { value: 0 };
 
 export type V3 = [number, number, number];
 export type Forma =
   | { tipo: 'elipsoide'; r: V3; seg?: [number, number]; arriba?: number }
   | { tipo: 'capsula'; de: V3; a: V3; r: number; r2?: number }
-  | { tipo: 'torno'; perfil: [number, number][]; seg?: number }
+  | { tipo: 'torno'; perfil: [number, number][]; seg?: number; plano?: boolean } // plano: normales por cara (facetas)
   | { tipo: 'caja'; t: V3; radio: number }
   | { tipo: 'tubo'; puntos: V3[]; r: number }
   | { tipo: 'toro'; R: number; r: number; arco?: number }
@@ -36,17 +38,31 @@ export type Pieza = {
   espejo?: boolean;
   contorno?: number;              // factor del contorno (1 por defecto); 0 lo quita
 };
-export type Junta = { padre: string | null; en: V3; espejo?: boolean };
+/**
+ * Lo que mueve un canal (0 a 1) en una junta: la escala va de `de` a `a` ([1,1,1] por defecto) y se traslada
+ * `mueve`. Un efecto que se prende va de [0,0,0]; su origen queda adentro del cuerpo, donde se esconde apagado.
+ */
+export type Sigue = { canal: 'boca' | 'parpado' | 'propio' | Estado; de?: V3; a?: V3; mueve?: V3 };
+export type Junta = { padre: string | null; en: V3; espejo?: boolean; sigue?: Sigue };
 export type Mueve = { tipo: 'ondula' | 'aletea' | 'cuelga'; amplitud: number; ritmo: number };
 /** Cadena de huesos `<nombre>.0`, `<nombre>.1`… a lo largo de `puntos`, con un tubo afinado opcional (`r`). */
 export type Cadena = { nombre: string; en: string; puntos: V3[]; huesos?: number; r?: [number, number]; color?: string; espejo?: boolean; contorno?: number; mueve: Mueve };
+/** Elipsoide sobre el que se curva una ventana: adentro la toma de frente y pasado el borde sigue la curva. */
+export type Sobre = { centro: V3; r: V3 };
+/**
+ * Una parte del lienzo puesta en otro hueso o sobre otra superficie (un ojo en su tallo, un cubo que se inclina).
+ * Toma lo que el pintor dibujó en el rectángulo `pos`, `t` de la ventana principal, visto de frente.
+ */
+export type Ventana = { en: string; pos: V3; t: [number, number]; sobre?: Sobre; espejo?: boolean };
 /**
  * Cara pintada en un lienzo sobre la cabeza. `pos` es el centro de la ventana y `t` su ancho y alto. Con `sobre`,
- * la ventana se curva sobre ese elipsoide (normalmente el de la cabeza); sin él, es plana.
+ * la ventana se curva sobre ese elipsoide (normalmente el de la cabeza); sin él, es plana. Con `ventanas`, la
+ * principal solo da el marco del lienzo y se dibujan esas partes, cada una en su hueso (misma llamada de dibujo).
  */
 export type Cara = {
   en: string; pos: V3; t: [number, number]; rot?: V3;
-  sobre?: { centro: V3; r: V3 };
+  sobre?: Sobre;
+  ventanas?: Ventana[];
   emisiva?: boolean;              // pantalla que brilla sola
   estilo?: EstiloCara;            // pintor común
   pintar?: (g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) => void; // pintor propio
@@ -55,12 +71,16 @@ export type Caracter = {
   ritmo: number; respira: number;          // respiración: rad/s y amplitud de escala
   manos: 'alas' | 'mano' | 'ninguna';      // al hablar: aletea con las dos, gesticula con una o nada
   servo?: boolean;                         // giros de cabeza a saltos, como un motor paso a paso
+  /** Dormido: cuánto se inclina el torso y cae la cabeza (0,16 y 0,32 por defecto). */
+  ausente?: { inclina: number; cabeceo: number };
   giroMax: number;                         // rad: hasta dónde gira hacia quien habla
   apertura?: number;                       // rad que abre la `mandibula`, si tiene
   escucha: { ladeo: number; parpado: number; ceja: number };
   reposo: { parpado: number; ceja: number };
-  /** Gesto propio de reposo: `u` va de 0 a 1 en `duracion` segundos y suma a los canales. */
+  /** Gesto propio de reposo: `u` va de 0 a 1 en `duracion` segundos y suma a los canales (`propio` es suyo). */
   gestoPropio?: { duracion: number; mover: (u: number, p: Canales) => void };
+  /** Manos al hablar, en lugar de las de `manos` (que suponen las manos en las rodillas). */
+  gestoHabla?: (t: number, p: Canales) => void;
 };
 export type Descripcion = {
   talla?: number;                          // 1 = ALTO_OBJETIVO
@@ -76,6 +96,8 @@ export type Descripcion = {
    * `pasos`, el hueso `raiz` (los muslos) gira 90° hacia abajo: en la raíz van solo los muslos.
    */
   anda?: Andar;
+  /** false: las piernas cuelgan del asiento aunque sea bajo (piernas cortas). */
+  estira?: boolean;
 };
 
 export type CadenaArmada = { huesos: string[]; mueve: Mueve; a1: THREE.Vector3; a2: THREE.Vector3; lado: number };
@@ -84,7 +106,8 @@ export type Plantilla = {
   geo: THREE.BufferGeometry;
   huesos: { nombre: string; padre: number; pos: THREE.Vector3 }[];
   cadenas: CadenaArmada[];
-  cara: { geo: THREE.BufferGeometry; en: string; lienzo: [number, number] } | null;
+  cara: { geo: THREE.BufferGeometry; lienzo: [number, number]; ancho: number } | null; // ancho de la ventana en la sala
+  sigue: { hueso: string; s: Sigue }[];    // `mueve` ya en unidades de la sala
   alto: number;                            // coronilla sobre el asiento
   rodilla: [number, number] | null;        // rodilla: avance desde la cadera y altura sobre el asiento
   caida: number;                           // de la rodilla a la suela
@@ -93,7 +116,8 @@ export type Modelo = {
   raiz: THREE.Group;
   juntas: Record<string, THREE.Bone>;
   malla: THREE.SkinnedMesh;
-  cara: { malla: THREE.Mesh; textura: THREE.CanvasTexture; g: CanvasRenderingContext2D; clave: string } | null;
+  /** `minimo`: grosor mínimo del trazo en píxeles del lienzo (un píxel de la imagen final). */
+  cara: { malla: THREE.SkinnedMesh; textura: THREE.CanvasTexture; g: CanvasRenderingContext2D; clave: string; minimo: number } | null;
 };
 
 const espejar = (n: string) => n.replace(/([ID])(\.\d+)?$/, (_, l: string, k = '') => (l === 'I' ? 'D' : 'I') + k);
@@ -114,7 +138,12 @@ function geometria(f: Forma): THREE.BufferGeometry {
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
       return g.translate(...a.add(b).multiplyScalar(0.5).toArray());
     }
-    case 'torno': return new THREE.LatheGeometry(f.perfil.map(([r, y]) => new THREE.Vector2(r, y)), f.seg ?? 18);
+    case 'torno': {
+      const g = new THREE.LatheGeometry(f.perfil.map(([r, y]) => new THREE.Vector2(r, y)), f.seg ?? 18);
+      if (!f.plano) return g;
+      const plana = g.toNonIndexed(); g.dispose(); plana.computeVertexNormals();
+      return plana;
+    }
     case 'caja': return f.radio > 0 ? new RoundedBoxGeometry(...f.t, 3, f.radio) : new THREE.BoxGeometry(...f.t);
     case 'tubo': return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(f.puntos.map(v)), f.puntos.length * 6, f.r, 8, false);
     case 'toro': return new THREE.TorusGeometry(f.R, f.r, 6, 20, f.arco ?? Math.PI * 2);
@@ -210,16 +239,34 @@ function tuboAfinado(curva: THREE.Curve<THREE.Vector3>, r0: number, r1: number) 
   return todo;
 }
 
-/** Ventana de la cara: un plano subdividido que, con `sobre`, toma la curva del elipsoide. */
-function ventana(c: Cara) {
-  const g = new THREE.PlaneGeometry(c.t[0], c.t[1], 10, 10);
+/** Más allá de este radio (en fracciones del elipsoide) la ventana deja la toma de frente y sigue la curva. */
+const BORDE = 0.85, ARCO_MAX = 2.1;
+/**
+ * Ventana de la cara: un plano subdividido que, con `sobre`, toma la curva del elipsoide. Adentro, cada punto va
+ * delante del suyo (la cara se ve igual que en el lienzo); cerca del borde sigue la curva hacia los costados, así
+ * no hay trazos cortados ni hojas que floten, y lo que pasa el borde queda pintado en el costado. `marco`: la
+ * ventana principal, de la que se toma el lienzo (sin ella, el lienzo entero).
+ */
+function ventana(c: { pos: V3; t: [number, number]; rot?: V3; sobre?: Sobre }, marco?: Cara) {
+  const g = new THREE.PlaneGeometry(c.t[0], c.t[1], 16, 16), p = g.attributes.position as THREE.BufferAttribute;
+  if (marco) {
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (c.pos[0] + p.getX(i) - marco.pos[0]) / marco.t[0] + 0.5, (c.pos[1] + p.getY(i) - marco.pos[1]) / marco.t[1] + 0.5);
+  }
   if (c.sobre) {
-    const { centro: [cx, cy, cz], r: [rx, ry, rz] } = c.sobre, p = g.attributes.position as THREE.BufferAttribute;
+    const { centro: [cx, cy, cz], r: [rx, ry, rz] } = c.sobre, lejos: boolean[] = [];
     for (let i = 0; i < p.count; i++) {
-      const x = c.pos[0] + p.getX(i), y = c.pos[1] + p.getY(i);
-      const k = Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2);
-      p.setXYZ(i, x, y, cz + rz * 1.02 * Math.sqrt(k)); // apenas por fuera de la cabeza
+      const u = (c.pos[0] + p.getX(i) - cx) / rx, w = (c.pos[1] + p.getY(i) - cy) / ry, ro = Math.hypot(u, w);
+      // Ángulo desde el frente: asin(ro) de frente y, pasado BORDE, crece con la misma pendiente.
+      const a = ro < BORDE ? Math.asin(ro) : Math.asin(BORDE) + (ro - BORDE) / Math.sqrt(1 - BORDE * BORDE);
+      const k = ro > 1e-6 ? Math.sin(Math.min(a, ARCO_MAX)) / ro : 1;
+      lejos.push(a > ARCO_MAX);
+      p.setXYZ(i, cx + 1.02 * rx * u * k, cy + 1.02 * ry * w * k, cz + 1.02 * rz * Math.cos(Math.min(a, ARCO_MAX))); // apenas por fuera
     }
+    // Lo que daría la vuelta hasta la nuca no se dibuja.
+    const idx = g.index!.array, quedan: number[] = [];
+    for (let i = 0; i < idx.length; i += 3) if (!(lejos[idx[i]] && lejos[idx[i + 1]] && lejos[idx[i + 2]])) quedan.push(idx[i], idx[i + 1], idx[i + 2]);
+    g.setIndex(quedan);
     g.computeVertexNormals();
   } else {
     if (c.rot) g.rotateX(THREE.MathUtils.degToRad(c.rot[0])).rotateY(THREE.MathUtils.degToRad(c.rot[1])).rotateZ(THREE.MathUtils.degToRad(c.rot[2]));
@@ -237,7 +284,10 @@ export function* construir(d: Descripcion, id: string): Generator<void, Plantill
   const juntas = new Map<string, Junta>([['raiz', { padre: null, en: [0, 0, 0] }]]);
   const agregar = (n: string, j: Junta) => {
     juntas.set(n, j);
-    if (j.espejo) juntas.set(espejar(n), { padre: j.padre && espejar(j.padre), en: [-j.en[0], j.en[1], j.en[2]] });
+    if (j.espejo) juntas.set(espejar(n), {
+      padre: j.padre && espejar(j.padre), en: [-j.en[0], j.en[1], j.en[2]],
+      sigue: j.sigue && { ...j.sigue, mueve: j.sigue.mueve && [-j.sigue.mueve[0], j.sigue.mueve[1], j.sigue.mueve[2]] },
+    });
   };
   for (const [n, j] of Object.entries(d.articulaciones)) agregar(n, j);
   if (juntas.has('torso')) juntas.set('cuerpo', { padre: 'torso', en: juntas.get('torso')!.en });
@@ -287,7 +337,7 @@ export function* construir(d: Descripcion, id: string): Generator<void, Plantill
     const hueso = huesoDe(p.en), ancho = p.contorno ?? 1;
     medir(g, deLaPierna(p.en));
     partes.push(marcar(g, new THREE.Color(p.color), 0, () => [hueso, 0, 0]));
-    const suave = SUAVES.has(p.forma.tipo) || (p.forma.tipo === 'capsula' && p.forma.r2 === undefined);
+    const suave = (SUAVES.has(p.forma.tipo) && !(p.forma.tipo === 'torno' && p.forma.plano)) || (p.forma.tipo === 'capsula' && p.forma.r2 === undefined);
     if (ancho > 0) partes.push(marcar(casco(g, suave), TINTA, ancho, () => [hueso, 0, 0]));
     yield;
   }
@@ -316,16 +366,30 @@ export function* construir(d: Descripcion, id: string): Generator<void, Plantill
     const j = juntas.get(n)!, base = j.padre ? juntas.get(j.padre)!.en : [0, 0, 0];
     return { nombre: n, padre: j.padre ? indice.get(j.padre)! : -1, pos: new THREE.Vector3(j.en[0] - base[0], j.en[1] - base[1], j.en[2] - base[2]).multiplyScalar(s) };
   });
+  // La cara: sus ventanas en una sola geometría, cada una pegada a su hueso (se dibuja con el esqueleto del cuerpo).
   let cara: Plantilla['cara'] = null;
   if (d.cara) {
-    const g = ventana(d.cara), o = juntas.get(d.cara.en)?.en;
-    if (!o) throw new Error(`${id}: cara en «${d.cara.en}», que no existe`);
-    g.translate(-o[0], -o[1], -o[2]).scale(s, s, s);
-    cara = { geo: g, en: d.cara.en, lienzo: [128, Math.round(128 * d.cara.t[1] / d.cara.t[0])] };
+    const c = d.cara, vs = c.ventanas?.flatMap(v => v.espejo ? [v, {
+      ...v, en: espejar(v.en), pos: [-v.pos[0], v.pos[1], v.pos[2]] as V3,
+      sobre: v.sobre && { centro: [-v.sobre.centro[0], v.sobre.centro[1], v.sobre.centro[2]] as V3, r: v.sobre.r },
+    }] : [v]);
+    const partes = (vs ?? [c]).map(v => {
+      const g = ventana(v, vs && c), n = g.attributes.position.count, h = huesoDe(v.en);
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(n * 4).fill(0).map((_, i) => (i % 4 ? 0 : h)), 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(n * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+      return g;
+    });
+    const g = partes.length > 1 ? mergeGeometries(partes)! : partes[0];
+    if (partes.length > 1) partes.forEach(x => x.dispose());
+    cara = { geo: g.scale(s, s, s), lienzo: [128, Math.round(128 * c.t[1] / c.t[0])], ancho: c.t[0] * s };
   }
+  const sigue = nombres.flatMap(n => {
+    const x = juntas.get(n)!.sigue;
+    return x ? [{ hueso: n, s: { ...x, mueve: x.mueve && x.mueve.map(k => k * s) as V3 } }] : [];
+  });
   const k = juntas.get('piernaI')?.en;
   return {
-    geo, huesos, cadenas, cara, alto: alto * s,
+    geo, huesos, cadenas, cara, sigue, alto: alto * s,
     rodilla: k ? [k[2] * s, k[1] * s] : null,
     caida: k && suela < Infinity ? (k[1] - suela) * s : 0,
   };
@@ -379,10 +443,11 @@ export function calentar(mundo: THREE.Scene) {
     .setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(12).fill(0), 4)).setAttribute('skinWeight', n(4, 0.25)).setAttribute('contorno', n(1));
   const grupo = new THREE.Group(), hueso = new THREE.Bone(), cuerpo = new THREE.SkinnedMesh(g, materialCuerpo());
   const textura = new THREE.CanvasTexture(document.createElement('canvas'));
-  const caras = [true, false].map(e => new THREE.Mesh(g, materialCara(textura, e)));
+  const caras = [true, false].map(e => new THREE.SkinnedMesh(g, materialCara(textura, e)));
   grupo.add(hueso, cuerpo, ...caras);
   grupo.position.y = -5; // bajo el piso
   cuerpo.bind(new THREE.Skeleton([hueso]));
+  for (const c of caras) c.bind(cuerpo.skeleton);
   cuerpo.castShadow = true;
   for (const o of [cuerpo, ...caras]) o.frustumCulled = false;
   mundo.add(grupo);
@@ -410,9 +475,14 @@ export function instanciar(pl: Plantilla, d: Descripcion): Modelo {
     [c.width, c.height] = pl.cara.lienzo;
     const textura = new THREE.CanvasTexture(c);
     textura.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(pl.cara.geo, materialCara(textura, !!d.cara.emisiva));
-    juntas[pl.cara.en].add(m);
-    cara = { malla: m, textura, g: c.getContext('2d')!, clave: '' };
+    const m = new THREE.SkinnedMesh(pl.cara.geo, materialCara(textura, !!d.cara.emisiva));
+    m.frustumCulled = false;
+    raiz.add(m);
+    m.bind(malla.skeleton, malla.bindMatrix);
+    const g = c.getContext('2d')!, trazo = g.stroke.bind(g), k = { malla: m, textura, g, clave: '', minimo: 0 };
+    // Trazo mínimo (ver `Animador.cara`), para todos los pintores: a tamaño de sala los trazos finos se pierden.
+    g.stroke = (camino?: Path2D) => { if (g.lineWidth < k.minimo) g.lineWidth = k.minimo; if (camino) trazo(camino); else trazo(); };
+    cara = k;
   }
   return { raiz, juntas, malla, cara };
 }

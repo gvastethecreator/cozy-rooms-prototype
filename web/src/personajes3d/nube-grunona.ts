@@ -53,7 +53,7 @@ export default {
   },
   cadenas: [
     // Hueso del rayito: tiembla de mal humor, más rápido cuando habla.
-    { nombre: 'rayo', en: 'cabeza', puntos: [[-0.01, 0.56, 0], [-0.03, 0.75, 0]], huesos: 1, mueve: { tipo: 'ondula', amplitud: 0.12, ritmo: 3.2 } },
+    { nombre: 'rayo', en: 'cabeza', puntos: [[-0.01, 0.56, 0], [-0.03, 0.75, 0]], huesos: 1, mueve: { tipo: 'cuelga', amplitud: 0.12, ritmo: 3.2 } },
   ],
   piezas: [
     // Panza de la nube y sus bollos: arriba, a los costados, abajo y atrás.

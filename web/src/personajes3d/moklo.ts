@@ -10,6 +10,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [-0.024, 0.006, 0.03
 }));
 
 export default {
+  estira: false, // piernas cortas: cuelgan del asiento
   caracter: {
     giroMax: 1.1, ritmo: 1.4, respira: 0.018, manos: 'mano', apertura: 0.55,
     escucha: { ladeo: 0.16, parpado: 0, ceja: 0 },
@@ -29,7 +30,9 @@ export default {
   articulaciones: {
     torso: { padre: null, en: [0, 0, 0] },
     cabeza: { padre: 'torso', en: [0, 0.22, 0] },
-    mandibula: { padre: 'cabeza', en: [0, 0.48, 0.2] },
+    // Los labios se fruncen al escuchar (se angostan y se adelantan); la mandíbula, el de abajo, va con ellos.
+    labios: { padre: 'cabeza', en: [0, 0.48, 0.2], sigue: { canal: 'escucha', a: [0.78, 1.12, 1.35] } },
+    mandibula: { padre: 'labios', en: [0, 0.48, 0.2] },
     brazoI: { padre: 'torso', en: [0.12, 0.2, 0.0], espejo: true },
     antebrazoI: { padre: 'brazoI', en: [0.17, 0.1, 0.06], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.13, 0.07, 0.19], espejo: true },
@@ -41,10 +44,10 @@ export default {
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.055, 0.022, 0.035], seg: [10, 6] }, pos: [0.1, 0.71, 0.06], rot: [-20, 0, -25], color: '#ffffff', contorno: 0 },
 
     // Los labios: el de arriba con su arco de cupido, el de abajo en la mandíbula; adentro, la boca oscura.
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.12, 0.055, 0.05] }, pos: [0, 0.47, 0.215], color: '#5a0f1e', contorno: 0 },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.09, 0.048, 0.06] }, pos: [0.058, 0.52, 0.225], rot: [0, 0, -10], color: LABIO, espejo: true, contorno: 0.8 },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.05, 0.035, 0.04] }, pos: [0.13, 0.495, 0.19], rot: [0, 30, -25], color: LABIO_OSC, espejo: true, contorno: 0.6 },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.022, 0.01, 0.01], seg: [8, 5] }, pos: [0.065, 0.54, 0.282], color: BRILLO, espejo: true, contorno: 0 },
+    { en: 'labios', forma: { tipo: 'elipsoide', r: [0.12, 0.055, 0.05] }, pos: [0, 0.47, 0.215], color: '#5a0f1e', contorno: 0 },
+    { en: 'labios', forma: { tipo: 'elipsoide', r: [0.09, 0.048, 0.06] }, pos: [0.058, 0.52, 0.225], rot: [0, 0, -10], color: LABIO, espejo: true, contorno: 0.8 },
+    { en: 'labios', forma: { tipo: 'elipsoide', r: [0.05, 0.035, 0.04] }, pos: [0.13, 0.495, 0.19], rot: [0, 30, -25], color: LABIO_OSC, espejo: true, contorno: 0.6 },
+    { en: 'labios', forma: { tipo: 'elipsoide', r: [0.022, 0.01, 0.01], seg: [8, 5] }, pos: [0.065, 0.54, 0.282], color: BRILLO, espejo: true, contorno: 0 },
     { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.135, 0.056, 0.065] }, pos: [0, 0.465, 0.23], color: LABIO, contorno: 0.8 },
     { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.03, 0.01, 0.01], seg: [8, 5] }, pos: [0.045, 0.465, 0.294], color: BRILLO, contorno: 0 },
 

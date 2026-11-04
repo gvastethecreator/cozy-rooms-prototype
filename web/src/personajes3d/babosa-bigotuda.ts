@@ -1,7 +1,7 @@
 // Babosa Bigotuda: babosa amarilla con forma de pera, ojos en tallos y un bigote enorme y orgulloso, con las
 // puntas enruladas. Atrás, la cola de babosa y un espiral. Hoja: assets/personajes/babosa-bigotuda/fuente.webp.
-// El cuerpo es cabeza y cuerpo a la vez; cadera en el origen. Los ojos son esferas 3D; un lienzo transparente
-// delante pinta las pupilas y los párpados. La boca es 3D: el labio de abajo baja al hablar.
+// El cuerpo es cabeza y cuerpo a la vez; cadera en el origen. Los ojos son esferas 3D en tallos que se bambolean;
+// cada uno lleva su ventana de la cara, que pinta pupila y párpado. La boca es 3D: el labio de abajo baja al hablar.
 import type { Descripcion, Pieza, V3 } from './armador';
 import type { Expresion } from './cara';
 import { envolvente } from './animacion';
@@ -51,6 +51,7 @@ const dedos = (en: string, x: number, y: number, z: number, r: number): Pieza[] 
 }));
 
 export default {
+  anda: 'desliza', // de pie se apoya en el piso y avanza como una babosa
   caracter: {
     giroMax: 0.8, ritmo: 1.2, respira: 0.02, manos: 'mano', apertura: 0.36,
     escucha: { ladeo: 0.08, parpado: 0.55, ceja: 0 },
@@ -66,7 +67,10 @@ export default {
       },
     },
   },
-  cara: { en: 'cabeza', pos: [0, OJO_Y, OJO_Z + OJO_R + 0.004], t: VENTANA, pintar: ojos },
+  cara: {
+    en: 'cabeza', pos: [0, OJO_Y, OJO_Z + OJO_R + 0.004], t: VENTANA, pintar: ojos,
+    ventanas: [{ en: 'talloI.0', pos: [OJO_X, OJO_Y, OJO_Z + OJO_R], t: [0.17, 0.17], sobre: { centro: [OJO_X, OJO_Y, OJO_Z], r: [OJO_R + 0.002, OJO_R + 0.002, OJO_R + 0.002] }, espejo: true }],
+  },
   articulaciones: {
     torso: { padre: null, en: [0, 0.02, 0] },
     cabeza: { padre: 'torso', en: [0, 0.06, 0] },
@@ -77,6 +81,7 @@ export default {
     piernaI: { padre: null, en: [0.18, 0.05, 0.25], espejo: true },
   },
   cadenas: [
+    { nombre: 'tallo', en: 'cabeza', espejo: true, puntos: [[0.06, 0.4, 0.02], [OJO_X, OJO_Y, OJO_Z]], huesos: 1, r: [0.028, 0.026], color: AMARILLO, mueve: { tipo: 'cuelga', amplitud: 0.12, ritmo: 2 } },
     { nombre: 'bigote', en: 'cabeza', espejo: true, puntos: [[0.015, 0.428, 0.222], [0.11, 0.408, 0.196], [0.22, 0.42, 0.13]], mueve: { tipo: 'cuelga', amplitud: 0.12, ritmo: 3 } },
   ],
   piezas: [
@@ -86,9 +91,8 @@ export default {
     { en: 'cabeza', forma: { tipo: 'tubo', puntos: ESPIRAL, r: 0.008 }, color: '#8c9010', contorno: 0 },
 
     // Ojos en tallos: el párpado de arriba es fijo; el lienzo pinta el resto.
-    { en: 'cabeza', forma: { tipo: 'capsula', de: [0.06, 0.4, 0.02], a: [OJO_X, 0.6, OJO_Z], r: 0.028 }, color: AMARILLO, espejo: true },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [OJO_R, OJO_R, OJO_R] }, pos: [OJO_X, OJO_Y, OJO_Z], color: '#fbfbf3', espejo: true },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [OJO_R + 0.004, OJO_R + 0.004, OJO_R + 0.004], arriba: 0.3 }, pos: [OJO_X, OJO_Y, OJO_Z], rot: [25, 0, 0], color: AMARILLO, espejo: true, contorno: 0.7 },
+    { en: 'talloI.0', forma: { tipo: 'elipsoide', r: [OJO_R, OJO_R, OJO_R] }, pos: [OJO_X, OJO_Y, OJO_Z], color: '#fbfbf3', espejo: true },
+    { en: 'talloI.0', forma: { tipo: 'elipsoide', r: [OJO_R + 0.004, OJO_R + 0.004, OJO_R + 0.004], arriba: 0.3 }, pos: [OJO_X, OJO_Y, OJO_Z], rot: [25, 0, 0], color: AMARILLO, espejo: true, contorno: 0.7 },
 
     // Bigote: el nudo del medio (las mitades van en sus cadenas).
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.06, 0.055, 0.045] }, pos: [0, 0.43, 0.225], color: CAFE },

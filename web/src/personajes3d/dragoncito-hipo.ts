@@ -11,11 +11,11 @@ const CUERPO: V3 = [0, 0.13, 0], RB: V3 = [0.165, 0.155, 0.15];
 
 const OJOS: EstiloCara = { piel: TURQUESA, trazo: 0.03, ojos: { x: 0.215, y: 0.5, r: [0.115, 0.165], pupila: 0.5 } };
 
-/** Ojos con el pintor común. Con hipo (ceja > 2, ver el gesto), chispitas que saltan a los costados del hocico. */
+/** Ojos con el pintor común. Con hipo (`propio`, ver el gesto), chispitas que saltan a los costados del hocico. */
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   pintarCara(OJOS, g, w, h, e);
-  if (e.ceja <= 2) return;
-  const k = Math.min(1, Math.max(0, e.ceja - 3));
+  if (e.propio <= 0) return;
+  const k = e.propio;
   for (const [x, y, s, c] of [[0.1, 0.85, 1, '#ffb020'], [0.9, 0.8, 0.8, '#ffe14a'], [0.18, 0.55, 0.6, '#ff7a1a'], [0.84, 0.45, 0.7, '#ffb020']] as const) {
     const cx = w * (x + (x < 0.5 ? -0.05 : 0.05) * k), cy = h * (y - 0.25 * k), r = w * 0.06 * s * (1 - k * 0.5);
     g.fillStyle = c; g.beginPath();
@@ -37,6 +37,7 @@ const lomo = (c: V3, r: V3, a: number): [V3, V3] => {
 
 const COLA: V3[] = [[0, 0.05, -0.12], [0.03, 0.02, -0.25], [0.08, 0.03, -0.36], [0.13, 0.09, -0.42]];
 const RAIZ_ALA: V3 = [0.1, 0.22, -0.11];
+const LLAMA: V3 = [0, 0.41, 0.3];
 
 const dedos = (en: string, x: number, y: number, z: number, r: number): Pieza[] => [0.026, 0, -0.026].map((dx): Pieza => ({
   en, forma: { tipo: 'elipsoide', r: [r, r * 0.9, r * 1.1], seg: [8, 6] }, pos: [x + dx, y, z], color: TURQUESA, espejo: true, contorno: 0.6,
@@ -53,7 +54,8 @@ export default {
       mover(u, p) {
         const golpe = envolvente(u, 0.05, 0.14, 0.26, 0.5);
         p.rebote += 0.045 * golpe; p.cabeceo -= 0.16 * golpe; p.boca = Math.max(p.boca, 0.55 * golpe);
-        p.parpado = Math.max(p.parpado, golpe); p.ceja += 3 * envolvente(u, 0.08, 0.12, 0.85, 1) + u;
+        p.parpado = Math.max(p.parpado, golpe);
+        if (envolvente(u, 0.08, 0.12, 0.85, 1) > 0.3) p.propio = Math.max(p.propio, u);
         for (const b of p.brazo) { b.alza += 0.35 * golpe; b.codo += 0.3 * golpe; }
       },
     },
@@ -63,6 +65,8 @@ export default {
     torso: { padre: null, en: [0, 0.02, 0] },
     cabeza: { padre: 'torso', en: [0, 0.28, 0] },
     mandibula: { padre: 'cabeza', en: [0, 0.38, 0.1] },
+    // Llamarada: crece con la boca (al hablar, con el hipo). Apagada, se esconde adentro del hocico.
+    llama: { padre: 'cabeza', en: LLAMA, sigue: { canal: 'boca', de: [0, 0, 0] } },
     brazoI: { padre: 'torso', en: [0.14, 0.22, 0.04], espejo: true },
     antebrazoI: { padre: 'brazoI', en: [0.19, 0.13, 0.1], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.13, 0.085, 0.205], espejo: true },
@@ -85,6 +89,8 @@ export default {
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.085, 0.03, 0.1] }, pos: [0, 0.38, 0.23], color: '#6a1624', contorno: 0 },
     { en: 'cabeza', forma: { tipo: 'capsula', de: [0.05, 0.375, 0.31], a: [0.05, 0.345, 0.31], r: 0.009, r2: 0.002 }, color: '#ffffff', contorno: 0.4 },
     { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.092, 0.035, 0.11] }, pos: [0, 0.36, 0.22], color: TURQUESA },
+    { en: 'llama', forma: { tipo: 'capsula', de: LLAMA, a: [0, 0.44, 0.6], r: 0.06, r2: 0.012 }, color: '#ff8a1e', contorno: 0.6 },
+    ...[1, -1].map((l): Pieza => ({ en: 'llama', forma: { tipo: 'capsula', de: [l * 0.02, 0.41, 0.4], a: [l * 0.07, 0.46, 0.54], r: 0.03, r2: 0.006 }, color: '#ffe14a', contorno: 0.5 })),
     { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.055, 0.012, 0.06] }, pos: [0, 0.39, 0.25], color: '#f2738c', contorno: 0 },
 
     // Gorro de aviador con antiparras sobre la frente.

@@ -91,7 +91,7 @@ export default {
       },
     },
   },
-  cara: { en: 'cabeza', pos: [0, CY, 0.2], t: [0.5, 0.5], sobre: { centro: [0, CY, 0], r: [R * 1.12, R * 1.12, R] }, pintar: cara },
+  cara: { en: 'cabeza', pos: [0, CY, 0.2], t: [0.5, 0.5], sobre: { centro: [0, CY, 0], r: [R, R, R] }, pintar: cara },
   articulaciones: {
     torso: { padre: null, en: [0, 0.03, 0] },
     cabeza: { padre: 'torso', en: [0, 0.08, 0] },

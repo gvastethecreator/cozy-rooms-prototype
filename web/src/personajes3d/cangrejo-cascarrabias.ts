@@ -1,9 +1,8 @@
 // Cangrejo Cascarrabias: cangrejo rojo con pinzas gigantes en alto que no paran de chasquear, ojos en tallos con
 // cejas gruesas y ceño fruncido. Hoja: assets/personajes/cangrejo-cascarrabias/fuente.webp. Cadera en el origen.
 //
-// Los ojos van en la punta de los tallos, lejos de la boca: la ventana de la cara se curva sobre un elipsoide
-// alto e invisible que pasa justo por delante de los dos ojos y de la boca. Lo que queda entre medio es
-// transparente, así que de frente se ven ojos, cejas y boca pintados, y de costado no flota nada.
+// Los ojos van en la punta de los tallos, que se bambolean (cadenas que cuelgan): cada ojo es una ventana de la
+// cara sobre su bola, en el hueso de su tallo, y la boca otra sobre el caparazón. Las tres salen del mismo lienzo.
 import type { Descripcion, Pieza, V3 } from './armador';
 import { envolvente } from './animacion';
 import type { Expresion } from './cara';
@@ -79,6 +78,10 @@ export default {
     giroMax: 0.8, ritmo: 1.5, respira: 0.015, manos: 'ninguna',
     escucha: { ladeo: 0.06, parpado: 0.45, ceja: 0.2 },
     reposo: { parpado: 0.18, ceja: -0.3 },
+    // Al hablar, las pinzas en alto suben y bajan a destiempo, como quien discute (no tiene manos en las rodillas).
+    gestoHabla(t, p) {
+      for (const i of [0, 1] as const) { const f = Math.sin(t * 4.2 + i * 2.4); p.brazo[i].alza += 0.18 + 0.16 * f; p.brazo[i].codo -= 0.12 * f; }
+    },
     // Berrinche: levanta las pinzas, las sacude y frunce todavía más.
     gestoPropio: {
       duracion: 1.4,
@@ -91,7 +94,10 @@ export default {
   },
   cara: {
     en: 'cabeza', pos: [0, ARRIBA - ALTO / 2, 0.2], t: [ANCHO, ALTO], pintar: cara,
-    sobre: { centro: [0, 0.3, -0.07], r: [0.5, 0.5, 0.32] },
+    ventanas: [
+      { en: 'talloI.0', pos: [OJO[0], OJO[1] + 0.03, 0.14], t: [0.2, 0.24], sobre: { centro: OJO, r: [0.074, 0.076, 0.069] }, espejo: true },
+      { en: 'cabeza', pos: [0, 0.33, 0.2], t: [0.2, 0.1], sobre: { centro: [0, 0.24, 0], r: [0.235, 0.215, 0.2] } },
+    ],
   },
   articulaciones: {
     torso: { padre: null, en: [0, 0.02, 0] },
@@ -102,6 +108,8 @@ export default {
     piernaI: { padre: null, en: [0.15, 0.05, 0.24], espejo: true },
   },
   cadenas: [
+    // Tallos de los ojos: se quedan atrás cuando se mueve la cabeza y vuelven rebotando.
+    { nombre: 'tallo', en: 'cabeza', espejo: true, puntos: [[0.05, 0.38, 0.06], OJO], huesos: 1, r: [0.019, 0.019], color: ROJO, mueve: { tipo: 'cuelga', amplitud: 0.12, ritmo: 2.2 } },
     // El dedo de abajo de cada pinza: chasquea solo, más rápido cuando habla.
     { nombre: 'pinza', en: 'manoI', espejo: true, puntos: [enPinza(0.07, -0.05), enPinza(-0.1, -0.05)], huesos: 1, mueve: { tipo: 'aletea', amplitud: 0.22, ritmo: 4.5 } },
   ],
@@ -115,9 +123,8 @@ export default {
     verruga(85, 125, 0.03), verruga(110, 175, 0.035), verruga(40, 110, 0.025), verruga(60, 60, 0.02),
 
     // Tallos y ojos: bolita roja con la parte de adelante blanca, donde se pintan pupila y párpado.
-    { en: 'cabeza', forma: { tipo: 'capsula', de: [0.05, 0.38, 0.06], a: [OJO[0], OJO[1] - 0.05, OJO[2] - 0.01], r: 0.019 }, color: ROJO, espejo: true },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.075, 0.077, 0.07] }, pos: OJO, color: ROJO, espejo: true },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.07, 0.072, 0.05] }, pos: [OJO[0], OJO[1], OJO[2] + 0.02], color: BLANCO, espejo: true, contorno: 0 },
+    { en: 'talloI.0', forma: { tipo: 'elipsoide', r: [0.075, 0.077, 0.07] }, pos: OJO, color: ROJO, espejo: true },
+    { en: 'talloI.0', forma: { tipo: 'elipsoide', r: [0.07, 0.072, 0.05] }, pos: [OJO[0], OJO[1], OJO[2] + 0.02], color: BLANCO, espejo: true, contorno: 0 },
 
     // Brazos en alto con pinzas enormes en forma de C, abiertas hacia la cara.
     { en: 'brazoI', forma: { tipo: 'capsula', de: [0.21, 0.22, 0.04], a: [0.33, 0.17, 0.1], r: 0.04 }, color: ROJO, espejo: true },
