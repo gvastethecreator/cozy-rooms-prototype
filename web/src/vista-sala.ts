@@ -472,7 +472,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || dialogo.open) return;
     if (e.key === 'q' || e.key === 'Q') girar(-1);
     if (e.key === 'e' || e.key === 'E') girar(1);
-  });
+  }, { signal: controlesEntrada.signal });
 
   // Solo con ?demo=1: elegir la escena y publicar el próximo mensaje del guion.
   $('.demo').hidden = !demo;

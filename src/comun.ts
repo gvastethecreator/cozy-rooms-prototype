@@ -173,7 +173,10 @@ export async function crearSala(
     datos.perfil,
     datos.tema,
     datos.reglas,
-  );
+  ).catch(async (e) => {
+    await limite.devolver();
+    throw e;
+  });
   if (!r.ok) {
     await limite.devolver(); // un pedido inválido no gasta una de las salas por hora
     return r;

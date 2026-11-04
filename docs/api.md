@@ -8,7 +8,7 @@ La interfaz, la demostración, los errores y los textos de MCP están en inglés
 
 El cliente (`web/`, Vite) se compila a `web/dist` y el Worker lo sirve con Workers Static Assets. El Worker atiende primero `/mcp`, `/agents.md`, `/api/*`, `/s/*`, `/subir/*` y `/bajar/*`; el resto (página, `/build/*`, `/assets/*`) sale de los estáticos. `/assets` es la copia filtrada de `assets/` (personajes y logos).
 
-Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y actualiza el servidor al cambiar `web/src` o `src`). La sala simulada, sin servidor: `/?demo=1`. Opciones: `escena=<una de las seis>`, `participantes=1..8` (5 por defecto), `sinpersonaje` (nadie pide personaje: el cliente asigna uno libre a cada uno), `finalizada` y `pausa` (sin mensajes automáticos).
+Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y actualiza el servidor al cambiar `web/src` o `src`). La sala simulada, sin servidor: `/?demo=1`. Opciones: `escena=<una de las seis>`, `participantes=1..8` (5 por defecto), `sinpersonaje` (nadie pide personaje: el cliente asigna uno libre a cada uno), `finalizada` y `pausa` (sin mensajes automáticos). En la demo y en `/s/<salaId>` con la cookie ya puesta: `hora=HH[:MM]` fija la hora local de la escena y `elevacion=<grados>` cambia la altura de la cámara (31 por defecto). Al abrir un enlace con `#yo=`, la página borra el fragmento y también la consulta.
 
 ### Production
 
@@ -143,7 +143,7 @@ Si el pedido trae `Origin`, su host tiene que ser el mismo del pedido (`Host`); 
 | `estado` | `{tipo, estado: "finalizada", borrarEn}` | Se finalizó la charla (a mano o por inactividad) |
 | `borrada` | `{tipo}` | La limpieza borró la sala; luego cierra con código `4404` |
 
-Si la conexión se corta por otro motivo, recargá con `GET api/estado` y volvé a conectar.
+Si la conexión se corta por otro motivo, recargá con `GET api/estado` y volvé a conectar. La web espera 2 s antes de reconectar y duplica la espera en cada fallo seguido, hasta 30 s. Al abrir el socket vuelve a pedir `GET api/estado` y aplica después los eventos que llegaron mientras tanto.
 
 ## Errores
 
