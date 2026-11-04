@@ -3,26 +3,14 @@
 // z = -5, la sala hacia +z), así el mismo código sirve para las cuatro y todo lo alto se baja con su pared.
 import * as THREE from 'three';
 import {
-  ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, particulas, pecera, reloj, texturaPiso, vapor, ventana,
+  ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, particulas, pecera, reloj, textura, vapor, ventana,
   type Sala,
 } from './comun';
+import { GIROS, marcoDe } from './piezas';
 
 const MADERA = '#8e5a3a', MADERA_OSC = '#6b3f2c', MADERA_CLARA = '#b07a4c', CREMA = '#f0d9b5', VINO = '#8f3340', MOSTAZA = '#c9932f';
 const VERDE = '#3f6b55', VERDE_OSC = '#2f4a3f', VERDE_CLARO = '#6c9a72', AZUL = '#46608a', ROJO = '#c4584f', NOCHE = '#2a1c26';
 const LOMOS = [ROJO, AZUL, MOSTAZA, VERDE_CLARO, CREMA, VINO, '#5c754d', '#8a6a9a'];
-
-/** Marco local de una pared: x a lo largo de la pared, cara interna en z = -5, la sala hacia +z. */
-const GIROS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
-function marcoDe(pared: THREE.Group, giro: number) {
-  const g = new THREE.Group(); g.rotation.y = giro; pared.add(g);
-  return g;
-}
-
-function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
-  const t = texturaPiso(w, h, pintar);
-  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
-  return t;
-}
 
 export function salaDeEstar(): Sala {
   const k = new Kit();

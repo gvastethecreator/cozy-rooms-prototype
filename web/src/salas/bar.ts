@@ -4,40 +4,16 @@
 // interna en z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones.
 import * as THREE from 'three';
 import {
-  ALTO, Kit, Luces, azar, charco, exterior, fino, halo, llamas, lugar, mecer, particulas, reloj, texturaPiso, vapor, ventana,
+  ALTO, Kit, Luces, azar, charco, exterior, fino, halo, llamas, lugar, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
+import { GIROS, letrero, marcoDe } from './piezas';
 
 const MADERA = '#8a5232', MADERA_OSC = '#5c3222', MADERA_CLARA = '#b8804c', LATON = '#d9a640', CREMA = '#f2dfb8';
 const VINO = '#8f2f3a', ROJO = '#c4473f', VERDE = '#3f7a5a', VERDE_CLARO = '#6c9a72', NOCHE = '#2a1a20', ROSA = '#ff5aa0', AMBAR = '#f0a838';
 const METAL = '#b8bcc4';
 
-/** Marco local de una pared: x a lo largo de la pared, cara interna en z = -5, la sala hacia +z. */
-const GIROS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
-function marcoDe(pared: THREE.Group, giro: number) {
-  const g = new THREE.Group(); g.rotation.y = giro; pared.add(g);
-  return g;
-}
-function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
-  const t = texturaPiso(w, h, pintar);
-  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
-  return t;
-}
 const lienzo = (w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void) => new THREE.MeshLambertMaterial({ map: textura(w, h, pintar) });
-
-// Letras de neón de 3 × 5 píxeles.
-const PIXELES: Record<string, string[]> = {
-  B: ['110', '101', '110', '101', '110'], A: ['010', '101', '111', '101', '101'], R: ['110', '101', '110', '101', '101'],
-  O: ['111', '101', '101', '101', '111'], P: ['110', '101', '110', '100', '100'], E: ['111', '100', '110', '100', '111'], N: ['101', '111', '111', '111', '101'],
-};
-/** Letrero de neón sobre una placa oscura que lo sostiene contra la pared. `y` es el borde de arriba. */
-function letrero(k: Kit, padre: THREE.Object3D, texto: string, x: number, y: number, z: number, celda: number, mat: THREE.Material, placa = NOCHE) {
-  const ancho = (texto.length * 4 - 1) * celda, x0 = x - ancho / 2 + celda / 2;
-  k.caja(padre, ancho + celda * 2, celda * 7, 0.03, placa, x, y - celda * 7, z - 0.03);
-  [...texto].forEach((l, li) => PIXELES[l].forEach((fila, f) => [...fila].forEach((c, col) => {
-    if (c === '1') fino(k.caja(padre, celda * 0.86, celda * 0.86, 0.04, mat, x0 + (li * 4 + col) * celda, y - (f + 2) * celda + celda * 0.07, z));
-  })));
-}
 
 export function bar(): Sala {
   const k = new Kit();
@@ -248,7 +224,7 @@ export function bar(): Sala {
   mecer(k, potus, 0.05, 0.5, 'x');
   // Letrero de neón sobre el espejo.
   const neon = k.mat(ROSA, 1.7);
-  letrero(k, n, 'BAR', X0, 2.96, -4.93, 0.076, neon);
+  letrero(k, n, 'BAR', X0, 2.96, -4.93, 0.076, neon, NOCHE);
   // Chapa antigua de cerveza a la izquierda y fotos a la derecha.
   k.caja(n, 0.8, 0.6, 0.03, '#3a2418', -3.9, 1.45, -4.98);
   fino(k.caja(n, 0.72, 0.52, 0.035, lienzo(18, 13, g => {

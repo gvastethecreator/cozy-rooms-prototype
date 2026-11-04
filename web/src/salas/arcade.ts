@@ -4,38 +4,13 @@
 // local (cara interna en z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones.
 import * as THREE from 'three';
 import {
-  ALTO, Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, texturaPiso, ventana,
+  ALTO, Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, ventana,
   type Sala,
 } from './comun';
+import { GIROS, letrero, marcoDe } from './piezas';
 
 const NOCHE = '#1c1a30', PANEL = '#3a3670', ROSA = '#ff5aa0', CIAN = '#5ee8f0', AMBAR = '#ffc050', CREMA = '#f4ecd8';
 const METAL = '#b8bcc8';
-
-const GIROS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
-function marcoDe(pared: THREE.Group, giro: number) {
-  const g = new THREE.Group(); g.rotation.y = giro; pared.add(g);
-  return g;
-}
-function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
-  const t = texturaPiso(w, h, pintar);
-  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
-  return t;
-}
-
-const PIXELES: Record<string, string[]> = {
-  A: ['010', '101', '111', '101', '101'], R: ['110', '101', '110', '101', '101'], C: ['011', '100', '100', '100', '011'],
-  D: ['110', '101', '101', '101', '110'], E: ['111', '100', '110', '100', '111'], P: ['110', '101', '110', '100', '100'],
-  L: ['100', '100', '100', '100', '111'], Y: ['101', '101', '010', '010', '010'], I: ['111', '010', '010', '010', '111'],
-  Z: ['111', '001', '010', '100', '111'], S: ['011', '100', '010', '001', '110'],
-};
-/** Letrero de neón en letras de píxeles sobre una placa que lo sostiene. `y` es el borde de arriba. */
-function letrero(k: Kit, padre: THREE.Object3D, texto: string, x: number, y: number, z: number, celda: number, mat: THREE.Material) {
-  const ancho = (texto.length * 4 - 1) * celda, x0 = x - ancho / 2 + celda / 2;
-  k.caja(padre, ancho + celda * 2, celda * 7, 0.03, NOCHE, x, y - celda * 7, z - 0.03);
-  [...texto].forEach((l, li) => PIXELES[l].forEach((fila, f) => [...fila].forEach((c, col) => {
-    if (c === '1') fino(k.caja(padre, celda * 0.86, celda * 0.86, 0.04, mat, x0 + (li * 4 + col) * celda, y - (f + 2) * celda + celda * 0.07, z));
-  })));
-}
 
 // ---------------------------------------------------------------- pantallas
 
@@ -269,8 +244,8 @@ export function arcade(): Sala {
   // ---------------------------------------------------------------- norte y oeste: letreros sobre las máquinas
 
   const neonRosa = k.mat(ROSA, 1.7), neonCian = k.mat(CIAN, 1.6), neonAmbar = k.mat(AMBAR, 1.6);
-  letrero(k, paredes.n, 'ARCADE', -1.4, 2.83, -4.93, 0.07, neonRosa);
-  letrero(k, paredes.o, 'PLAY', 1.4, 2.83, -4.93, 0.07, neonCian);
+  letrero(k, paredes.n, 'ARCADE', -1.4, 2.83, -4.93, 0.07, neonRosa, NOCHE);
+  letrero(k, paredes.o, 'PLAY', 1.4, 2.83, -4.93, 0.07, neonCian, NOCHE);
   // Estrella y rayo de neón para cerrar cada pared.
   for (const [pared, x] of [[paredes.n, 1.45], [paredes.o, -1.45]] as const) {
     k.caja(pared, 0.5, 0.5, 0.03, NOCHE, x, 2.33, -4.98);
@@ -381,7 +356,7 @@ export function arcade(): Sala {
       fino(k.caja(s, 0.06, 0.02, 0.01, NOCHE, x, y + 0.13, -4.765));
     }
   }
-  letrero(k, s, 'PRIZES', XM, 2.95, -4.93, 0.055, neonCian);
+  letrero(k, s, 'PRIZES', XM, 2.95, -4.93, 0.055, neonCian, NOCHE);
   // Contador de tickets: números rojos que suben y una tira que sale.
   const lienzoTickets = document.createElement('canvas'); lienzoTickets.width = 24; lienzoTickets.height = 8;
   const texTickets = new THREE.CanvasTexture(lienzoTickets);

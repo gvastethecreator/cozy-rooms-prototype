@@ -16,7 +16,8 @@ export type Sala = {
   fondo: string;
   asientos: Lugar[];
   paredes: Pared[];
-  animar(t: number, movimiento: boolean): void;
+  /** `poco`: calidad baja automática, la mitad de las partículas. */
+  animar(t: number, movimiento: boolean, poco: boolean): void;
   finalizar(si: boolean): void;
 };
 
@@ -50,7 +51,7 @@ export function exterior(h: Hora) {
 
 // ---------------------------------------------------------------- kit
 
-export type Cuadro = { t: number; dt: number; mov: boolean; fin: boolean; hora: Hora };
+export type Cuadro = { t: number; dt: number; mov: boolean; fin: boolean; poco: boolean; hora: Hora };
 type Animador = (c: Cuadro) => void;
 
 export class Kit {
@@ -125,11 +126,11 @@ export class Kit {
     return o;
   }
   cada(fn: Animador) { this.animadores.push(fn); }
-  animar(t: number, mov: boolean) {
+  animar(t: number, mov: boolean, poco = false) {
     const dt = Math.min(0.1, Math.max(0, t - (this.previo || t)));
     this.previo = t;
     this.hora = momento(horaLocal());
-    const c: Cuadro = { t, dt, mov, fin: this.fin, hora: this.hora };
+    const c: Cuadro = { t, dt, mov, fin: this.fin, poco, hora: this.hora };
     for (const fn of this.animadores) fn(c);
   }
   /** Marca objetos que se mueven o cambian de visibilidad: no se funden con lo estático. */
@@ -171,7 +172,7 @@ export class Kit {
     this.fundir(this.grupo, 0);
     return {
       escena, grupo: this.grupo, fondo, asientos, paredes: this.paredes,
-      animar: (t, mov) => this.animar(t, mov),
+      animar: (t, mov, poco) => this.animar(t, mov, poco),
       finalizar: si => { this.fin = si; },
     };
   }
@@ -180,7 +181,8 @@ export class Kit {
 /** Sin sombra propia: piezas finas que solo ensucian el mapa de sombras. */
 export const fino = (m: THREE.Mesh) => { m.castShadow = false; return m; };
 
-export function texturaPiso(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void) {
+/** Textura de píxeles pintada a mano; `repetir` la vuelve un mosaico. */
+export function textura(w: number, h: number, pintar: (g: CanvasRenderingContext2D) => void, repetir?: [number, number]) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   pintar(c.getContext('2d')!);
@@ -188,6 +190,7 @@ export function texturaPiso(w: number, h: number, pintar: (g: CanvasRenderingCon
   t.magFilter = t.minFilter = THREE.NearestFilter;
   t.colorSpace = THREE.SRGBColorSpace;
   t.generateMipmaps = false;
+  if (repetir) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repetir); }
   return t;
 }
 
@@ -349,9 +352,9 @@ export function particulas(k: Kit, padre: THREE.Object3D, n: number, o: ConfigPa
   const rnd = azar(n * 7919 + o.tam * 1e4);
   const azares = Array.from({ length: n }, () => [rnd(), rnd(), rnd()] as const);
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Vector3(), mtx = new THREE.Matrix4();
-  k.cada(({ t, mov, fin, hora }) => {
-    // Movimiento reducido: un tercio de las partículas, a un tercio de velocidad.
-    const base = mov ? n : Math.ceil(n / 3);
+  k.cada(({ t, mov, fin, poco, hora }) => {
+    // Movimiento reducido: un tercio de las partículas, a un tercio de velocidad. Calidad baja: la mitad.
+    const base = (mov ? n : Math.ceil(n / 3)) * (poco ? 0.5 : 1);
     const cuantas = Math.round(base * (o.densidad ? o.densidad(hora) : 1) * (fin ? 0.3 : 1));
     const tt = mov ? t : t * 0.33;
     for (let i = 0; i < cuantas; i++) {
@@ -413,35 +416,47 @@ export function ventana(k: Kit, padre: THREE.Object3D, o: OpcionesVentana) {
   // Astro: sol de día, luna de noche, cruzando según la hora.
   const astro = new THREE.MeshBasicMaterial({ color: '#fff4c8' });
   const disco = k.vivo(capa(h * 0.13, h * 0.13, 0, cy, 0.008, astro));
-  const estrellas = Array.from({ length: 9 }, () => capa(0.035, 0.035, (rnd() - 0.5) * w * 0.9, y0 + h * (0.55 + rnd() * 0.4), 0.007, new THREE.MeshBasicMaterial({ color: '#fff8e0' })));
+  // Estrellas: una sola malla de instancias; titilan escondiendo la suya.
+  const estrellas = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.035, 0.035), new THREE.MeshBasicMaterial({ color: '#fff8e0' }), 9);
+  const posEstrellas = Array.from({ length: 9 }, () => new THREE.Vector3((rnd() - 0.5) * w * 0.9, y0 + h * (0.55 + rnd() * 0.4), 0.007));
+  estrellas.frustumCulled = false; g.add(estrellas);
   const paisaje = o.paisaje ?? 'colinas';
-  const siluetas: THREE.Mesh[] = [];
-  const luces: THREE.Mesh[] = [];
+  // Ventanitas encendidas: se juntan en una sola malla al final.
+  const luces: THREE.BufferGeometry[] = [];
+  const luz = (ancho: number, alto: number, x: number, y: number, z: number) => luces.push(new THREE.PlaneGeometry(ancho, alto).translate(x, y, z));
   if (paisaje === 'ciudad') {
     for (let x = -w / 2; x < w / 2;) {
       const bw = 0.12 + rnd() * 0.18, bh = h * (0.18 + rnd() * 0.32);
       const bx = Math.min(x + bw / 2, w / 2 - bw / 2);
-      siluetas.push(capa(bw, bh, bx, y0 + bh / 2, 0.01, lejos));
-      for (let j = 0; j < 3; j++) if (rnd() < 0.55) luces.push(capa(0.03, 0.035, bx + (rnd() - 0.5) * bw * 0.6, y0 + bh * (0.25 + rnd() * 0.6), 0.012, new THREE.MeshBasicMaterial({ color: '#ffd27a' })));
+      capa(bw, bh, bx, y0 + bh / 2, 0.01, lejos);
+      for (let j = 0; j < 3; j++) if (rnd() < 0.55) luz(0.03, 0.035, bx + (rnd() - 0.5) * bw * 0.6, y0 + bh * (0.25 + rnd() * 0.6), 0.012);
       x += bw + 0.02;
     }
   } else {
     // Colinas en escalones y una línea de árboles cercanos.
     for (let i = 0; i < 5; i++) {
       const cw = w * (0.35 + rnd() * 0.35), ch = h * (0.14 + rnd() * 0.12);
-      siluetas.push(capa(cw, ch, (rnd() - 0.5) * (w - cw), y0 + ch / 2, 0.01, lejos));
+      capa(cw, ch, (rnd() - 0.5) * (w - cw), y0 + ch / 2, 0.01, lejos);
     }
     const casas = paisaje === 'colinas' ? 2 : 0;
     for (let i = 0; i < casas; i++) {
       const hx = (rnd() - 0.5) * w * 0.7, hy = y0 + h * 0.2;
-      siluetas.push(capa(0.13, 0.09, hx, hy, 0.011, cerca));
-      luces.push(capa(0.035, 0.035, hx + 0.02, hy, 0.013, new THREE.MeshBasicMaterial({ color: '#ffcf70' })));
+      capa(0.13, 0.09, hx, hy, 0.011, cerca);
+      luz(0.035, 0.035, hx + 0.02, hy, 0.013);
     }
     for (let x = -w / 2 + 0.06; x < w / 2; x += 0.1 + rnd() * 0.16) {
-      const th = h * (0.1 + rnd() * (paisaje === 'jardin' ? 0.3 : 0.16));
-      siluetas.push(capa(0.1 + rnd() * 0.08, th, x, y0 + th / 2, 0.014, cerca));
+      const th = h * (0.1 + rnd() * (paisaje === 'jardin' ? 0.3 : 0.16)), tw = 0.1 + rnd() * 0.08;
+      if (paisaje !== 'jardin') { capa(tw, th, x, y0 + th / 2, 0.014, cerca); continue; }
+      // Jardín: copa redonda u ovalada sobre un tronco fino, para que no parezca ciudad.
+      const rx = tw * 0.85, ry = Math.min(th * 0.5, rx * 1.8), cy = y0 + th - ry;
+      capa(0.025, cy - y0, x, (y0 + cy) / 2, 0.013, cerca);
+      const copa = new THREE.Mesh(new THREE.CircleGeometry(1, 8), cerca);
+      copa.scale.set(rx, ry, 1); copa.position.set(x, cy, 0.014); g.add(copa);
     }
   }
+  const ventanitas = luces.length ? k.vivo(new THREE.Mesh(mergeGeometries(luces), new THREE.MeshBasicMaterial({ color: paisaje === 'ciudad' ? '#ffd27a' : '#ffcf70' }))) : null;
+  if (ventanitas) g.add(ventanitas);
+  luces.forEach(l => l.dispose());
 
   // Vidrio: reflejo diagonal tenue que delata el cristal.
   const brilloVidrio = aditivo('#ffffff', 0.08);
@@ -518,7 +533,8 @@ export function ventana(k: Kit, padre: THREE.Object3D, o: OpcionesVentana) {
   }
 
   const cAstro = new THREE.Color();
-  k.vivo(...estrellas, ...luces);
+  k.vivo(estrellas);
+  const mEstrella = new THREE.Matrix4(), cero = new THREE.Matrix4().makeScale(0, 0, 0);
   k.cada(({ t, mov, fin, hora }) => {
     const col = exterior(hora);
     cielo.color.copy(col.cielo); horizonte.color.copy(col.horizonte);
@@ -529,8 +545,12 @@ export function ventana(k: Kit, padre: THREE.Object3D, o: OpcionesVentana) {
     disco.position.set((u - 0.5) * w * 0.8, y0 + h * (0.35 + Math.sin(u * Math.PI) * 0.5), 0.008);
     astro.color.copy(deDia ? mezcla(C('#ffb060'), C('#fff6d8'), 1 - hora.dorado, cAstro) : cAstro.set('#e8ecff'));
     disco.visible = disco.position.y < y1 - h * 0.07 && disco.position.y > y0 + h * 0.2;
-    estrellas.forEach((e, i) => { e.visible = hora.noche > 0.6 && (!mov || Math.sin(t * 1.3 + i * 2.1) > -0.7); });
-    luces.forEach(l => { l.visible = hora.noche > 0.4 || hora.dorado > 0.6; });
+    estrellas.visible = hora.noche > 0.6;
+    if (estrellas.visible) {
+      posEstrellas.forEach((p, i) => estrellas.setMatrixAt(i, !mov || Math.sin(t * 1.3 + i * 2.1) > -0.7 ? mEstrella.makeTranslation(p) : cero));
+      estrellas.instanceMatrix.needsUpdate = true;
+    }
+    if (ventanitas) ventanitas.visible = hora.noche > 0.4 || hora.dorado > 0.6;
     for (const mat of hazMats) mat.visible = hora.dia > 0.02;
     hazMats.forEach((mat, i) => {
       mat.opacity = (i ? 0.32 : 0.1) * hora.dia * (fin ? 0.5 : 1);
