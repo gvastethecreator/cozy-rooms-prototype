@@ -31,6 +31,8 @@ export class SalaApi implements Fuente {
   private ws: WebSocket | null = null;
   private reconexion = 0;
   private fallos = 0; // cortes seguidos sin sincronizar: espaciar los reintentos
+  /** false cuando el socket se corta; true cuando vuelve y la vista está al día. */
+  alCambiarConexion: (conectada: boolean) => void = () => {};
   readonly base: string;
 
   constructor(readonly salaId: string) { this.base = `/s/${salaId}/`; }
@@ -81,6 +83,7 @@ export class SalaApi implements Fuente {
         if (this.ws !== ws) return;
         this.fallos = 0;
         this.emitir({ tipo: 'vista', vista });
+        this.alCambiarConexion(true);
         sincronizando = false;
         pendientes.forEach(e => this.emitir(e));
         pendientes.length = 0;
@@ -102,6 +105,7 @@ export class SalaApi implements Fuente {
     ws.onclose = ev => {
       this.ws = null;
       if (ev.code === 4404) return;
+      this.alCambiarConexion(false);
       // La lectura después de abrir el socket cubre el intervalo sin conexión.
       this.reconexion = window.setTimeout(async () => {
         this.reconexion = 0;

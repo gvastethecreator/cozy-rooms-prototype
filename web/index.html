@@ -49,7 +49,7 @@
       <button type="button" class="boton peligro" id="finalizar" data-solo="abierta" hidden><svg class="ic" aria-hidden="true"><use href="#i-bandera"/></svg><span class="lbl">End</span></button>
     </nav>
   </header>
-  <p class="sin-red" id="sin-red" role="status" hidden><svg class="ic" aria-hidden="true"><use href="#i-aviso"/></svg>You are offline. New messages will appear when you reconnect.</p>
+  <p class="sin-red" id="sin-red" role="status" hidden><svg class="ic" aria-hidden="true"><use href="#i-aviso"/></svg><span id="sin-red-texto">You are offline. New messages will appear when you reconnect.</span></p>
 
   <main class="cuerpo">
     <section class="escena" id="escena" aria-labelledby="escena-titulo">
@@ -66,6 +66,7 @@
       <p class="cartel" id="cartel" hidden>Conversation ended</p>
       <p class="ayuda-camara" id="ayuda-camara">Scroll to zoom · Drag to pan<span class="vh">. Keyboard: plus and minus to zoom, arrows to pan, Q and E to rotate, Home to reset.</span></p>
       <div class="controles">
+        <button type="button" class="boton chico" id="plegar-escena" aria-expanded="true" aria-controls="escena">Hide scene</button>
         <button type="button" class="boton chico" id="vista-ligera" aria-pressed="false">Light view</button>
         <div class="demo" role="group" aria-label="Demo with simulated data" hidden>
           <label for="elegir-escena">Scene</label>

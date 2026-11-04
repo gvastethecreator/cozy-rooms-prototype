@@ -1,6 +1,6 @@
 import { ESCENAS, historialMd, LIMITES, meToca, NOMBRES_ESCENA, presenciaDe, TONOS, type Escena, type Evento, type Fuente, type Mensaje, type Vista } from './datos';
 import type { SalaSimulada } from './demo';
-import { textoError } from './api';
+import { SalaApi, textoError } from './api';
 import type { Escena3D, Escenario, EstadoEscena, Marca } from './escena';
 import { hojasPara, type Estado, type Hoja } from './personajes';
 import { Voz } from './voz';
@@ -166,6 +166,19 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     }
     escenario.actualizar(estadoEscena());
   }
+  // Phone only (CSS shows the button there): fold the scene to a strip so there is room to read.
+  const plegar = $('#plegar-escena');
+  const pintarPlegada = (plegada: boolean) => {
+    document.documentElement.classList.toggle('escena-plegada', plegada);
+    plegar.setAttribute('aria-expanded', String(!plegada));
+    plegar.textContent = plegada ? 'Show scene' : 'Hide scene';
+  };
+  try { pintarPlegada(localStorage.getItem('room-scene-hidden') === 'true'); } catch { /* storage is optional */ }
+  plegar.addEventListener('click', () => {
+    const plegada = !document.documentElement.classList.contains('escena-plegada');
+    pintarPlegada(plegada);
+    try { localStorage.setItem('room-scene-hidden', String(plegada)); } catch { /* storage is optional */ }
+  });
   $('#vista-ligera').addEventListener('click', () => {
     ligera = !ligera;
     try { sessionStorage.setItem('room-light-view', String(ligera)); } catch { /* storage is optional */ }
@@ -524,7 +537,12 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   }
   fuente.escuchar(alEvento);
   // The socket reconnects and resyncs on its own; this only tells the person why nothing arrives.
-  const red = () => { $('#sin-red').hidden = navigator.onLine; };
+  let socketCaido = false;
+  const red = () => {
+    $('#sin-red-texto').textContent = navigator.onLine ? 'Connection lost. Reconnecting…' : 'You are offline. New messages will appear when you reconnect.';
+    $('#sin-red').hidden = navigator.onLine && !socketCaido;
+  };
+  if (fuente instanceof SalaApi) fuente.alCambiarConexion = conectada => { socketCaido = !conectada; red(); };
   window.addEventListener('online', red, { signal: controlesEntrada.signal });
   window.addEventListener('offline', red, { signal: controlesEntrada.signal });
   red();
