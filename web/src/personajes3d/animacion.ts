@@ -1,0 +1,266 @@
+// Animación procedural de los personajes 3D: cuatro estados que se mezclan, gestos sueltos encima, el giro de
+// cabeza y torso hacia quien habla, las cadenas (colas, tentáculos, orejas, alas) y la cara pintada. Todo sale de
+// canales (ángulos y aperturas) que se aplican a los huesos por nombre.
+//
+// Huesos que entiende: torso, cuerpo (lo crea el armador), cabeza, mandibula, brazoI/D, antebrazoI/D, manoI/D,
+// piernaI/D y las cadenas. Los que falten se saltean.
+//
+// Procedencia (mismo dueño, X:\those-moves, commit cd8697f):
+// - `suave` es `smooth` de src/vendor/bf-anim/vec.ts y `envolvente` es `envelope` de src/creator/moves.js.
+// - Las curvas de saludar, asentir y mirar alrededor adaptan POSES.wave, POSES.nod y POSES.look de
+//   src/creator/moves.js (mismas envolventes y frecuencias); allá mueven un humanoide con IK, acá giran huesos.
+// - El giro a saltos del robot (`servo`) sigue la idea de `stepped` del mismo archivo.
+import * as THREE from 'three';
+import type { Descripcion, Modelo, Plantilla } from './armador';
+import { pintarCara, type Expresion } from './cara';
+
+export type Estado = Expresion['estado'];
+export type Gesto = 'saludar' | 'asentir' | 'mirar' | 'propio';
+
+const suave = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
+export const envolvente = (u: number, a: number, b: number, c: number, d: number) => suave((u - a) / (b - a)) * (1 - suave((u - c) / (d - c)));
+const TAU = Math.PI * 2, deg = THREE.MathUtils.degToRad;
+
+type Lado = { alza: number; adelante: number; codo: number; muneca: number };
+export type Canales = {
+  inclina: number; lado: number; gira: number;
+  cabeceo: number; giroCabeza: number; ladeo: number;
+  boca: number; parpado: number; ceja: number; mirada: number;
+  brazo: [Lado, Lado];                       // 0: izquierdo, 1: derecho
+  piernas: number; respira: number; rebote: number;
+  saludo: number; agita: number;             // brazo derecho arriba (0 a 1) y vaivén de la mano
+};
+const lado = (): Lado => ({ alza: 0, adelante: 0, codo: 0, muneca: 0 });
+const vacios = (): Canales => ({ inclina: 0, lado: 0, gira: 0, cabeceo: 0, giroCabeza: 0, ladeo: 0, boca: 0, parpado: 0, ceja: 0, mirada: 0, brazo: [lado(), lado()], piernas: 0, respira: 0, rebote: 0, saludo: 0, agita: 0 });
+
+function sumar(a: Canales, b: Canales, w: number) {
+  for (const k of Object.keys(a) as (keyof Canales)[]) {
+    if (k === 'brazo') for (const i of [0, 1] as const) for (const c of Object.keys(a.brazo[i]) as (keyof Lado)[]) a.brazo[i][c] += b.brazo[i][c] * w;
+    else (a[k] as number) += (b[k] as number) * w;
+  }
+}
+
+/** Sílabas: una mezcla de senos que abre y cierra la boca sin repetirse a la vista. */
+const silabas = (t: number) => Math.max(0, Math.sin(t * 13.1) * 0.6 + Math.sin(t * 7.3 + 1.3) * 0.5 + Math.sin(t * 3.1) * 0.25);
+
+function pose(estado: Estado, t: number, d: Descripcion, semilla: number): Canales {
+  const p = vacios(), fase = semilla % 7, c = d.caracter;
+  const ritmo = estado === 'ausente' ? c.ritmo * 0.55 : estado === 'habla' ? c.ritmo * 1.8 : c.ritmo;
+  p.respira = Math.sin(t * ritmo + fase) * c.respira * (estado === 'ausente' ? 2 : 1);
+  if (estado === 'quieto') {
+    p.parpado = c.reposo.parpado; p.ceja = c.reposo.ceja;
+    p.lado = Math.sin(t * 0.31 + fase) * 0.02;
+    p.cabeceo = Math.sin(t * 0.23 + fase) * 0.03;
+    p.piernas = Math.sin(t * 0.9 + fase) * 0.05;
+  } else if (estado === 'habla') {
+    p.ceja = 0.35; p.parpado = c.reposo.parpado * 0.5;
+    const s = silabas(t);
+    p.boca = c.servo ? Math.round(s * 3) / 3 : Math.min(1, s);
+    p.inclina = 0.07 + Math.sin(t * 1.3) * 0.03;
+    p.cabeceo = Math.sin(t * 5.2) * 0.05 * (0.4 + s);
+    p.ladeo = Math.sin(t * 0.9) * 0.06;
+    p.rebote = Math.abs(Math.sin(t * 5.2)) * 0.008;
+    if (c.manos === 'alas') {
+      // Las dos alas suben y bajan a destiempo, con golpes cortos en las sílabas fuertes.
+      for (const i of [0, 1] as const) {
+        const f = Math.sin(t * 3.4 + i * 2.1);
+        p.brazo[i] = { alza: 0.55 + 0.35 * f, adelante: 0.5 + 0.2 * Math.sin(t * 2.2 + i), codo: 0.5 + 0.3 * Math.max(0, f), muneca: 0.25 * Math.sin(t * 6.8 + i) };
+      }
+    } else if (c.manos === 'mano') {
+      // Una mano abierta que acompaña la frase, como en la hoja; la otra queda en la rodilla.
+      p.brazo[1] = { alza: 0.8 + 0.15 * Math.sin(t * 1.7), adelante: 0.7 + 0.2 * Math.sin(t * 1.1), codo: 1.5 + 0.25 * Math.sin(t * 2.3), muneca: 0.3 * Math.sin(t * 3.1) };
+      p.brazo[0].adelante = 0.08 * Math.sin(t * 1.9);
+    }
+  } else if (estado === 'escucha') {
+    p.parpado = c.escucha.parpado; p.ceja = c.escucha.ceja;
+    p.inclina = 0.06;
+    p.ladeo = c.escucha.ladeo + Math.sin(t * 0.5 + fase) * 0.03;
+    // Asiente solo de vez en cuando: un ciclo de asentir cada ~4 s.
+    const u = ((t + fase) % 4.2) / 1.0;
+    if (u < 1) p.cabeceo += deg(10) * Math.sin(TAU * 2 * u) * envolvente(u, 0, 0.1, 0.85, 1) + deg(3) * envolvente(u, 0, 0.1, 0.85, 1);
+    p.piernas = Math.sin(t * 0.7 + fase) * 0.03;
+  } else {
+    p.parpado = 1; p.ceja = -0.2;
+    p.inclina = 0.16; p.cabeceo = 0.32 + Math.sin(t * ritmo + fase) * 0.04; p.ladeo = 0.14;
+    p.brazo[0].alza = p.brazo[1].alza = -0.05;
+  }
+  return p;
+}
+
+const DURACION: Record<Exclude<Gesto, 'propio'>, number> = { saludar: 1.8, asentir: 1.0, mirar: 2.2 };
+
+function gesto(g: Gesto, u: number, p: Canales, d: Descripcion) {
+  if (g === 'saludar') {
+    // POSES.wave: sube el brazo derecho y agita tres veces. Sin brazos, salta y ladea la cabeza.
+    const e = envolvente(u, 0, 0.18, 0.82, 1), w = Math.sin(TAU * 3 * u) * e;
+    p.saludo = Math.max(p.saludo, e); p.agita += w;
+    if (d.caracter.manos === 'ninguna') { p.rebote += 0.03 * Math.abs(Math.sin(TAU * 1.5 * u)) * e; p.ladeo += deg(10) * w; }
+    p.ladeo += deg(8) * e; p.cabeceo -= deg(4) * e; p.ceja += 0.4 * e; p.boca = Math.max(p.boca, 0.25 * e);
+  } else if (g === 'asentir') {
+    // POSES.nod.
+    const e = envolvente(u, 0, 0.1, 0.85, 1);
+    p.cabeceo += deg(14) * Math.sin(TAU * 2 * u) * e + deg(4) * e;
+  } else if (g === 'mirar') {
+    // POSES.look, sin la visera: gira la cabeza a un lado y al otro y el torso acompaña.
+    const e = envolvente(u, 0, 0.15, 0.85, 1), giro = Math.sin(TAU * Math.min(1, Math.max(0, (u - 0.1) / 0.8)));
+    p.giroCabeza += deg(45) * giro * e; p.gira += deg(14) * giro * e; p.cabeceo -= deg(4) * e; p.mirada += giro * e;
+  } else d.caracter.gestoPropio?.mover(u, p);
+}
+
+const T = { q: new THREE.Quaternion(), qi: new THREE.Quaternion(), r: new THREE.Vector3(), dir: new THREE.Vector3(), e: new THREE.Quaternion() };
+
+export class Animador {
+  private pesos: Record<Estado, number> = { quieto: 1, habla: 0, escucha: 0, ausente: 0 };
+  private gestos: { g: Gesto; inicio: number }[] = [];
+  private proximoGesto = 0;
+  private parpadeo = { proximo: 1.5, inicio: -1 };
+  private mira = { cabeza: 0, torso: 0 };
+  private azar: () => number;
+  private reposo: { torso: number; cabeza: number };
+  /** Resortes de las cadenas que cuelgan (orejas, antenas): ángulo y velocidad en dos ejes. */
+  private resortes: { x: number; vx: number; z: number; vz: number }[];
+  private previo = { cabeceo: 0, ladeo: 0 };
+  /** Ángulo base de las piernas: las estira hacia adelante si el asiento es bajo (lo fija `Personaje3D.sentar`). */
+  piernaBase = 0;
+
+  constructor(private m: Modelo, private d: Descripcion, private pl: Plantilla, private semilla: number) {
+    const j = m.juntas;
+    this.reposo = { torso: j.torso?.position.y ?? 0, cabeza: j.cabeza?.position.y ?? 0 };
+    let s = semilla || 1;
+    this.azar = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+    this.proximoGesto = 3 + this.azar() * 5;
+    this.resortes = pl.cadenas.map(() => ({ x: 0, vx: 0, z: 0, vz: 0 }));
+  }
+
+  private duracion(g: Gesto) { return g === 'propio' ? this.d.caracter.gestoPropio?.duracion ?? 0 : DURACION[g]; }
+
+  gesto(g: Gesto, t: number) { if (this.duracion(g) > 0) this.gestos.push({ g, inicio: t }); }
+
+  /**
+   * `objetivo`: hacia dónde girar, en ángulo local (rad, positivo a su izquierda), o null.
+   * `mov`: sin movimiento reducido. `fin`: la charla terminó y la sala se aquieta.
+   */
+  animar(estado: Estado, t: number, dt: number, mov: boolean, fin: boolean, objetivo: number | null) {
+    const c = this.d.caracter, tt = mov ? t : 0;
+    for (const e of Object.keys(this.pesos) as Estado[]) {
+      const meta = e === estado ? 1 : 0;
+      this.pesos[e] = mov ? this.pesos[e] + (meta - this.pesos[e]) * Math.min(1, dt * 5) : meta;
+    }
+    const p = vacios();
+    for (const e of Object.keys(this.pesos) as Estado[]) if (this.pesos[e] > 0.001) sumar(p, pose(e, tt, this.d, this.semilla), this.pesos[e]);
+
+    // Gestos de reposo propios, con tiempos que no coinciden entre personajes.
+    if (mov && !fin && t > this.proximoGesto) {
+      const propio: Gesto[] = c.gestoPropio ? ['propio', 'propio'] : [];
+      const opciones: Gesto[] = estado === 'quieto' ? ['mirar', 'mirar', ...propio, 'asentir'] : estado === 'escucha' ? ['asentir', ...propio.slice(1)] : [];
+      if (opciones.length) this.gesto(opciones[Math.floor(this.azar() * opciones.length)], t);
+      this.proximoGesto = t + 5 + this.azar() * 8;
+    }
+    this.gestos = this.gestos.filter(x => t - x.inicio < this.duracion(x.g));
+    if (mov) for (const x of this.gestos) gesto(x.g, (t - x.inicio) / this.duracion(x.g), p, this.d);
+
+    // Parpadeo: cada 2 a 5 s, a veces doble.
+    if (mov && estado !== 'ausente') {
+      const b = this.parpadeo;
+      if (t > b.proximo) { b.inicio = t; b.proximo = t + 2 + this.azar() * 3 + (this.azar() < 0.2 ? -1.75 : 0); }
+      const u = (t - b.inicio) / 0.16;
+      if (u >= 0 && u <= 1) p.parpado = Math.max(p.parpado, Math.sin(Math.PI * u));
+    }
+
+    // Girar hacia quien habla: la cabeza hace casi todo, el torso acompaña un poco.
+    const meta = objetivo === null || fin ? 0 : THREE.MathUtils.clamp(objetivo, -c.giroMax, c.giroMax);
+    const k = mov ? Math.min(1, dt * 3.2) : 1;
+    if (c.servo) {
+      // Motor paso a paso: el objetivo salta de a 15° y la cabeza llega rápido.
+      const paso = deg(15), salto = Math.round(meta * 0.7 / paso) * paso;
+      this.mira.cabeza += (salto - this.mira.cabeza) * (mov ? Math.min(1, dt * 10) : 1);
+    } else this.mira.cabeza += (meta * 0.7 - this.mira.cabeza) * k;
+    this.mira.torso += (meta * 0.25 - this.mira.torso) * k * 0.6;
+    p.giroCabeza += this.mira.cabeza;
+    p.gira += this.mira.torso;
+    p.mirada += THREE.MathUtils.clamp(meta * 0.6, -1, 1);
+    this.aplicar(p, estado, tt, mov ? Math.max(dt, 1e-3) : 0);
+  }
+
+  private aplicar(p: Canales, estado: Estado, t: number, dt: number) {
+    const j = this.m.juntas, c = this.d.caracter;
+    j.torso?.rotation.set(p.inclina, p.gira, p.lado);
+    if (j.torso) j.torso.position.y = this.reposo.torso + p.rebote;
+    j.cuerpo?.scale.set(1 + p.respira * 0.6, 1 + p.respira, 1 + p.respira * 0.6);
+    j.cabeza?.rotation.set(p.cabeceo, p.giroCabeza, p.ladeo, 'YXZ');
+    if (j.cabeza) j.cabeza.position.y = this.reposo.cabeza + p.respira * 0.25 * this.pl.alto;
+    j.mandibula?.rotation.set(p.boca * (c.apertura ?? 0.4), 0, 0);
+    // Brazos colgados de la cabeza (la caja de Clanky): se contragiran para que las manos sigan en las rodillas.
+    const contra = this.d.articulaciones.brazoI?.padre === 'cabeza' ? p.giroCabeza * 0.85 : 0;
+    ([['brazoI', 'antebrazoI', 1, 0], ['brazoD', 'antebrazoD', -1, 1]] as const).forEach(([b, a, s, i]) => {
+      const l = p.brazo[i];
+      j[b]?.rotation.set(-l.adelante, -contra, s * l.alza, 'YXZ');
+      j[a]?.rotation.set(-l.codo, 0, s * l.muneca, 'YXZ');
+    });
+    if (p.saludo > 0.001) this.saludar(p.saludo, p.agita);
+    j.piernaI?.rotation.set(this.piernaBase + p.piernas, 0, 0);
+    j.piernaD?.rotation.set(this.piernaBase - p.piernas, 0, 0);
+    this.cadenas(p, estado, t, dt);
+    this.cara(p, estado, t);
+  }
+
+  /**
+   * Saludo: el brazo derecho sale hacia arriba y afuera y el antebrazo apunta al cielo, sea cual sea la pose de
+   * reposo. Las direcciones de reposo salen de los huesos (codo y mano); el giro se mezcla con la pose actual.
+   */
+  private saludar(e: number, agita: number) {
+    const j = this.m.juntas, b = j.brazoD, a = j.antebrazoD, m = j.manoD;
+    if (!b || !a || !m) return;
+    T.dir.set(-0.8, 0.5, 0.3).normalize();
+    b.quaternion.slerp(T.q.setFromUnitVectors(T.r.copy(a.position).normalize(), T.dir), e);
+    const giro = agita * 0.45; // vaivén de la mano alrededor del eje de adelante
+    T.dir.set(-0.15 - Math.sin(giro), Math.cos(giro), 0.15).normalize().applyQuaternion(T.qi.copy(b.quaternion).invert());
+    a.quaternion.slerp(T.q.setFromUnitVectors(T.r.copy(m.position).normalize(), T.dir), e);
+  }
+
+  /** Movimiento secundario: cada hueso de la cadena se dobla un poco más que el anterior. */
+  private cadenas(p: Canales, estado: Estado, t: number, dt: number) {
+    const habla = estado === 'habla' ? 1.6 : estado === 'ausente' ? 0.4 : 1;
+    const empuje = dt > 0 ? { x: (p.cabeceo + p.inclina - this.previo.cabeceo) / dt, z: (p.ladeo + p.giroCabeza + p.gira - this.previo.ladeo) / dt } : { x: 0, z: 0 };
+    this.previo = { cabeceo: p.cabeceo + p.inclina, ladeo: p.ladeo + p.giroCabeza + p.gira };
+    this.pl.cadenas.forEach((c, i) => {
+      const { amplitud: A, ritmo: w, tipo } = c.mueve, n = c.huesos.length, fase = (this.semilla % 13) * 0.5 + (c.lado < 0 && tipo !== 'aletea' ? 1.7 : 0);
+      const r = this.resortes[i];
+      if (tipo === 'cuelga' && dt > 0) {
+        // Resorte amortiguado: la punta se queda atrás cuando la cabeza se mueve y vuelve rebotando.
+        r.vx += (-90 * r.x - 9 * r.vx - empuje.x * 2.5) * dt; r.x = THREE.MathUtils.clamp(r.x + r.vx * dt, -1, 1);
+        r.vz += (-90 * r.z - 9 * r.vz - empuje.z * 2.5 * c.lado) * dt; r.z = THREE.MathUtils.clamp(r.z + r.vz * dt, -1, 1);
+      }
+      c.huesos.forEach((nombre, k) => {
+        const f = (k + 1) / n;
+        let a1 = 0, a2 = 0;
+        if (tipo === 'ondula') {
+          a1 = A * f * Math.sin(w * habla * t - k * 0.9 + fase);
+          a2 = A * 0.7 * f * Math.sin(w * 0.8 * habla * t - k * 0.9 + fase + 2);
+        } else if (tipo === 'aletea') {
+          a1 = A * (k ? 0.45 : 1) * Math.sin(w * habla * t - k * 0.7 + fase);
+        } else {
+          a1 = r.x * f + A * 0.3 * Math.sin(w * t + fase + k);
+          a2 = r.z * f + A * 0.2 * Math.sin(w * 0.7 * t + fase);
+        }
+        this.m.juntas[nombre]?.quaternion.setFromAxisAngle(c.a1, a1).multiply(T.e.setFromAxisAngle(c.a2, a2));
+      });
+    });
+  }
+
+  private cara(p: Canales, estado: Estado, t: number) {
+    const cara = this.m.cara, def = this.d.cara;
+    if (!cara || !def) return;
+    const q = (x: number) => Math.round(x * 4) / 4;
+    const e: Expresion = { boca: q(p.boca), parpado: q(p.parpado), ceja: q(p.ceja), mirada: q(p.mirada), estado, t: estado === 'ausente' ? Math.floor(t * 1.5) : 0 };
+    const clave = `${e.boca}|${e.parpado}|${e.ceja}|${e.mirada}|${e.estado}|${e.t}`;
+    if (clave === cara.clave) return;
+    cara.clave = clave;
+    const { width: w, height: h } = cara.g.canvas;
+    cara.g.clearRect(0, 0, w, h);
+    if (def.pintar) def.pintar(cara.g, w, h, e);
+    else if (def.estilo) pintarCara(def.estilo, cara.g, w, h, e);
+    cara.textura.needsUpdate = true;
+  }
+}
+

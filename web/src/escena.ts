@@ -7,6 +7,7 @@ import { animarCRT, aplicarCRT, crearMaterialCRT } from './crt';
 import { CRT_INICIAL, type AjustesCRT } from './ajustes-crt';
 import { cargarTexturaPersonaje, type TexturaPersonaje } from './texturas-personajes';
 import { PALETA_GLSL, uniformesPaleta, aplicarPaleta } from './procesado';
+import type { Personaje3D } from './personajes3d';
 
 export type Marca = 'ultimo' | 'escuchando' | 'ausente' | null;
 export type Figura = { id: string; nombre: string; agente: string | null; hoja: Hoja; marca: Marca; estado: Estado; yo: boolean };
@@ -24,6 +25,9 @@ function numero(nombre: string, porDefecto: number) {
 }
 
 const CAPA_PERSONAJES = 1;
+/** Personajes 3D hechos con código, en prueba hasta que estén los 38. Su código se carga aparte, solo con la bandera. */
+const PERSONAJES_3D = new URLSearchParams(location.search).has('personajes3d');
+const p3d = PERSONAJES_3D ? await import('./personajes3d') : null;
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
@@ -101,7 +105,7 @@ void main() {
 }`;
 
 type Gesto = { semilla: number; n: number; inicio: number; fin: number; inclina: number; mira: boolean; actual: number };
-type Personaje = { figura: Figura; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; lugar: Lugar | null; brillo: number; placa: HTMLElement; arte: TexturaPersonaje | null; gesto: Gesto };
+type Personaje = { figura: Figura; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; lugar: Lugar | null; brillo: number; placa: HTMLElement; arte: TexturaPersonaje | null; gesto: Gesto; modelo: Personaje3D | null };
 
 export class Escena3D implements Escenario {
   private renderer: THREE.WebGLRenderer;
@@ -143,6 +147,7 @@ export class Escena3D implements Escenario {
   private suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private arrastre: { id: number; x: number; y: number } | null = null;
   private ajustesCRT = { ...CRT_INICIAL };
+  private calor = p3d?.calentar(this.mundo) ?? null;
   movimiento = () => true;
   crt = true;
 
@@ -306,6 +311,7 @@ export class Escena3D implements Escenario {
       p.lugar = this.lugarPara(i);
       p.mesh.visible = !!p.lugar && !!p.arte;
       if (p.lugar) p.mesh.position.copy(p.lugar.pos);
+      p.modelo?.sentar(p.lugar);
       this.pintarPlaca(p);
     });
     const arteActivo = new Set(e.figuras.map(f => f.hoja.id));
@@ -339,6 +345,7 @@ export class Escena3D implements Escenario {
     this.post.dispose();
     this.crtMaterial.dispose();
     this.normalMat.dispose();
+    this.calor?.liberar();
     if (this.sala) this.liberarSala();
     for (const p of this.personajes.values()) this.quitarPersonaje(p);
     for (const textura of this.texturas.values()) void textura.then(t => t.textura.dispose()).catch(() => {});
@@ -351,6 +358,7 @@ export class Escena3D implements Escenario {
 
   private quitarPersonaje(p: Personaje) {
     this.mundo.remove(p.mesh);
+    p.modelo?.liberar();
     p.mesh.geometry.dispose();
     p.mat.dispose();
     p.placa.remove();
@@ -413,14 +421,23 @@ export class Escena3D implements Escenario {
     placa.className = 'placa';
     this.capa.append(placa);
     const semilla = [...f.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
-    const p: Personaje = { figura: f, mesh, mat, lugar: null, brillo: 0, placa, arte: null, gesto: { semilla, n: 0, inicio: 0, fin: 0, inclina: 0, mira: false, actual: 0 } };
-    void this.textura(h).then(arte => {
-      if (this.destruida || this.personajes.get(f.id) !== p) return;
+    const p: Personaje = { figura: f, mesh, mat, lugar: null, brillo: 0, placa, arte: null, gesto: { semilla, n: 0, inicio: 0, fin: 0, inclina: 0, mira: false, actual: 0 }, modelo: null };
+    const vigente = () => !this.destruida && this.personajes.get(f.id) === p;
+    // Con la bandera, un personaje con archivo 3D no descarga su ilustración.
+    void (p3d?.crearPersonaje3D(h.id, semilla) ?? Promise.resolve(null)).then(m => {
+      if (!m) return this.textura(h);
+      if (!vigente()) { m.liberar(); return null; }
+      p.modelo = m;
+      this.mundo.add(m.grupo);
+      m.sentar(p.lugar);
+      return null;
+    }).then(arte => {
+      if (!arte || !vigente()) return;
       p.arte = arte;
       mat.uniforms.uMapa.value = arte.textura;
       mesh.visible = !!p.lugar;
     }).catch(error => {
-      if (this.destruida || this.personajes.get(f.id) !== p) return;
+      if (!vigente()) return;
       placa.textContent = `${f.nombre} · artwork unavailable`;
       console.error(error);
     });
@@ -504,6 +521,7 @@ export class Escena3D implements Escenario {
     this.animarPersonajes(t, dt, mov, haciaCam);
     animarCRT(this.crtMaterial, t, mov, this.crt, this.ajustesCRT);
     this.render();
+    this.calor?.esconder();
     this.ubicarCapa();
   }
 
@@ -536,6 +554,10 @@ export class Escena3D implements Escenario {
     const quienHabla = [...this.personajes.values()].find(p => p.figura.estado === 'habla' && p.lugar);
     for (const p of this.personajes.values()) {
       if (!p.lugar) continue;
+      if (p.modelo) {
+        p.modelo.animar(p.figura.estado, t, dt, mov, fin, quienHabla && quienHabla !== p ? quienHabla.lugar!.pos : null);
+        continue;
+      }
       const f = p.figura, habla = f.estado === 'habla';
       const g = this.gesto(p, t, !fin);
       // Mirar alrededor: en reposo, a veces toma su pose de escucha un momento.
@@ -592,6 +614,8 @@ export class Escena3D implements Escenario {
 
   private render() {
     const r = this.renderer, cam = this.camara;
+    // Contorno 3D: un píxel de la imagen final (240 filas con Soft CRT).
+    p3d?.fijarContorno((cam.top - cam.bottom) / cam.zoom / this.rtPost.height);
     const mats = [...this.personajes.values()].map(p => p.mat);
     cam.layers.enableAll();
     r.setRenderTarget(this.rtColor);
@@ -627,7 +651,8 @@ export class Escena3D implements Escenario {
     const enPantalla = (p: Personaje) => {
       const apoyo = p.mat.uniforms.uApoyo.value as THREE.Vector2;
       const ancho = p.mat.uniforms.uAncho.value as number;
-      v.set((0.5 - apoyo.x) * ancho, apoyo.y * CONFIG.altoReal, 0).applyMatrix4(p.mesh.matrixWorld);
+      if (p.modelo) p.modelo.cima(v);
+      else v.set((0.5 - apoyo.x) * ancho, apoyo.y * CONFIG.altoReal, 0).applyMatrix4(p.mesh.matrixWorld);
       v.project(this.camara);
       if (this.crt) {
         // Invert Shader Boss's curve() so DOM labels follow the glass projection.
