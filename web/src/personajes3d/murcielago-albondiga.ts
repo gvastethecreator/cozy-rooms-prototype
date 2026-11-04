@@ -43,6 +43,7 @@ const dedos = (en: string, x: number, y: number, z: number): Pieza[] => [0.025, 
 }));
 
 export default {
+  anda: 'flota', // de pie vuela, como la mosca
   caracter: {
     giroMax: 1, ritmo: 1.6, respira: 0.025, manos: 'mano',
     escucha: { ladeo: 0.12, parpado: 0.45, ceja: 0 },

@@ -1,6 +1,6 @@
 // Tostadora Filósofa: tostadora cromada con boina, anteojos redondos y bigote. Al hablar, las tostadas saltan.
 // Hoja: assets/personajes/tostadora-filosofa/fuente.webp. La caja es cabeza y cuerpo; cadera en el origen.
-// Las tostadas cuelgan de la `mandibula`, con el eje muy adelante: al abrirse la boca, suben como disparadas.
+// Las tostadas cuelgan de la `mandibula`, que sube derecha con la boca (`sigue`): saltan como disparadas.
 import type { Descripcion, Pieza } from './armador';
 import { pintarCara, type EstiloCara, type Expresion } from './cara';
 import { envolvente } from './animacion';
@@ -48,7 +48,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [0.026, 0, -0.026].m
 
 export default {
   caracter: {
-    giroMax: 0.7, ritmo: 1.2, respira: 0.01, manos: 'mano', apertura: 0.7,
+    giroMax: 0.7, ritmo: 1.2, respira: 0.01, manos: 'mano', apertura: 0,
     escucha: { ladeo: 0.07, parpado: 0.45, ceja: 0.15 },
     reposo: { parpado: 0.12, ceja: 0 },
     // Se toca el bigote y mira para arriba, pensando.
@@ -65,7 +65,8 @@ export default {
   articulaciones: {
     torso: { padre: null, en: [0, 0.02, 0] },
     cabeza: { padre: 'torso', en: [0, 0.05, 0] },
-    mandibula: { padre: 'cabeza', en: [0, 0.455, 0.62] },
+    // Las tostadas saltan derechas hacia arriba al hablar: la mandíbula se traslada, no gira.
+    mandibula: { padre: 'cabeza', en: [0, 0.455, 0], sigue: { canal: 'boca', mueve: [0, 0.2, 0] } },
     brazoI: { padre: 'cabeza', en: [0.272, 0.2, 0.05], espejo: true },
     antebrazoI: { padre: 'brazoI', en: [0.3, 0.1, 0.15], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.17, 0.07, 0.26], espejo: true },

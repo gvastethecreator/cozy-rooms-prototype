@@ -1,6 +1,7 @@
 // Pano: cabeza negra enorme llena de ojos de aro rojo, sobre un cuerpito negro agachado.
 // Hoja: assets/personajes/pano/fuente.webp. Cadera en el origen; el armador lo lleva a la altura común.
-// Los ojos de adelante van pintados en la cara (parpadean y se entornan); los de atrás y los costados son piezas.
+// Los ojos de adelante van pintados en la cara (parpadean y se entornan); los de atrás y los costados son piezas,
+// con un párpado gris en el hueso `parpados`, que sigue al párpado: escondido adentro de la cabeza, sale al cerrarse.
 import type { Descripcion, Pieza, V3 } from './armador';
 import type { Expresion } from './cara';
 
@@ -48,6 +49,7 @@ const ojo3d = (a: number, b: number, s: number): Pieza[] => {
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [s, s * 0.62, 0.02], seg: [12, 6] }, pos: en(-0.012), rot: [b, a, 0], color: BLANCO, contorno: 0 },
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [s * 0.52, s * 0.52, 0.02], seg: [10, 6] }, pos: en(-0.006), rot: [b, a, 0], color: ROJO, contorno: 0 },
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [s * 0.22, s * 0.22, 0.02], seg: [8, 4] }, pos: en(-0.001), rot: [b, a, 0], color: TINTA, contorno: 0 },
+    { en: 'parpados', forma: { tipo: 'elipsoide', r: [s * 1.06, s * 0.68, 0.02], seg: [12, 6] }, pos: en(0.003), rot: [b, a, 0], color: PARPADO, contorno: 0 },
   ];
 };
 
@@ -65,6 +67,8 @@ export default {
   articulaciones: {
     torso: { padre: null, en: [0, 0, 0] },
     cabeza: { padre: 'torso', en: [0, 0.27, 0.01] },
+    // Al 85 % del tamaño los párpados quedan adentro de la cabeza; con el ojo cerrado, sobre los ojos.
+    parpados: { padre: 'cabeza', en: C, sigue: { canal: 'parpado', de: [0.85, 0.85, 0.85] } },
     brazoI: { padre: 'torso', en: [0.1, 0.2, 0.02], espejo: true },
     antebrazoI: { padre: 'brazoI', en: [0.15, 0.1, 0.1], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.1, 0.08, 0.2], espejo: true },

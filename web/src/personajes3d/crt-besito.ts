@@ -67,14 +67,15 @@ export function televisor(t: Tele): { articulaciones: Record<string, Junta>; pie
 
 const CAJA = '#cbc1aa', SOMBRA = '#ada18a';
 const TELE = televisor({ caja: CAJA, sombra: SOMBRA, ancho: 0.58, alto: 0.5 });
-const BOCA_Y = 0.405, LABIO_Z = 0.282;
+const BOCA_Y = 0.405, LABIO_Z = 0.282, CORAZON: V3 = [0, BOCA_Y, 0.25];
+const CORAZON_FORMA: [number, number][] = [[0, -0.05], [-0.045, -0.005], [-0.05, 0.025], [-0.035, 0.045], [-0.015, 0.047], [0, 0.032], [0.015, 0.047], [0.035, 0.045], [0.05, 0.025], [0.045, -0.005]].map(([x, y]) => [x * 1.6, y * 1.6]);
 
 /**
  * Pantalla gris pizarra con dos puntitos de ojos. Los labios son 3D; al hablar se pinta la boca oscura detrás.
- * Párpados rectos al escuchar, arcos al dormir y un corazón que sube cuando tira un beso (ceja > 2, ver el gesto).
+ * Párpados rectos al escuchar y arcos al dormir o mientras tira un beso (`propio`); el corazón es 3D.
  */
 function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
-  const dormido = e.estado === 'ausente', beso = e.ceja > 2 ? e.ceja - 3 : -1;
+  const dormido = e.estado === 'ausente', beso = e.propio > 0;
   const fondo = g.createRadialGradient(w / 2, h * 0.45, 6, w / 2, h / 2, w * 0.7);
   fondo.addColorStop(0, dormido ? '#3a4049' : '#5f6875'); fondo.addColorStop(1, dormido ? '#23272e' : '#3f4650');
   g.fillStyle = fondo; g.fillRect(0, 0, w, h);
@@ -86,7 +87,7 @@ function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresio
   for (const l of [-1, 1]) {
     const cx = w / 2 + l * ox + mx;
     g.lineWidth = w * 0.03; g.fillStyle = TINTA; g.beginPath();
-    if (dormido || e.parpado > 0.85 || beso >= 0) { g.arc(cx, oy - r * 0.5, r * 1.1, 0.2, Math.PI - 0.2); g.stroke(); continue; }
+    if (dormido || e.parpado > 0.85 || beso) { g.arc(cx, oy - r * 0.5, r * 1.1, 0.2, Math.PI - 0.2); g.stroke(); continue; }
     const p = Math.min(0.7, e.parpado);
     g.ellipse(cx, oy, r * 0.85, r * 1.05, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx + r * 0.3, oy - r * 0.4, r * 0.3, 0, Math.PI * 2); g.fill();
@@ -105,13 +106,6 @@ function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresio
     g.fillStyle = '#fff8ee'; g.fillRect(w / 2 - ancho * 0.6, by - alto * 0.75, ancho * 1.2, alto * 0.35);
     g.fillStyle = '#ff8aa0'; g.beginPath(); g.ellipse(w / 2, by + alto * 0.85, ancho * 0.6, alto * 0.4, 0, 0, Math.PI * 2); g.fill();
   }
-  if (beso >= 0) {
-    // Corazón rosa que sube desde los labios y se agranda.
-    const s = w * (0.05 + beso * 0.05), x = w / 2 + w * 0.2 * beso, y = h * (0.62 - beso * 0.5);
-    g.fillStyle = '#ff6f96'; g.beginPath();
-    g.moveTo(x, y + s * 0.9); g.bezierCurveTo(x - s * 1.6, y - s * 0.2, x - s * 0.6, y - s * 1.3, x, y - s * 0.4);
-    g.bezierCurveTo(x + s * 0.6, y - s * 1.3, x + s * 1.6, y - s * 0.2, x, y + s * 0.9); g.fill();
-  }
   if (dormido) {
     g.fillStyle = '#9aa4b0'; g.font = `bold ${Math.round(w * 0.11)}px monospace`;
     const k = e.t % 3;
@@ -124,25 +118,30 @@ export default {
     giroMax: 0.85, ritmo: 1.3, respira: 0.01, manos: 'mano', apertura: 0.32,
     escucha: { ladeo: 0.05, parpado: 0.5, ceja: 0 },
     reposo: { parpado: 0, ceja: 0 },
-    // Tira un beso: se inclina, cierra los ojos, frunce los labios y un corazón sube por la pantalla.
+    // Tira un beso: se inclina, cierra los ojos, frunce los labios y sale un corazón que sube y crece (`propio`).
     gestoPropio: {
       duracion: 1.8,
       mover(u, p) {
         const e = envolvente(u, 0, 0.15, 0.8, 1);
         p.inclina += 0.08 * e; p.cabeceo += 0.12 * e * (u < 0.45 ? 1 : -0.6); p.ladeo += 0.12 * e;
         p.boca = Math.max(p.boca, u > 0.35 && u < 0.5 ? 0.3 : 0);
-        p.ceja += 3 * e + Math.min(1, Math.max(0, (u - 0.3) / 0.6));
+        if (e > 0.3) p.propio = Math.max(p.propio, 0.02 + 0.98 * Math.min(1, Math.max(0, (u - 0.3) / 0.6)));
         p.brazo[0].adelante += 0.5 * e; p.brazo[0].alza += 0.4 * e;
       },
     },
   },
   cara: { en: 'cabeza', pos: [0, 0.495, 0.268], t: [0.47, 0.37], emisiva: true, pintar: pantalla },
-  articulaciones: { ...TELE.articulaciones, mandibula: { padre: 'cabeza', en: [0, BOCA_Y, 0.08] } },
+  articulaciones: {
+    ...TELE.articulaciones, mandibula: { padre: 'cabeza', en: [0, BOCA_Y, 0.08] },
+    // El corazón del beso: nace adentro del televisor, a la altura de los labios, y sale subiendo hacia su izquierda.
+    corazon: { padre: 'cabeza', en: CORAZON, sigue: { canal: 'propio', de: [0, 0, 0], mueve: [0.12, 0.3, 0.12] } },
+  },
   cadenas: [TELE.cable],
   piezas: [
     ...TELE.piezas,
     // Labios rosas que salen de la pantalla: arriba dos lóbulos (en la cabeza), abajo el labio que baja al hablar.
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.074, 0.033, 0.034] }, pos: [0.046, BOCA_Y + 0.017, LABIO_Z], rot: [0, 0, -12], color: LABIO, espejo: true, contorno: 0.7 },
+    { en: 'corazon', forma: { tipo: 'extrusion', contorno: CORAZON_FORMA, prof: 0.02, bisel: 0.006 }, pos: CORAZON, color: '#ff6f96', contorno: 0.6 },
     { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.108, 0.038, 0.04] }, pos: [0, BOCA_Y - 0.03, LABIO_Z + 0.002], color: LABIO, contorno: 0.7 },
     { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.04, 0.008, 0.01] }, pos: [-0.025, BOCA_Y - 0.018, LABIO_Z + 0.036], color: '#ffc4d0', contorno: 0 },
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.1, 0.012, 0.024] }, pos: [0, BOCA_Y - 0.004, LABIO_Z - 0.004], color: LABIO_SOMBRA, contorno: 0 },

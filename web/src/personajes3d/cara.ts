@@ -2,13 +2,15 @@
 // configura con datos (`EstiloCara`); el lienzo solo se repinta cuando cambia la expresión.
 //
 // Medidas en fracciones de la ventana de la cara: `x` desde el centro (cada ojo va a ±x), `y` desde arriba,
-// radios y largos en fracciones del ancho.
+// radios y largos en fracciones del ancho. A tamaño de sala, ningún trazo baja de un píxel de la imagen final (lo
+// asegura el armador para todos los pintores).
 
 export type Expresion = {
   boca: number;      // 0 cerrada, 1 abierta del todo
   parpado: number;   // 0 abierto, 1 cerrado
   ceja: number;      // + levantada (atento), − bajada (enojo, concentración)
   mirada: number;    // −1 a 1: pupilas a su derecha / izquierda
+  propio: number;    // 0 a 1: el gesto propio en curso (lo escribe el gesto; sirve para pintar un efecto)
   estado: 'quieto' | 'habla' | 'escucha' | 'ausente';
   t: number;         // tiempo en pasos, para pintores que animan algo propio (la «z» de Clanky)
 };
@@ -17,11 +19,15 @@ export type EstiloCara = {
   piel: string;                 // color de los párpados
   tinta?: string;               // trazo
   trazo?: number;               // grosor del trazo, fracción del ancho (0.035 por defecto)
-  ojos?: { x: number; y: number; r: [number, number]; blanco?: string; iris?: string; pupila?: number };
+  /** Un par igual, o `[izquierdo, derecho]` (el izquierdo es su izquierda: la derecha del lienzo). */
+  ojos?: Ojo | [Ojo, Ojo];
   cejas?: { y: number; largo: number; grosor?: number; angulo?: number; color?: string };
   boca?: { y: number; ancho: number; sonrisa?: number; interior?: string; lengua?: string };
   mejillas?: { x: number; y: number; r: number; color: string };
 };
+
+/** `parpado`: lo que tapa siempre el párpado (0 a 1), como un ojo caído. `pupilaY`: la pupila sube (−) o baja (+). */
+export type Ojo = { x: number; y: number; r: [number, number]; blanco?: string; iris?: string; pupila?: number; parpado?: number; pupilaY?: number };
 
 export function pintarCara(s: EstiloCara, g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   const tinta = s.tinta ?? '#141418', lw = Math.max(2, w * (s.trazo ?? 0.035));
@@ -35,10 +41,11 @@ export function pintarCara(s: EstiloCara, g: CanvasRenderingContext2D, w: number
     for (const l of [-1, 1]) { g.beginPath(); g.ellipse(w / 2 + l * s.mejillas.x * w, s.mejillas.y * h, s.mejillas.r * w, s.mejillas.r * w * 0.6, 0, 0, Math.PI * 2); g.fill(); }
   }
 
-  const o = s.ojos;
-  if (o) for (const l of [-1, 1]) {
-    const cx = w / 2 + l * o.x * w, cy = o.y * h, rx = o.r[0] * w, ry = o.r[1] * w;
-    if (dormido || e.parpado > 0.92) {
+  const par = s.ojos && (Array.isArray(s.ojos) ? s.ojos : [s.ojos, s.ojos]);
+  if (par) for (const l of [-1, 1]) {
+    const o = par[l > 0 ? 0 : 1], cx = w / 2 + l * o.x * w, cy = o.y * h, rx = o.r[0] * w, ry = o.r[1] * w;
+    const parpado = Math.max(e.parpado, o.parpado ?? 0);
+    if (dormido || parpado > 0.92) {
       // Cerrado: una curva hacia abajo, como en la hoja «dormido».
       g.beginPath(); g.ellipse(cx, cy + ry * 0.1, rx * 0.8, ry * 0.35, 0, 0.15, Math.PI - 0.15); g.stroke();
       continue;
@@ -48,12 +55,13 @@ export function pintarCara(s: EstiloCara, g: CanvasRenderingContext2D, w: number
     g.save(); g.clip();
     const pr = (o.pupila ?? 0.42) * Math.min(rx, ry), px = cx + e.mirada * rx * 0.35;
     g.fillStyle = o.iris ?? tinta;
-    g.beginPath(); g.ellipse(px, cy + ry * 0.05, pr, pr * 1.15, 0, 0, Math.PI * 2); g.fill();
+    const py = cy + ry * (0.05 + (o.pupilaY ?? 0));
+    g.beginPath(); g.ellipse(px, py, pr, pr * 1.15, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(px + pr * 0.35, cy - pr * 0.35, Math.max(1, pr * 0.3), 0, Math.PI * 2); g.fill();
-    if (e.parpado > 0.02) {
+    g.beginPath(); g.arc(px + pr * 0.35, py - ry * 0.05 - pr * 0.35, Math.max(1, pr * 0.3), 0, Math.PI * 2); g.fill();
+    if (parpado > 0.02) {
       // Párpado que baja desde arriba, con su borde marcado.
-      const borde = cy - ry + 2 * ry * e.parpado;
+      const borde = cy - ry + 2 * ry * parpado;
       g.fillStyle = s.piel;
       g.fillRect(cx - rx - 2, cy - ry - 2, rx * 2 + 4, borde - (cy - ry) + 2);
       g.beginPath(); g.moveTo(cx - rx, borde); g.lineTo(cx + rx, borde); g.stroke();
@@ -63,9 +71,9 @@ export function pintarCara(s: EstiloCara, g: CanvasRenderingContext2D, w: number
   }
 
   const c = s.cejas;
-  if (c && o) for (const l of [-1, 1]) {
+  if (c && par) for (const l of [-1, 1]) {
     // `angulo` > 0: la punta de adentro baja (enojo). La ceja levantada sube y se endereza.
-    const cx = w / 2 + l * o.x * w, y = c.y * h - e.ceja * 0.06 * h, mitad = c.largo * w / 2;
+    const cx = w / 2 + l * par[l > 0 ? 0 : 1].x * w, y = c.y * h - e.ceja * 0.06 * h, mitad = c.largo * w / 2;
     const a = (c.angulo ?? 0) - e.ceja * 0.25;
     g.strokeStyle = c.color ?? tinta; g.lineWidth = Math.max(2, (c.grosor ?? 0.05) * w);
     g.beginPath();

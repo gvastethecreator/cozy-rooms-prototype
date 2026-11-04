@@ -2,7 +2,7 @@
 // Hoja: assets/personajes/carita-llorona/fuente.webp. Cadera en el origen. La cabeza es casi todo el personaje.
 import type { Descripcion, Pieza } from './armador';
 import { envolvente } from './animacion';
-import { pintarCara, type EstiloCara, type Expresion } from './cara';
+import { pintarCara, type EstiloCara, type Expresion, type Ojo } from './cara';
 
 const AMARILLO = '#fddf57', ROSA = '#fe86a6', ROSA_OSC = '#f06e92', TINTA = '#141418', LAGRIMA = '#6cc4ee';
 
@@ -16,7 +16,7 @@ const OJOS: EstiloCara = {
 /** Ojos brillosos con la lágrima juntada abajo y cayendo por la mejilla; boca temblorosa o abierta. */
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   pintarCara(OJOS, g, w, h, e);
-  const o = OJOS.ojos!, dormido = e.estado === 'ausente';
+  const o = OJOS.ojos as Ojo, dormido = e.estado === 'ausente';
   g.lineCap = g.lineJoin = 'round';
   for (const l of [-1, 1]) {
     const cx = w / 2 + l * o.x * w, cy = o.y * h, rx = o.r[0] * w, ry = o.r[1] * w;
@@ -62,6 +62,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [-0.022, 0, 0.022].m
 }));
 
 export default {
+  estira: false, // piernas cortas: cuelgan del asiento
   caracter: {
     giroMax: 1.0, ritmo: 2.2, respira: 0.02, manos: 'mano',
     escucha: { ladeo: 0.14, parpado: 0.42, ceja: -0.2 },

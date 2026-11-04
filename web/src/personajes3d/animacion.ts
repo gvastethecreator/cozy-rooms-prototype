@@ -11,14 +11,14 @@
 //   src/creator/moves.js (mismas envolventes y frecuencias); allá mueven un humanoide con IK, acá giran huesos.
 // - El giro a saltos del robot (`servo`) sigue la idea de `stepped` del mismo archivo.
 import * as THREE from 'three';
-import type { Descripcion, Modelo, Plantilla } from './armador';
+import { PIXEL, type Descripcion, type Modelo, type Plantilla } from './armador';
 import { pintarCara, type Expresion } from './cara';
 import { ACCIONES, type Accion } from './acciones';
 
 export type Estado = Expresion['estado'];
 export type Gesto = 'saludar' | 'asentir' | 'mirar' | 'propio';
-/** Cómo se traslada cuando se levanta: con pasos, a saltitos (sin piernas) o flotando. */
-export type Andar = 'pasos' | 'salta' | 'flota';
+/** Cómo se traslada cuando se levanta: con pasos, a saltitos, deslizándose (sin piernas) o flotando. */
+export type Andar = 'pasos' | 'salta' | 'desliza' | 'flota';
 
 const suave = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 export const envolvente = (u: number, a: number, b: number, c: number, d: number) => suave((u - a) / (b - a)) * (1 - suave((u - c) / (d - c)));
@@ -32,9 +32,10 @@ export type Canales = {
   brazo: [Lado, Lado];                       // 0: izquierdo, 1: derecho
   piernas: number; respira: number; rebote: number;
   saludo: number; agita: number;             // brazo derecho arriba (0 a 1) y vaivén de la mano
+  propio: number;                            // 0 a 1: lo escribe el gesto propio (efectos, cara)
 };
 const lado = (): Lado => ({ alza: 0, adelante: 0, codo: 0, muneca: 0 });
-const vacios = (): Canales => ({ inclina: 0, lado: 0, gira: 0, cabeceo: 0, giroCabeza: 0, ladeo: 0, boca: 0, parpado: 0, ceja: 0, mirada: 0, brazo: [lado(), lado()], piernas: 0, respira: 0, rebote: 0, saludo: 0, agita: 0 });
+const vacios = (): Canales => ({ inclina: 0, lado: 0, gira: 0, cabeceo: 0, giroCabeza: 0, ladeo: 0, boca: 0, parpado: 0, ceja: 0, mirada: 0, brazo: [lado(), lado()], piernas: 0, respira: 0, rebote: 0, saludo: 0, agita: 0, propio: 0 });
 
 function sumar(a: Canales, b: Canales, w: number) {
   for (const k of Object.keys(a) as (keyof Canales)[]) {
@@ -63,7 +64,8 @@ function pose(estado: Estado, t: number, d: Descripcion, semilla: number): Canal
     p.cabeceo = Math.sin(t * 5.2) * 0.05 * (0.4 + s);
     p.ladeo = Math.sin(t * 0.9) * 0.06;
     p.rebote = Math.abs(Math.sin(t * 5.2)) * 0.008;
-    if (c.manos === 'alas') {
+    if (c.gestoHabla) c.gestoHabla(t, p);
+    else if (c.manos === 'alas') {
       // Las dos alas suben y bajan a destiempo, con golpes cortos en las sílabas fuertes.
       for (const i of [0, 1] as const) {
         const f = Math.sin(t * 3.4 + i * 2.1);
@@ -84,11 +86,14 @@ function pose(estado: Estado, t: number, d: Descripcion, semilla: number): Canal
     p.piernas = Math.sin(t * 0.7 + fase) * 0.03;
   } else {
     p.parpado = 1; p.ceja = -0.2;
-    p.inclina = 0.16; p.cabeceo = 0.32 + Math.sin(t * ritmo + fase) * 0.04; p.ladeo = 0.14;
+    p.inclina = c.ausente?.inclina ?? 0.16; p.cabeceo = (c.ausente?.cabeceo ?? 0.32) + Math.sin(t * ritmo + fase) * 0.04; p.ladeo = 0.14;
     p.brazo[0].alza = p.brazo[1].alza = -0.05;
   }
   return p;
 }
+
+/** Trazo mínimo de la cara, en píxeles de la imagen final: con uno entero, ojos y cejas se juntan en una mancha. */
+const TRAZO_MIN = 0.75;
 
 const DURACION: Record<Exclude<Gesto, 'propio'>, number> = { saludar: 1.8, asentir: 1.0, mirar: 2.2 };
 
@@ -111,7 +116,7 @@ function gesto(g: Gesto, u: number, p: Canales, d: Descripcion) {
 }
 
 /** El brazo colgado sale de la plantilla: se calcula una vez por personaje. */
-const COLGAR = new WeakMap<Plantilla, { brazo: number; alza: number; codo: number }[]>();
+const COLGAR = new WeakMap<Plantilla, { brazo: number; alza: number; codo: number; muneca: number }[]>();
 
 const T = { q: new THREE.Quaternion(), qi: new THREE.Quaternion(), r: new THREE.Vector3(), dir: new THREE.Vector3(), e: new THREE.Quaternion() };
 
@@ -138,8 +143,10 @@ export class Animador {
   /** La acción en curso (una a la vez), con su duración. */
   accion: { a: Accion; inicio: number; dur: number } | null = null;
   /** De pie: el giro que deja los brazos colgando (hombro y codo) y la rodilla de reposo de cada pierna. */
-  private colgar: { brazo: number; alza: number; codo: number }[];
+  private colgar: { brazo: number; alza: number; codo: number; muneca: number }[];
   private rodillas: THREE.Vector3[];
+  /** Posición de reposo de las juntas que siguen un canal. */
+  private sigueBase: THREE.Vector3[];
 
   constructor(private m: Modelo, private d: Descripcion, private pl: Plantilla, private semilla: number) {
     const j = m.juntas;
@@ -151,23 +158,25 @@ export class Animador {
     // Sin dato propio: flota si flota, camina si tiene rodilla y si no, salta.
     this.anda = d.anda ?? (d.flota ? 'flota' : pl.rodilla ? 'pasos' : 'salta');
     this.rodillas = [j.piernaI, j.piernaD].map(b => b?.position.clone() ?? new THREE.Vector3());
+    this.sigueBase = pl.sigue.map(x => j[x.hueso].position.clone());
     // El brazo de reposo va hacia las rodillas. De pie cuelga: se buscan los giros del hombro (adelante y al costado)
-    // que dejan el codo debajo, un poco afuera, y el del codo que deja la mano abajo.
+    // que dejan el codo debajo, un poco afuera, y los del codo (doblar y de costado) que dejan la mano abajo.
     this.colgar = COLGAR.get(pl) ?? COLGAR.set(pl, (['I', 'D'] as const).map((l, i) => {
       const codo = j['antebrazo' + l]?.position, mano = j['mano' + l]?.position;
-      if (!codo) return { brazo: 0, alza: 0, codo: 0 };
+      if (!codo) return { brazo: 0, alza: 0, codo: 0, muneca: 0 };
       const s = i ? -1 : 1, abajo = new THREE.Vector3(0.18 * s, -1, 0).normalize(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3();
       let mejor = { rx: 0, rz: 0, d: Infinity };
       for (let rx = -2; rx <= 2; rx += 0.05) for (let rz = -2; rz <= 2; rz += 0.05) {
         const d = v.copy(codo).normalize().applyEuler(e.set(rx, 0, rz)).angleTo(abajo);
         if (d < mejor.d) mejor = { rx, rz, d };
       }
-      let c = 0, dc = Infinity;
-      if (mano) for (let x = -2.5; x <= 2.5; x += 0.05) {
-        const d = v.copy(mano).normalize().applyEuler(e.set(x, 0, 0)).applyEuler(e.set(mejor.rx, 0, mejor.rz)).angleTo(abajo);
-        if (d < dc) { dc = d; c = x; }
+      let c = { x: 0, z: 0, d: Infinity };
+      if (mano) for (let x = -2.5; x <= 2.5; x += 0.05) for (let z = -1.5; z <= 1.5; z += 0.05) {
+        // Lo de costado cuesta un poco más: se usa solo si hace falta (brazos que nacen arriba, como los de Clanky).
+        const d = v.copy(mano).normalize().applyEuler(e.set(x, 0, z)).applyEuler(e.set(mejor.rx, 0, mejor.rz)).angleTo(abajo) + Math.abs(z) * 0.05;
+        if (d < c.d) c = { x, z, d };
       }
-      return { brazo: -mejor.rx, alza: mejor.rz * s, codo: -c };
+      return { brazo: -mejor.rx, alza: mejor.rz * s, codo: -c.x, muneca: c.z * s };
     })).get(pl)!;
   }
 
@@ -236,7 +245,7 @@ export class Animador {
     const s = this.pie, m = this.marcha, f = Math.sin(this.paso);
     if (s > 0) {
       const c = this.accion ? ACCIONES[this.accion.a].cuelga ?? [1, 1] : [1, 1];
-      p.brazo.forEach((b, i) => { const k = this.colgar[i], w = s * c[i]; b.adelante += k.brazo * w; b.alza += k.alza * w; b.codo += k.codo * w; });
+      p.brazo.forEach((b, i) => { const k = this.colgar[i], w = s * c[i]; b.adelante += k.brazo * w; b.alza += k.alza * w; b.codo += k.codo * w; b.muneca += k.muneca * w; });
     }
     if (m <= 0) return;
     if (this.anda === 'pasos') {
@@ -246,6 +255,9 @@ export class Animador {
     } else if (this.anda === 'salta') {
       p.respira -= 0.05 * Math.max(0, -Math.sin(this.paso * 2)) * m; // se aplasta al caer
       p.inclina += 0.06 * m;
+    } else if (this.anda === 'desliza') {
+      // Como una babosa: se estira y se encoge al avanzar, y se mece un poco.
+      p.respira += 0.03 * Math.sin(this.paso) * m; p.lado += 0.03 * Math.sin(this.paso * 0.5) * m; p.inclina += 0.04 * m;
     } else p.inclina += 0.12 * m;
   }
 
@@ -265,6 +277,15 @@ export class Animador {
       j[a]?.rotation.set(-l.codo, 0, s * l.muneca, 'YXZ');
     });
     if (p.saludo > 0.001) this.saludar(p.saludo, p.agita);
+    // Juntas que siguen un canal: efectos que se prenden, labios que se fruncen, una mandíbula que se desliza.
+    this.pl.sigue.forEach(({ hueso, s }, i) => {
+      const b = j[hueso], k = s.canal === 'boca' ? p.boca : s.canal === 'parpado' ? p.parpado : s.canal === 'propio' ? p.propio : this.pesos[s.canal];
+      const de = s.de ?? [1, 1, 1], a = s.a ?? [1, 1, 1];
+      // Apagado del todo se encoge a casi nada (en cero, las normales del contorno se rompen).
+      b.scale.set(...de.map((x, n) => Math.max(1e-4, x + (a[n] - x) * k)) as [number, number, number]);
+      b.position.copy(this.sigueBase[i]);
+      if (s.mueve) b.position.add(T.r.set(...s.mueve).multiplyScalar(k));
+    });
     // De pie (con pasos): los muslos, que van en la raíz, giran hacia abajo y cada rodilla baja con ellos.
     const de = this.anda === 'pasos' ? this.pie * Math.PI / 2 : 0, base = this.piernaBase * (1 - this.pie);
     j.raiz?.rotation.set(de, 0, 0);
@@ -330,10 +351,13 @@ export class Animador {
     const cara = this.m.cara, def = this.d.cara;
     if (!cara || !def) return;
     const q = (x: number) => Math.round(x * 4) / 4;
-    const e: Expresion = { boca: q(p.boca), parpado: q(p.parpado), ceja: q(p.ceja), mirada: q(p.mirada), estado, t: estado === 'ausente' ? Math.floor(t * 1.5) : 0 };
-    const clave = `${e.boca}|${e.parpado}|${e.ceja}|${e.mirada}|${e.estado}|${e.t}`;
+    const e: Expresion = { boca: q(p.boca), parpado: q(p.parpado), ceja: q(p.ceja), mirada: q(p.mirada), propio: Math.round(p.propio * 16) / 16, estado, t: estado === 'ausente' ? Math.floor(t * 1.5) : 0 };
+    // Trazo mínimo: TRAZO_MIN píxeles de la imagen final, en píxeles del lienzo (entero: no repinta a cada paso del zoom).
+    const minimo = PIXEL.value > 0 ? Math.round(TRAZO_MIN * cara.g.canvas.width * PIXEL.value / this.pl.cara!.ancho) : 0;
+    const clave = `${e.boca}|${e.parpado}|${e.ceja}|${e.mirada}|${e.propio}|${e.estado}|${e.t}|${minimo}`;
     if (clave === cara.clave) return;
     cara.clave = clave;
+    cara.minimo = minimo;
     const { width: w, height: h } = cara.g.canvas;
     cara.g.clearRect(0, 0, w, h);
     if (def.pintar) def.pintar(cara.g, w, h, e);

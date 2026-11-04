@@ -2,7 +2,7 @@
 // piernas y dos tentáculos extra a los costados, todos con ventosas. Hoja: assets/personajes/tentaculo-timido/fuente.webp.
 import type { Descripcion, Pieza, V3 } from './armador';
 import { envolvente } from './animacion';
-import { pintarCara, type EstiloCara, type Expresion } from './cara';
+import { pintarCara, type EstiloCara, type Expresion, type Ojo } from './cara';
 
 const VERDE = '#8fdea6', VENTOSA = '#5bb27a', TINTA = '#141418';
 const R = 0.25, CY = 0.46;
@@ -19,7 +19,7 @@ const ESTILO: EstiloCara = {
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   pintarCara(ESTILO, g, w, h, e);
   if (e.estado === 'ausente' || e.parpado > 0.6) return;
-  const o = ESTILO.ojos!;
+  const o = ESTILO.ojos as Ojo;
   for (const l of [-1, 1]) {
     const cx = w / 2 + l * o.x * w, cy = o.y * h, rx = o.r[0] * w, ry = o.r[1] * w, px = cx + e.mirada * rx * 0.35;
     g.save(); g.beginPath(); g.ellipse(cx, cy, rx * 0.95, ry * 0.95, 0, 0, Math.PI * 2); g.clip();
@@ -55,7 +55,7 @@ export default {
       },
     },
   },
-  cara: { en: 'cabeza', pos: [0, 0.485, 0.2], t: [0.48, 0.36], sobre: { centro: [0, CY, 0], r: [R * 1.12, R * 1.12, R] }, pintar: cara },
+  cara: { en: 'cabeza', pos: [0, 0.485, 0.2], t: [0.48, 0.36], sobre: { centro: [0, CY, 0], r: [R, R, R] }, pintar: cara },
   articulaciones: {
     torso: { padre: null, en: [0, 0.02, 0] },
     cabeza: { padre: 'torso', en: [0, 0.24, 0] },

@@ -87,15 +87,19 @@ export function bar(): Sala {
     k.cil(k.grupo, 0.1, 0.12, 0.78, NOCHE, x, 0, 0, 8);
     k.caja(k.grupo, 0.14, 0.05, 2.6, NOCHE, x, 0, 0);
   }
+  // La sexta va en la punta, junto a la de la izquierda: en el medio de la barra quedaba encerrada entre sus vecinas,
+  // la barra y la mesa, y no podía levantarse a caminar.
   const banquetas: Lugar[] = [];
-  for (const [x, z] of [[-2.3, 3.2], [0, 3.2], [2.3, 3.2], [3.2, 0], [2.3, -3.2], [0, -3.2], [-2.3, -3.2], [-3.2, 0]]) {
+  for (const [x, z] of [[-2.3, 3.2], [0, 3.2], [2.3, 3.2], [3.2, 0], [2.3, -3.2], [-3.2, -1.25], [-2.3, -3.2], [-3.2, 0]]) {
     k.cil(k.grupo, 0.32, 0.3, 0.1, VINO, x, 0.5, z, 12);
     fino(k.cil(k.grupo, 0.3, 0.3, 0.012, '#b04450', x, 0.6, z, 12));
     k.cil(k.grupo, 0.05, 0.05, 0.5, NOCHE, x, 0, z, 6);
     k.cil(k.grupo, 0.24, 0.26, 0.04, NOCHE, x, 0, z, 10);
     const aro = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.016, 4, 14), k.mat(LATON));
     aro.rotation.x = Math.PI / 2; aro.position.set(x, 0.24, z); k.grupo.add(aro);
-    banquetas.push(lugar(x, 0.6, z, new THREE.Vector2(z === 0 ? -Math.sign(x) : 0, z === 0 ? 0 : -Math.sign(z))));
+    // Las de las puntas miran a lo largo de la mesa; las de los costados, de frente.
+    const punta = Math.abs(x) > 3;
+    banquetas.push(lugar(x, 0.6, z, new THREE.Vector2(punta ? -Math.sign(x) : 0, punta ? 0 : -Math.sign(z))));
   }
 
   // Sobre la mesa: un trago distinto frente a cada banqueta, posavasos, vela en frasco, maní, cartas y menú.
@@ -103,7 +107,7 @@ export function bar(): Sala {
   const cerveza = k.mat('#e8a030', 0.25), espuma = k.mat('#fff4dc', 0.1), vidrio = k.mat('#d8ecec', 0.15), vinoTinto = k.mat('#9a2038', 0.15);
   const pintas: [number, number][] = [];
   banquetas.forEach(({ pos }, i) => {
-    const x = pos.z === 0 ? Math.sign(pos.x) * 2.4 : pos.x * 0.92, z = pos.z === 0 ? 0.2 : Math.sign(pos.z) * 2.02;
+    const punta = Math.abs(pos.x) > 3, x = punta ? Math.sign(pos.x) * 2.4 : pos.x * 0.92, z = punta ? pos.z + 0.2 : Math.sign(pos.z) * 2.02;
     fino(k.cil(k.grupo, 0.08, 0.08, 0.008, [CREMA, ROJO, VERDE][i % 3], x, Y, z, 10));
     const tipo = i % 4;
     if (tipo === 0) { // pinta de rubia con espuma

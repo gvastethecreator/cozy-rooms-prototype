@@ -1,11 +1,12 @@
 // Gato Bloques: cuatro cubos grises apilados, cada uno con su carita de gato (ojos redondos, de estrella, felices y
-// redondos otra vez). Hoja: assets/personajes/gato-bloques/fuente.webp. Cadera en el origen. La pila entera va en el
-// torso, con una sola cara pintada para los cuatro cubos: así gira junta hacia quien habla y no se cae al dormirse.
+// redondos otra vez). Hoja: assets/personajes/gato-bloques/fuente.webp. Cadera en el origen. La pila va en el torso y
+// el cubo de arriba es la cabeza, que se ladea al escuchar. Un solo lienzo pinta las cuatro caras: la del cubo de
+// arriba es una ventana aparte, en la cabeza. Al dormirse casi no se inclina (`ausente`), para que la pila no se caiga.
 import type { Descripcion, Pieza } from './armador';
 import type { Expresion } from './cara';
 
 const GRIS = '#83848a', ROSA = '#f28a9e', TINTA = '#141418';
-const ALTO = 0.2, HUECO = 0.014, ANCHO = 0.36, FONDO = 0.3;
+const ALTO = 0.2, HUECO = 0.014, ANCHO = 0.42, FONDO = 0.3;
 const PISOS = [0, 1, 2, 3].map(i => 0.005 + ALTO / 2 + i * (ALTO + HUECO)); // centro de cada cubo, de abajo arriba
 const ALTO_CARA = 4 * ALTO + 3 * HUECO;
 
@@ -78,7 +79,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   });
 }
 
-const cubo = (y: number): Pieza => ({ en: 'torso', forma: { tipo: 'caja', t: [ANCHO, ALTO, FONDO], radio: 0.035 }, pos: [0, y, 0], color: GRIS });
+const cubo = (y: number, i: number): Pieza => ({ en: i === 3 ? 'cabeza' : 'torso', forma: { tipo: 'caja', t: [ANCHO, ALTO, FONDO], radio: 0.035 }, pos: [0, y, 0], color: GRIS });
 const dedos = (x: number, y: number, z: number): Pieza[] => [0.022, 0, -0.022].map((dx): Pieza => ({
   en: 'manoI', forma: { tipo: 'capsula', de: [x + dx, y, z + 0.015], a: [x + dx * 1.1, y - 0.03, z + 0.04], r: 0.014 }, color: GRIS, espejo: true, contorno: 0.5,
 }));
@@ -87,6 +88,7 @@ export default {
   talla: 1.12,
   caracter: {
     giroMax: 1.6, ritmo: 1.3, respira: 0.012, manos: 'mano',
+    ausente: { inclina: 0.03, cabeceo: 0.12 },
     escucha: { ladeo: 0.07, parpado: 0.45, ceja: 0 },
     reposo: { parpado: 0, ceja: 0 },
     // La pila se tambalea: se mece de lado a lado y se acomoda.
@@ -98,11 +100,18 @@ export default {
       },
     },
   },
-  cara: { en: 'torso', pos: [0, 0.005 + ALTO_CARA / 2, FONDO / 2 + 0.002], t: [ANCHO - 0.04, ALTO_CARA], pintar: cara },
+  cara: {
+    en: 'torso', pos: [0, 0.005 + ALTO_CARA / 2, FONDO / 2 + 0.002], t: [ANCHO - 0.04, ALTO_CARA], pintar: cara,
+    ventanas: [
+      { en: 'torso', pos: [0, 0.005 + (3 * ALTO + 2.5 * HUECO) / 2, FONDO / 2 + 0.002], t: [ANCHO - 0.04, 3 * ALTO + 2.5 * HUECO] },
+      { en: 'cabeza', pos: [0, PISOS[3], FONDO / 2 + 0.002], t: [ANCHO - 0.04, ALTO + HUECO] },
+    ],
+  },
   articulaciones: {
     torso: { padre: null, en: [0, 0, 0] },
-    brazoI: { padre: 'torso', en: [0.18, 0.15, 0.02], espejo: true },
-    antebrazoI: { padre: 'brazoI', en: [0.235, 0.07, 0.08], espejo: true },
+    cabeza: { padre: 'torso', en: [0, PISOS[3] - ALTO / 2, 0] },
+    brazoI: { padre: 'torso', en: [0.21, 0.15, 0.02], espejo: true },
+    antebrazoI: { padre: 'brazoI', en: [0.265, 0.07, 0.08], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.14, 0.03, 0.2], espejo: true },
     piernaI: { padre: null, en: [0.1, 0.02, 0.2], espejo: true },
   },
@@ -110,8 +119,8 @@ export default {
     ...PISOS.map(cubo),
 
     // Bracitos que salen del cubo de abajo y apoyan las manos en las rodillas.
-    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.17, 0.15, 0.02], a: [0.235, 0.07, 0.08], r: 0.034 }, color: GRIS, espejo: true },
-    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.235, 0.07, 0.08], a: [0.14, 0.03, 0.2], r: 0.032 }, color: GRIS, espejo: true },
+    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.2, 0.15, 0.02], a: [0.265, 0.07, 0.08], r: 0.034 }, color: GRIS, espejo: true },
+    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.265, 0.07, 0.08], a: [0.14, 0.03, 0.2], r: 0.032 }, color: GRIS, espejo: true },
     { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.05, 0.034, 0.048] }, pos: [0.135, 0.03, 0.215], color: GRIS, espejo: true },
     ...dedos(0.135, 0.025, 0.225),
 
