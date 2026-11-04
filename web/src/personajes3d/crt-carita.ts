@@ -85,6 +85,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
 }
 
 export default {
+  familia: 'objeto', temple: 'timido',
   talla: 1.02,
   caracter: {
     giroMax: 0.8, ritmo: 1.2, respira: 0.01, manos: 'mano',

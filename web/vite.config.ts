@@ -4,9 +4,10 @@ import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 
 // Los personajes y logos viven en ../assets (los escribe otro hilo). En dev se sirven en /assets;
 // al compilar se copian a dist/assets (el Worker los sirve como estáticos). El código compilado va a dist/build.
-// Las fuentes WebP se cargan bajo demanda en 3D; capturas, referencias y herramientas quedan fuera.
+// Solo se publica lo que usa la app (catálogo, manifest y hoja de cada personaje, logos): las fuentes, el registro
+// HD, capturas, referencias y herramientas quedan fuera. El banco prueba3d.html usa la fuente solo en desarrollo.
 const ASSETS = resolve(import.meta.dirname, '../assets');
-const SOLO_FUENTE = /^(capturas|herramientas|fuente\.(?!webp$).*|referencia.*|README.md)$/i;
+const SOLO_FUENTE = /^(capturas|herramientas|fuente\..*|registro-hd\.json|referencia.*|README.md)$/i;
 const TIPOS: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
 const assets = (): Plugin => {

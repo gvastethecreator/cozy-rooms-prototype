@@ -43,6 +43,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
 }
 
 export default {
+  temple: 'lento',
   caracter: {
     giroMax: 0.9, ritmo: 1.2, respira: 0.015, manos: 'mano',
     escucha: { ladeo: 0.18, parpado: 0.5, ceja: 0.45 },

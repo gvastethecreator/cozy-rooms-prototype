@@ -1,12 +1,13 @@
-// Sala de estar: la sala de referencia. Chimenea al oeste, sofá y ventana al norte, galería y lámpara
-// al este, puerta y segunda ventana al sur. Cada pared se arma en su propio marco local (cara interna en
+// Sala de estar: la sala de referencia. Chimenea (con el gato, que se deja acariciar) y una tele de tubo con
+// consola para dos al oeste, sofá y ventana al norte, galería, lámpara y una guitarra al este, puerta y segunda
+// ventana al sur. Cada pared se arma en su propio marco local (cara interna en
 // z = -5, la sala hacia +z), así el mismo código sirve para las cuatro y todo lo alto se baja con su pared.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, particulas, pecera, reloj, textura, vapor, ventana,
   type Sala,
 } from './comun';
-import { GIROS, marcoDe } from './piezas';
+import { GIROS, marcoDe, pantalla } from './piezas';
 
 const MADERA = '#8e5a3a', MADERA_OSC = '#6b3f2c', MADERA_CLARA = '#b07a4c', CREMA = '#f0d9b5', VINO = '#8f3340', MOSTAZA = '#c9932f';
 const VERDE = '#3f6b55', VERDE_OSC = '#2f4a3f', VERDE_CLARO = '#6c9a72', AZUL = '#46608a', ROJO = '#c4584f', NOCHE = '#2a1c26';
@@ -168,13 +169,22 @@ export function salaDeEstar(): Sala {
   const cola = new THREE.Group(); cola.position.set(-0.16, 0.03, 0.08); gato.add(cola);
   fino(k.caja(cola, 0.06, 0.05, 0.28, '#e0823c', 0, 0, 0.12)).rotation.y = -0.3;
   fino(k.caja(cola, 0.06, 0.05, 0.08, '#fff3d6', 0.05, 0, 0.27));
-  k.cada(({ t, mov, fin }) => {
+  // Se lo puede acariciar: levanta la cabeza, ronronea (el cuerpo vibra), la cola se arquea y suben corazoncitos.
+  const mimos = k.punto(k.grupo, -3.75, 1.75, 'acariciar');
+  const corazones = particulas(k, k.grupo, 5, {
+    color: '#ff8ab0', tam: 0.045, vida: 1.6, brillo: true,
+    pos: (q, u, t, out) => out.set(-3.62 + (q[0] - 0.5) * 0.2 + Math.sin(t * 2 + q[1] * 6) * 0.04, 0.42 + u * 0.5, 1.82 + (q[2] - 0.5) * 0.2),
+  });
+  let mimado = 0;
+  k.cada(({ t, dt, mov, fin }) => {
     const vivo = mov && !fin;
-    const resp = vivo ? Math.sin(t * 1.5) : 0;
-    cuerpo.scale.y = 1 + resp * 0.06;
-    cabeza.position.y = 0.1 + resp * 0.006;
-    cola.rotation.y = vivo ? Math.sin(t * 0.7) * 0.25 + Math.sin(t * 1.9) * 0.08 : 0;
-    cabeza.rotation.z = vivo && Math.sin(t * 0.23) > 0.92 ? 0.15 : 0; // levanta la cabeza un momento
+    mimado += ((vivo && mimos.uso ? 1 : 0) - mimado) * Math.min(1, dt * 3);
+    const resp = vivo ? Math.sin(t * 1.5) : 0, ron = vivo ? Math.sin(t * 40) * 0.012 * mimado : 0;
+    cuerpo.scale.y = 1 + resp * 0.06 + ron;
+    cabeza.position.y = 0.1 + resp * 0.006 + 0.04 * mimado;
+    cola.rotation.y = vivo ? Math.sin(t * (0.7 + mimado * 2.3)) * (0.25 + mimado * 0.2) + Math.sin(t * 1.9) * 0.08 : 0;
+    cabeza.rotation.z = mimado > 0.1 ? 0.3 * mimado : vivo && Math.sin(t * 0.23) > 0.92 ? 0.15 : 0; // levanta la cabeza un momento
+    corazones.visible = mimado > 0.5;
   });
 
   // ---------------------------------------------------------------- oeste: chimenea
@@ -244,6 +254,60 @@ export function salaDeEstar(): Sala {
     const hierro = fino(k.caja(o, 0.025, 0.75, 0.025, NOCHE, -1.6 + dx, 0.12, -4.45)); hierro.rotation.z = (i - 1) * 0.1;
   }
   fino(k.caja(o, 0.24, 0.1, 0.1, NOCHE, -1.6, 0.06, -4.45));
+
+  // Tele de tubo con consola en la esquina suroeste, para dos: mueble bajo con cajones, la consola con su luz, dos
+  // joysticks con cable (desaparecen del mueble cuando alguien los agarra) y la pantalla: portada que titila sola
+  // y, con dos jugando, un partido de paletas.
+  const TX = -3.0, TZ = -4.62;
+  const consola = k.pareja(o, 'mando', [TX + 0.42, -3.72], [TX - 0.42, -3.72], [TX, TZ]);
+  const tele = new THREE.Group(); o.add(tele);
+  k.caja(tele, 0.95, 0.48, 0.42, MADERA_OSC, TX, 0, TZ);
+  k.caja(tele, 1.0, 0.04, 0.46, k.pulido(MADERA, 50), TX, 0.48, TZ);
+  for (const dx of [-0.23, 0.23]) { fino(k.caja(tele, 0.4, 0.3, 0.02, MADERA, TX + dx, 0.1, TZ + 0.21)); fino(k.caja(tele, 0.08, 0.025, 0.03, '#c9932f', TX + dx, 0.3, TZ + 0.225)); }
+  k.caja(tele, 0.7, 0.56, 0.42, MADERA, TX, 0.52, TZ - 0.02);
+  k.caja(tele, 0.7, 0.56, 0.03, CREMA, TX, 0.52, TZ + 0.2);
+  for (const sx of [-1, 1]) fino(k.caja(tele, 0.012, 0.3, 0.012, '#c8c8d0', TX + sx * 0.08, 1.08, TZ - 0.05)).rotation.z = -sx * 0.45;
+  for (const y of [0.88, 0.8]) fino(k.cil(tele, 0.022, 0.022, 0.02, '#c8c8d0', TX + 0.29, y, TZ + 0.215, 8)).rotation.x = Math.PI / 2;
+  const lienzoTele = document.createElement('canvas'); lienzoTele.width = 32; lienzoTele.height = 24;
+  const texTele = new THREE.CanvasTexture(lienzoTele);
+  texTele.magFilter = texTele.minFilter = THREE.NearestFilter; texTele.colorSpace = THREE.SRGBColorSpace; texTele.generateMipmaps = false;
+  const imagen = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4), pantalla(texTele));
+  imagen.position.set(TX - 0.05, 0.8, TZ + 0.217); tele.add(imagen);
+  const pintarTele = (t: number, jugando: boolean) => {
+    const g = lienzoTele.getContext('2d')!;
+    g.fillStyle = '#10142c'; g.fillRect(0, 0, 32, 24);
+    if (jugando) {
+      const tri = (x: number) => Math.abs(((x % 2) + 2) % 2 - 1);
+      const bx = 3 + tri(t * 0.7) * 25, by = 2 + tri(t * 1.1) * 19;
+      g.fillStyle = '#566c86'; for (let y = 1; y < 24; y += 3) g.fillRect(16, y, 1, 2);
+      g.fillStyle = '#ff5aa0'; g.fillRect(1, Math.round(THREE.MathUtils.clamp(by - 3, 0, 18)), 2, 6);
+      g.fillStyle = '#73eff7'; g.fillRect(29, Math.round(THREE.MathUtils.clamp(by - 3 + Math.sin(t * 2.3) * 3, 0, 18)), 2, 6);
+      g.fillStyle = '#f4f4f4'; g.fillRect(Math.round(bx), Math.round(by), 2, 2);
+      g.fillStyle = '#ffcd75'; g.fillRect(10, 1, 2, 3); g.fillRect(20, 1, 2, 3);
+    } else {
+      g.fillStyle = '#ff5aa0'; g.fillRect(6, 5, 20, 4); g.fillStyle = '#73eff7'; g.fillRect(9, 10, 14, 3);
+      if (Math.floor(t * 1.5) % 2) { g.fillStyle = '#f4f4f4'; g.fillRect(10, 17, 12, 2); }
+    }
+    texTele.needsUpdate = true;
+  };
+  k.caja(tele, 0.28, 0.06, 0.2, '#c8c8d0', TX + 0.05, 0.38, TZ + 0.02);
+  const ledConsola = k.mat('#ff4a4a', 1.0);
+  fino(k.caja(tele, 0.03, 0.015, 0.01, ledConsola, TX - 0.05, 0.4, TZ + 0.125));
+  const joysticks = k.vivo(new THREE.Group()); tele.add(joysticks);
+  for (const [dx, c] of [[0.36, '#ff5aa0'], [-0.36, '#5ee8f0']] as const) {
+    fino(k.caja(joysticks, 0.14, 0.035, 0.07, '#2c2c3a', TX + dx, 0.52, TZ + 0.1, dx));
+    fino(k.caja(joysticks, 0.03, 0.012, 0.025, c, TX + dx + 0.03, 0.555, TZ + 0.1, dx));
+  }
+  k.fundir(joysticks);
+  halo(k, tele, TX - 0.05, 0.8, TZ + 0.4, 0.5, '#a0c8ff', 0.4, () => (consola[0].uso ? 1 : 0.55));
+  charco(k, tele, TX, 0.012, TZ + 0.9, 1.4, 1.1, '#a0c8ff', 0.22, () => (consola[0].uso ? 1 : 0.5));
+  let pasoTele = -1;
+  k.cada(({ t, mov, fin }) => {
+    const jugando = mov && !fin && consola[0].uso + consola[1].uso > 0, paso = mov && !fin ? Math.floor(t * 10) : 0;
+    joysticks.visible = !jugando;
+    ledConsola.emissiveIntensity = jugando ? 1.2 : 0.3;
+    if (paso !== pasoTele) { pasoTele = paso; pintarTele(paso / 10, jugando); }
+  });
 
   // ---------------------------------------------------------------- norte: ventana, estantería y reloj
 
@@ -317,6 +381,29 @@ export function salaDeEstar(): Sala {
   k.cil(e, 0.025, 0.025, 1.75, '#c9932f', -2.2, 0.05, -4.5, 6);
   const pantallaPie = k.mat('#ffd36b', 1.0);
   fino(k.cil(e, 0.2, 0.3, 0.34, pantallaPie, -2.2, 1.72, -4.5, 12));
+  // Guitarra criolla apoyada en su soporte, entre la lámpara y los cuadros. Quien la toca se para delante, mirando
+  // a la ronda; mientras tanto el soporte queda vacío y suben notas.
+  // Todo en un grupo propio: la escena oculta los hijos directos de la pared cuando baja; acá adentro se alternan
+  // la guitarra del soporte y las notas.
+  const GZ = -1.3;
+  const guitarra = k.punto(e, GZ, -3.0, 'guitarra', -1.0);
+  const rincon = new THREE.Group(); e.add(rincon);
+  for (const dx of [-0.12, 0.12]) fino(k.caja(rincon, 0.025, 0.42, 0.025, NOCHE, GZ + dx, 0, -4.62)).rotation.x = 0.25;
+  fino(k.caja(rincon, 0.3, 0.03, 0.12, NOCHE, GZ, 0.2, -4.55));
+  const enSoporte = k.vivo(new THREE.Group()); enSoporte.position.set(GZ, 0.02, -4.66); enSoporte.rotation.x = -0.22; rincon.add(enSoporte);
+  const madera = k.mat('#d07a34');
+  k.cil(enSoporte, 0.17, 0.17, 0.08, madera, 0, 0.2, 0, 14).rotation.x = Math.PI / 2;
+  k.cil(enSoporte, 0.13, 0.13, 0.08, madera, 0, 0.42, 0, 14).rotation.x = Math.PI / 2;
+  fino(k.cil(enSoporte, 0.05, 0.05, 0.082, '#2a1a14', 0, 0.36, 0, 10)).rotation.x = Math.PI / 2;
+  fino(k.caja(enSoporte, 0.05, 0.42, 0.03, MADERA_OSC, 0, 0.55, 0.02));
+  fino(k.caja(enSoporte, 0.08, 0.1, 0.03, NOCHE, 0, 0.97, 0.02));
+  k.fundir(enSoporte);
+  const notas = particulas(k, rincon, 4, {
+    color: '#fff0b0', tam: 0.05, vida: 1.8, brillo: true,
+    pos: (q, u, t, out) => out.set(GZ + (q[0] - 0.5) * 0.5 + Math.sin(t * 3 + q[1] * 6) * 0.06, 1.0 + u * 0.7, -3.6 + (q[2] - 0.5) * 0.3),
+  });
+  k.cada(({ mov, fin }) => { const toca = mov && !fin && guitarra.uso > 0; enSoporte.visible = !toca; notas.visible = toca; });
+
   // Aparador al sureste con pecera, planta y discos.
   k.caja(e, 1.9, 0.78, 0.55, MADERA, 2.6, 0, -4.68);
   k.punto(e, 2.6, -4.68, 'mirar'); // la pecera
@@ -372,6 +459,9 @@ export function salaDeEstar(): Sala {
     return p;
   });
   mecer(k, hojasGrandes, 0.04, 0.45);
+
+  // Dos que se juntan a charlar junto a la puerta.
+  k.pareja(k.grupo, 'charlar', [3.35, 3.95], [4.1, 3.95]);
 
   // ---------------------------------------------------------------- luz
 

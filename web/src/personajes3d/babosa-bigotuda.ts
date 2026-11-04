@@ -51,6 +51,7 @@ const dedos = (en: string, x: number, y: number, z: number, r: number): Pieza[] 
 }));
 
 export default {
+  familia: 'blando',
   anda: 'desliza', // de pie se apoya en el piso y avanza como una babosa
   caracter: {
     giroMax: 0.8, ritmo: 1.2, respira: 0.02, manos: 'mano', apertura: 0.36,

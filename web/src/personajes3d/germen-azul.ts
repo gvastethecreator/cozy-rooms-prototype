@@ -59,6 +59,7 @@ const guante = (x: number, y: number, z: number): Pieza[] => [
 ];
 
 export default {
+  familia: 'bola', temple: 'vivo',
   caracter: {
     giroMax: 1.2, ritmo: 1.9, respira: 0.025, manos: 'mano',
     escucha: { ladeo: 0.14, parpado: 0.5, ceja: 0.4 },

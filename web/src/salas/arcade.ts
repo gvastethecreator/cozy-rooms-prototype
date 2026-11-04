@@ -1,11 +1,12 @@
-// Arcade: filas de máquinas con juegos vivos al norte y al oeste; máquina de peluches, cambiador de fichas
-// y carrito de pochoclo al este; vidriera a la calle, puerta y mostrador de premios con contador de tickets
-// al sur. Al centro, una mesa de juego con pantalla que ilumina las caras. Cada pared se arma en su marco
-// local (cara interna en z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones.
+// Arcade: filas de máquinas con juegos vivos al norte y al oeste; máquina de peluches, cambiador de fichas, carrito
+// de pochoclo y una máquina de baile al este; vidriera a la calle, puerta, hockey de aire y mostrador de premios
+// con contador de tickets al sur. Al centro, una mesa de juego con pantalla que ilumina las caras. Cada pared se
+// arma en su marco local (cara interna en z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro
+// rotaciones.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, ventana,
-  type Sala,
+  type Interes, type Sala,
 } from './comun';
 import { GIROS, letrero, marcoDe } from './piezas';
 
@@ -209,11 +210,12 @@ export function arcade(): Sala {
   const COLORES = ['#c0507a', '#3b8ab0', '#d89a40', '#6a5ac0', '#3a9a7a', '#c06040'];
   const frentes: { x: number; color: string; pared: THREE.Group }[] = [];
   const botonesVivos: THREE.MeshLambertMaterial[] = [];
+  const maquinas: Interes[] = [];
   let n = 0;
   for (const pared of [paredes.n, paredes.o]) for (const x of [-2.8, 0, 2.8]) {
     const i = n++, color = COLORES[i], W = 0.92;
     const c = new THREE.Group(); c.position.set(x, 0, -4.52); pared.add(c);
-    k.punto(pared, x, -4.52, 'manos');
+    maquinas.push(k.punto(pared, x, -4.52, 'manos'));
     // Gabinete: base, panel de control inclinado, cuerpo con pantalla y marquesina iluminada.
     k.caja(c, W, 0.92, 0.76, color, 0, 0, 0);
     k.caja(c, W - 0.1, 0.5, 0.02, NOCHE, 0, 0.18, 0.38);
@@ -259,7 +261,7 @@ export function arcade(): Sala {
   const e = paredes.e;
   // Máquina de peluches: base rosa, vitrina de vidrio con la pila de premios y una garra que busca.
   const XG = -2.6, ZG = -4.45;
-  k.punto(e, XG, ZG, 'manos');
+  const peluchera = k.punto(e, XG, ZG, 'manos');
   k.bebida = 'vaso';
   k.caja(e, 1.0, 0.9, 0.9, '#d05a90', XG, 0, ZG);
   fino(k.caja(e, 0.3, 0.3, 0.02, NOCHE, XG + 0.25, 0.3, ZG + 0.46));
@@ -328,6 +330,61 @@ export function arcade(): Sala {
   fino(k.caja(e, 0.6, 0.02, 0.3, luzPochoclo, XC, 1.54, ZC));
   for (let i = 0; i < 5; i++) fino(k.caja(e, 0.18, 0.18, 0.66, i % 2 ? CREMA : '#c4473f', XC - 0.36 + i * 0.18, 1.62, ZC, 0)).rotation.z = Math.PI / 4;
 
+  // Máquina de baile entre los peluches y el cambiador: gabinete con pantalla de flechas que suben, parlantes,
+  // tubos de luz al ritmo y la plataforma en el piso (en la sala: se ve aunque la pared baje) con cuatro flechas.
+  const XB = -1.0;
+  const baile = k.punto(e, XB, -4.53, 'bailar', 0.5);
+  k.caja(e, 0.92, 0.95, 0.46, PANEL, XB, 0, -4.75);
+  k.caja(e, 0.92, 1.15, 0.36, '#2a2650', XB, 0.95, -4.8);
+  k.caja(e, 0.98, 0.26, 0.5, PANEL, XB, 2.1, -4.76);
+  for (const dx of [-0.24, 0.24]) for (const [r, c, z] of [[0.14, NOCHE, -4.51], [0.07, '#5a5680', -4.49]] as const) {
+    const parlante = k.cil(e, r, r, 0.03, c, 0, 0, 0, 12);
+    parlante.rotation.x = Math.PI / 2; parlante.position.set(XB + dx, 0.55, z); parlante.castShadow = false;
+  }
+  let bailando = false;
+  const FLECHAS = ['00100', '01110', '11111', '00100', '00100'];
+  const flecha = (g: CanvasRenderingContext2D, x: number, y: number, giro: number, color: string) => {
+    g.fillStyle = color;
+    FLECHAS.forEach((fila, f) => [...fila].forEach((c, col) => {
+      if (c !== '1') return;
+      const [dx, dy] = [[col, f], [4 - f, col], [4 - col, 4 - f], [f, 4 - col]][giro];
+      g.fillRect(x + dx, y + dy, 1, 1);
+    }));
+  };
+  const COLOR_FLECHA = [ROSA, CIAN, AMBAR, '#a7f070'], GIRO_FLECHA = [3, 2, 0, 1]; // izquierda, abajo, arriba, derecha
+  const pantallaBaile = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.66), crearPantalla(26, 28, (g, t, w, h) => {
+    g.fillStyle = '#16102c'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#2a2050'; for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
+    const ritmo = bailando ? 1.4 : 0.5;
+    for (let c = 0; c < 4; c++) {
+      flecha(g, 1 + c * 6, 2, GIRO_FLECHA[c], '#6a6090');
+      for (let k2 = 0; k2 < 3; k2++) {
+        const v = (t * ritmo + k2 / 3 + c * 0.37) % 1, y = Math.round(h - 4 - v * (h - 4));
+        if ((c * 3 + k2) % 2 === 0 || bailando) flecha(g, 1 + c * 6, y, GIRO_FLECHA[c], COLOR_FLECHA[c]);
+      }
+    }
+    if (bailando && Math.sin(t * 5.6) > 0.7) { g.fillStyle = '#ffcd75'; g.fillRect(4, h - 3, w - 8, 2); } // ¡PERFECT!
+  }, 2.1));
+  pantallaBaile.position.set(XB, 1.55, -4.615); e.add(k.vivo(pantallaBaile));
+  const tubosBaile = [ROSA, CIAN].map(c => k.mat(c, 1.0));
+  for (const [i, dx] of [[0, -0.5], [1, 0.5]] as const) fino(k.caja(e, 0.05, 1.9, 0.05, tubosBaile[i], XB + dx, 0.2, -4.56));
+  letrero(k, e, 'DANCE', XB, 2.78, -4.93, 0.05, neonRosa, NOCHE);
+  // Plataforma: base de metal y tres por tres paneles; las cuatro flechas se encienden con cada paso.
+  const PX = 4.05, PZ = XB;
+  k.caja(k.grupo, 0.9, 0.02, 0.9, METAL, PX, 0.004, PZ);
+  const flechasPiso = COLOR_FLECHA.map((c, i) => {
+    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: c, emissiveIntensity: 0.25, map: textura(10, 10, g => {
+      g.fillStyle = '#3a3670'; g.fillRect(0, 0, 10, 10); flecha(g, 2, 2, GIRO_FLECHA[i], '#ffffff');
+    }) });
+    // Hacia la máquina (+x del mundo) es "arriba" en la plataforma.
+    const [dx, dz] = [[0, -0.28], [-0.28, 0], [0.28, 0], [0, 0.28]][i];
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), mat);
+    p.rotation.set(-Math.PI / 2, 0, -Math.PI / 2); p.position.set(PX + dx, 0.026, PZ + dz); p.receiveShadow = true;
+    k.grupo.add(p);
+    return mat;
+  });
+  for (const [dx, dz] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28], [0, 0]]) fino(k.caja(k.grupo, 0.26, 0.012, 0.26, '#2a2650', PX + dx, 0.024, PZ + dz));
+
   // ---------------------------------------------------------------- sur: vidriera, puerta, reloj y premios
 
   const s = paredes.s;
@@ -378,6 +435,42 @@ export function arcade(): Sala {
   visorTickets.position.set(XM + 0.6, 1.12, -4.255); s.add(visorTickets);
   const tira = k.vivo(fino(k.caja(s, 0.08, 0.004, 0.2, papel, XM + 0.6, 0.95, -4.16)));
   for (let i = 0; i < 4; i++) fino(k.caja(s, 0.09, 0.006, 0.16, papel, XM - 0.3 + i * 0.03, 0.89 + i * 0.006, -4.3, i * 0.3));
+
+  // Hockey de aire bajo la vidriera, para dos: superficie con agujeritos, arcos en las puntas, baranda de neón,
+  // disco y dos mazos. Está en la sala (no en la pared): se ve en las cuatro vistas, con o sin la pared baja.
+  const HX = 2.45, HZ = 4.3, HL = 1.3, HW = 0.66, HY = 0.72;
+  const hockey = k.pareja(k.grupo, 'hockey', [HX - HL / 2 - 0.42, HZ], [HX + HL / 2 + 0.42, HZ], [HX, HZ]);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.caja(k.grupo, 0.07, HY - 0.2, 0.07, NOCHE, HX + sx * (HL / 2 - 0.1), 0, HZ + sz * (HW / 2 - 0.08));
+  k.caja(k.grupo, HL, 0.22, HW, PANEL, HX, HY - 0.22, HZ);
+  for (const sz of [-1, 1]) fino(k.caja(k.grupo, HL - 0.1, 0.05, 0.01, k.mat(ROSA, 0.6), HX, HY - 0.14, HZ + sz * (HW / 2 + 0.005)));
+  fino(k.caja(k.grupo, HL - 0.06, 0.02, HW - 0.06, new THREE.MeshLambertMaterial({ map: textura(52, 26, g => {
+    g.fillStyle = '#e8f0f8'; g.fillRect(0, 0, 52, 26);
+    g.fillStyle = '#b8c8dc'; for (let y = 2; y < 26; y += 3) for (let x = (y % 2) + 2; x < 52; x += 3) g.fillRect(x, y, 1, 1);
+    g.fillStyle = '#e04050'; g.fillRect(25, 0, 2, 26);
+    g.strokeStyle = '#4060d0'; g.lineWidth = 1;
+    g.beginPath(); g.arc(26, 13, 5, 0, Math.PI * 2); g.stroke();
+    for (const x of [0, 52]) { g.beginPath(); g.arc(x, 13, 7, 0, Math.PI * 2); g.stroke(); }
+  }) }), HX, HY, HZ));
+  const baranda = k.mat(CIAN, 0.5);
+  for (const sz of [-1, 1]) k.caja(k.grupo, HL, 0.05, 0.04, baranda, HX, HY, HZ + sz * (HW / 2 - 0.02));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.caja(k.grupo, 0.04, 0.05, HW / 2 - 0.12, baranda, HX + sx * (HL / 2 - 0.02), HY, HZ + sz * (HW / 4 + 0.06));
+  for (const sx of [-1, 1]) fino(k.caja(k.grupo, 0.02, 0.03, 0.2, NOCHE, HX + sx * (HL / 2 - 0.01), HY + 0.005, HZ));
+  const disco = k.vivo(fino(k.cil(k.grupo, 0.045, 0.045, 0.016, k.mat('#ff4060', 0.4), HX, HY + 0.02, HZ, 12)));
+  const mazos = [ROSA, CIAN].map(c => {
+    const g = k.vivo(new THREE.Group()); k.grupo.add(g);
+    const mat = k.mat(c, 0.35);
+    fino(k.cil(g, 0.055, 0.06, 0.025, mat, 0, 0, 0, 12)); fino(k.cil(g, 0.022, 0.022, 0.06, mat, 0, 0.025, 0, 8));
+    k.fundir(g);
+    return g;
+  });
+  // Aire que sale de la mesa encendida.
+  const aire = particulas(k, k.grupo, 10, {
+    color: '#e8f8ff', tam: 0.015, vida: 0.8, brillo: true,
+    pos: (q, u, _t, out) => out.set(HX + (q[0] - 0.5) * (HL - 0.1), HY + 0.03 + u * 0.12, HZ + (q[1] - 0.5) * (HW - 0.1)),
+  });
+
+  // Dos que se juntan a charlar frente al carrito de pochoclo.
+  k.pareja(k.grupo, 'charlar', [3.65, 2.15], [3.65, 2.9]);
 
   // Planta de plástico en la esquina noroeste del oeste (entre máquinas y pared norte).
   const o = paredes.o;
@@ -458,9 +551,26 @@ export function arcade(): Sala {
     }
     tira.scale.z = vivo ? 0.4 + frac(t / 9) * 2.4 : 1;
     tira.position.z = -4.26 + 0.1 * tira.scale.z;
-    botonesVivos.forEach((b, i) => { b.emissiveIntensity = fin ? 0.1 : vivo && Math.sin(t * 2.3 + i * 1.9) > 0.6 ? 1.2 : 0.45; });
+    // Con alguien jugando, los botones titilan rápido.
+    botonesVivos.forEach((b, i) => { b.emissiveIntensity = fin ? 0.1 : vivo && Math.sin(t * (maquinas[i].uso ? 14 : 2.3) + i * 1.9) > 0.6 ? 1.2 : 0.45; });
+    // Máquina de baile: con alguien arriba, la pantalla acelera, los tubos laten y cada flecha del piso se enciende
+    // con su paso (el mismo ritmo de `bailar`: un paso cada medio ciclo de 5,6 rad/s).
+    bailando = vivo && baile.uso > 0;
+    const golpe = bailando ? Math.abs(Math.sin(t * 5.6)) : 0, cual = Math.floor(t * 5.6 / Math.PI) % 4;
+    tubosBaile.forEach((m, i) => { m.emissiveIntensity = fin ? 0.15 : bailando ? 0.6 + 1.2 * (i === cual % 2 ? golpe : 0.3) : 0.8; });
+    flechasPiso.forEach((m, i) => { m.emissiveIntensity = fin ? 0.1 : bailando ? (i === cual ? 1.6 * golpe + 0.3 : 0.3) : vivo ? 0.25 + 0.25 * Math.max(0, Math.sin(t * 1.2 - i * 1.5)) : 0.25; });
+    // Hockey: con los dos jugando, el disco va y viene rebotando en las barandas y cada mazo lo sigue en su mitad.
+    const juega = vivo && hockey[0].uso + hockey[1].uso > 0;
+    aire.visible = juega;
+    const tri = (x: number) => Math.abs(((x % 2) + 2) % 2 - 1) * 2 - 1;
+    const dx = juega ? tri(t * 0.55) * (HL / 2 - 0.1) : 0, dz = juega ? tri(t * 0.83 + 0.3) * (HW / 2 - 0.09) : 0;
+    disco.position.set(HX + dx, HY + 0.028, HZ + dz);
+    mazos.forEach((m, i) => {
+      const lado = i ? 1 : -1, cerca = juega && Math.sign(dx) === lado ? Math.min(1, Math.abs(dx) / (HL / 2)) : 0;
+      m.position.set(HX + lado * (HL / 2 - 0.12 - 0.18 * cerca), HY + 0.02, HZ + (juega ? dz * (0.4 + 0.5 * cerca) : 0));
+    });
     // Garra: recorre la vitrina, baja, cierra los dedos y sube.
-    const c = vivo ? frac(t / 8) : 0;
+    const c = vivo ? frac(t / (peluchera.uso ? 4 : 8)) : 0; // con alguien jugando, la garra va más rápido
     const baja = c < 0.6 ? 0 : c < 0.72 ? (c - 0.6) / 0.12 : c < 0.82 ? 1 : 1 - (c - 0.82) / 0.18;
     const gx = vivo ? Math.sin(t * 0.45) * 0.28 : 0, gz = vivo ? Math.cos(t * 0.31) * 0.22 : 0;
     const quieto = c >= 0.6 ? Math.sin(Math.floor(t / 8) * 3.1) * 0.25 : 0;

@@ -1,11 +1,10 @@
-// Personajes 3D hechos con código. Solo con ?personajes3d=1 (lo decide escena.ts); un personaje sin archivo
-// `<id>.ts` en esta carpeta sigue con su ilustración. Cada archivo exporta por defecto su `Descripcion` y se carga
-// aparte, cuando alguien de la sala lo usa.
+// Personajes 3D hechos con código: uno por cada id de assets/personajes/catalogo.json. Cada archivo `<id>.ts`
+// exporta por defecto su `Descripcion` y se carga aparte, cuando alguien de la sala lo usa.
 import * as THREE from 'three';
 export { calentar } from './armador';
 import { construir, instanciar, liberarModelo, liberarPlantilla, CONTORNO, PIXEL, type Descripcion, type Modelo, type Plantilla } from './armador';
 import { Animador, type Estado, type Gesto } from './animacion';
-import { ACCIONES, crearObjeto, ubicar, type Objeto, type Sentada } from './acciones';
+import { ACCIONES, crearObjeto, ubicar, type Accion, type Objeto, type Sentada } from './acciones';
 import type { AccionDePie, Lugar } from '../salas';
 import type { Grilla } from './rutinas';
 
@@ -14,7 +13,6 @@ export { Rutinas } from './rutinas';
 
 const ARCHIVOS = import.meta.glob<{ default: Descripcion }>(['./*.ts', '!./index.ts', '!./armador.ts', '!./animacion.ts', '!./cara.ts', '!./prueba.ts', '!./acciones.ts', '!./rutinas.ts']);
 const ruta = (id: string) => `./${id}.ts`;
-export const tiene3D = (id: string) => ruta(id) in ARCHIVOS;
 export const conArchivo = () => Object.keys(ARCHIVOS).map(r => r.slice(2, -3));
 
 /**
@@ -55,9 +53,9 @@ function soltar(id: string) {
 let turno = Promise.resolve();
 const unoPorCuadro = () => (turno = turno.then(() => new Promise<void>(ok => requestAnimationFrame(() => ok()))));
 
-/** El personaje armado, o null si no tiene archivo 3D. Quien lo recibe lo libera con `liberar()`. */
-export async function crearPersonaje3D(id: string, semilla: number): Promise<Personaje3D | null> {
-  if (!tiene3D(id)) return null;
+/** El personaje armado. Quien lo recibe lo libera con `liberar()`. */
+export async function crearPersonaje3D(id: string, semilla: number): Promise<Personaje3D> {
+  if (!(ruta(id) in ARCHIVOS)) throw new Error(`Missing 3D character: ${id}`);
   let e = plantillas.get(id);
   if (!e) {
     e = { carga: ARCHIVOS[ruta(id)]().then(async m => ({ d: m.default, pl: await armarDeAPoco(m.default, id) })), copias: 0 };
@@ -110,7 +108,7 @@ export class Personaje3D {
   private camino: THREE.Vector2[] = [];
   private tramo = 0;
   private historia: THREE.Vector2[] = [];
-  private tarea: { accion: AccionDePie; dur: number; inicio: number } | null = null;
+  private tarea: { accion: Accion; dur: number; inicio: number } | null = null;
   private bebida: 'vaso' | 'taza' = 'taza';
   private mirarA: { v: THREE.Vector3; hasta: number } | null = null;
   private objetos = new Map<Objeto, THREE.Group>();
@@ -136,6 +134,8 @@ export class Personaje3D {
   /** En el tramo entre el asiento y la primera celda libre (fuera de la grilla, a propósito). */
   get enBorde() { return (this.fase === 'ir' && this.tramo <= 1) || (this.fase === 'volver' && this.tramo >= this.camino.length - 1); }
   get caminando() { return this.fase === 'ir' || this.fase === 'volver'; }
+  /** La acción en curso (para revisar). */
+  get accionActual() { return this.animador.accion?.a ?? null; }
 
   /**
    * Sentado: la cadera sobre el asiento y la rodilla en su borde de adelante. Si el asiento es bajo, las piernas
@@ -192,6 +192,19 @@ export class Personaje3D {
 
   /** Deja lo que estaba haciendo y vuelve por donde vino. */
   volverYa() { if (this.fase === 'ir' || this.fase === 'hacer') this.darVuelta(); }
+
+  /** Ya en su lugar de pie, cambia lo que hace (los juegos de a dos: empezar juntos, festejar). `adelanto`: s ya andados del ciclo. */
+  hacerYa(a: Accion, dur: number, t: number, adelanto = 0) {
+    if (this.fase !== 'hacer' || !this.tarea) return;
+    this.tarea = { accion: a, dur, inicio: t };
+    this.animador.hacer(a, t - adelanto, dur + adelanto);
+  }
+
+  /** Al cruzarse con otro: lo mira y lo saluda con la cabeza. */
+  saludarA(otro: THREE.Vector2, t: number) {
+    this.mirarA = { v: new THREE.Vector3(otro.x, 1, otro.y), hasta: t + 1.6 };
+    this.animador.gesto('asentir', t);
+  }
 
   private darVuelta() {
     this.camino = [this.posicion.clone(), ...[...this.historia].reverse()];
@@ -250,7 +263,9 @@ export class Personaje3D {
         if (this.s >= 1) this.fase = 'ir';
         break;
       case 'ir': case 'volver':
-        if (habla) { if (this.fase === 'ir') this.darVuelta(); this.fase = 'charla'; break; }
+        // Junto al asiento (recién parado o a punto de sentarse): vuelve a sentarse y habla sentado.
+        if (habla && this.enBorde) { if (this.fase === 'ir') { this.darVuelta(); break; } }
+        else if (habla) { if (this.fase === 'ir') this.darVuelta(); this.fase = 'charla'; break; }
         if (apurado && this.fase === 'ir') this.darVuelta();
         moviendo = !this.pausa;
         if (this.seguir(dt, apurado)) {
@@ -303,8 +318,8 @@ export class Personaje3D {
     this.animador.propios = !this.dirigido;
     this.andar(estado, t, dt, mov, fin);
     // Hacia quién gira la cabeza: quien habla o, mientras contempla, el punto de interés. Haciendo algo de pie, a lo suyo.
-    const mira = this.mirarA && t < this.mirarA.hasta && this.animador.accion ? this.mirarA.v : null;
-    const hacia = this.fase === 'hacer' || this.fase === 'charla' ? null : haciaQuien ?? mira;
+    const mira = this.mirarA && t < this.mirarA.hasta && (this.animador.accion || this.caminando) ? this.mirarA.v : null;
+    const hacia = this.fase === 'hacer' || this.fase === 'charla' ? null : this.caminando && mira ? mira : haciaQuien ?? mira;
     let objetivo: number | null = null;
     if (hacia && this.sitio) {
       // Ángulo local: positivo a su izquierda (+x local).
@@ -316,8 +331,8 @@ export class Personaje3D {
     if (f) {
       const k = mov && !fin ? 1 : 0, ritmo = f.ritmo * (estado === 'ausente' ? 0.5 : 1);
       this.grupo.position.y = this.y + f.amplitud * (1 + Math.sin(t * ritmo) * k) * (estado === 'ausente' ? 0.4 : 1);
-      this.grupo.rotation.set(Math.sin(t * ritmo * 0.5 + 1) * 0.04 * k, this.yaw, Math.sin(t * ritmo * 0.7) * 0.05 * k);
-    } else this.grupo.rotation.y = this.yaw;
+      this.grupo.rotation.set(Math.sin(t * ritmo * 0.5 + 1) * 0.04 * k, this.yaw + this.animador.deLado, Math.sin(t * ritmo * 0.7) * 0.05 * k);
+    } else this.grupo.rotation.y = this.yaw + this.animador.deLado; // el cangrejo camina de costado
     this.animador.animar(estado, t, dt, mov, fin, objetivo);
     this.objetosDeMano(t, mov);
   }
@@ -350,7 +365,7 @@ export class Personaje3D {
 
   /** Coronilla en el mundo, para la placa del nombre. */
   cima(v: THREE.Vector3) {
-    return v.set(0, this.pl.alto + (this.d.flota?.amplitud ?? 0), 0).applyMatrix4(this.grupo.matrixWorld);
+    return v.set(0, this.pl.alto + (this.d.flota?.amplitud ?? 0) + this.animador.sube, 0).applyMatrix4(this.grupo.matrixWorld);
   }
 
   liberar() {

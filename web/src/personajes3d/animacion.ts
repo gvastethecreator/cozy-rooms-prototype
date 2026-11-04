@@ -19,6 +19,10 @@ export type Estado = Expresion['estado'];
 export type Gesto = 'saludar' | 'asentir' | 'mirar' | 'propio';
 /** Cómo se traslada cuando se levanta: con pasos, a saltitos, deslizándose (sin piernas) o flotando. */
 export type Andar = 'pasos' | 'salta' | 'desliza' | 'flota';
+/** Tipo de cuerpo: decide cómo respira, gesticula, duerme, saluda y anda (ver `FAMILIAS`). */
+export type Familia = 'bipedo' | 'objeto' | 'blando' | 'bola' | 'vuela' | 'cangrejo' | 'tentaculos';
+/** Personalidad encima de la familia: seco (gruñón), tímido (se encoge), lento (dormilón) o vivo (inquieto). */
+export type Temple = 'seco' | 'timido' | 'lento' | 'vivo';
 
 const suave = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 export const envolvente = (u: number, a: number, b: number, c: number, d: number) => suave((u - a) / (b - a)) * (1 - suave((u - c) / (d - c)));
@@ -33,9 +37,13 @@ export type Canales = {
   piernas: number; respira: number; rebote: number;
   saludo: number; agita: number;             // brazo derecho arriba (0 a 1) y vaivén de la mano
   propio: number;                            // 0 a 1: lo escribe el gesto propio (efectos, cara)
+  aplasta: number;                           // > 0 se aplasta, < 0 se estira: todo el cuerpo desde el asiento
+  sube: number;                              // todo el cuerpo, piernas incluidas, hacia arriba (unidades de la sala)
+  aleteo: number;                            // 0 a 1: vuela con las alas (cadenas que aletean)
+  piernasLado: number;                       // patas que se abren de costado (el cangrejo)
 };
 const lado = (): Lado => ({ alza: 0, adelante: 0, codo: 0, muneca: 0 });
-const vacios = (): Canales => ({ inclina: 0, lado: 0, gira: 0, cabeceo: 0, giroCabeza: 0, ladeo: 0, boca: 0, parpado: 0, ceja: 0, mirada: 0, brazo: [lado(), lado()], piernas: 0, respira: 0, rebote: 0, saludo: 0, agita: 0, propio: 0 });
+const vacios = (): Canales => ({ inclina: 0, lado: 0, gira: 0, cabeceo: 0, giroCabeza: 0, ladeo: 0, boca: 0, parpado: 0, ceja: 0, mirada: 0, brazo: [lado(), lado()], piernas: 0, respira: 0, rebote: 0, saludo: 0, agita: 0, propio: 0, aplasta: 0, sube: 0, aleteo: 0, piernasLado: 0 });
 
 function sumar(a: Canales, b: Canales, w: number) {
   for (const k of Object.keys(a) as (keyof Canales)[]) {
@@ -47,7 +55,158 @@ function sumar(a: Canales, b: Canales, w: number) {
 /** Sílabas: una mezcla de senos que abre y cierra la boca sin repetirse a la vista. */
 const silabas = (t: number) => Math.max(0, Math.sin(t * 13.1) * 0.6 + Math.sin(t * 7.3 + 1.3) * 0.5 + Math.sin(t * 3.1) * 0.25);
 
-function pose(estado: Estado, t: number, d: Descripcion, semilla: number): Canales {
+type Cuerpo = {
+  /** Retoca la pose de un estado; en `p` ya está la del bípedo. `s`: sílabas (0 a ~1,3) al hablar. */
+  pose?(estado: Estado, t: number, p: Canales, fase: number, s: number): void;
+  /** Encima del saludo común: `e` es la envolvente y `w` el vaivén de la mano. */
+  saludo?(u: number, e: number, w: number, p: Canales): void;
+  /** De pie: `m` cuánto camina, `paso` la fase del paso, `k` levantarse o sentarse (0 sentado y parado), `pie` 0 a 1. */
+  andar?(p: Canales, m: number, paso: number, k: number, anda: Andar, pie: number): void;
+  /** Adapta lo que una acción (`acciones.ts`, pensada para brazos) hizo con los brazos; `antes`: los brazos sin ella. */
+  accion?(p: Canales, antes: Lado[]): void;
+};
+const servo = (x: number, paso = deg(3)) => Math.round(x / paso) * paso;
+
+/**
+ * Familias de cuerpo. El bípedo es la pose de base (la de `pose`); las demás la retocan para contar su cuerpo:
+ * - objeto: caja rígida con patas (monitores, tostadora, Clanky). Sin columna ni pulmones: no respira, se inclina
+ *   entero desde el asiento a saltos de servo (`aplicar`) y salta en las sílabas fuertes.
+ * - blando: masa que se aplasta y se estira entera (limo, babosa, nube). Al dormirse se derrite.
+ * - bola: bola o cabeza enorme sobre patitas. Habla rebotando y meciéndose; dormida rueda hacia adelante.
+ * - vuela: aletea para hablar, se despega del asiento y vuela de pie (mosca, murciélago).
+ * - cangrejo: discute con las pinzas, se balancea de costado y camina de costado.
+ * - tentaculos: el cuerpo ondula y los brazos son tentáculos que se enrulan en ola.
+ */
+const FAMILIAS: Record<Familia, Cuerpo> = {
+  bipedo: {},
+  objeto: {
+    pose(estado, t, p, fase, s) {
+      p.respira = 0;
+      if (estado === 'habla') {
+        p.sube += 0.018 * Math.min(1, Math.max(0, (s - 0.7) * 2.5)); // saltito en la sílaba fuerte
+        p.ladeo += 0.06 * Math.tanh(Math.sin(t * 1.7) * 4);         // se mece entre dos topes, como un robot
+      } else if (estado === 'ausente') { p.inclina *= 0.4; p.cabeceo *= 0.25; p.ladeo *= 0.25; p.sube -= 0.008; }
+      else if (estado === 'quieto') p.ladeo += deg(3) * Math.max(0, Math.sin(t * 0.7 + fase * 2) - 0.92) * 12; // crujido suelto
+    },
+    saludo(u, e, _w, p) { p.sube += 0.03 * Math.abs(Math.sin(TAU * 1.5 * u)) * e; },
+    andar(p, m, paso, k) {
+      const f = Math.sin(paso);
+      p.piernas -= 0.2 * f * m;                              // pasos cortos y tiesos
+      p.lado += 0.08 * f * m;                                // se bambolea de pata a pata
+      p.sube += (0.016 * Math.abs(Math.cos(paso)) * m + 0.04 * k);
+      p.brazo[0].adelante -= 0.15 * f * m; p.brazo[1].adelante += 0.15 * f * m;
+    },
+  },
+  blando: {
+    pose(estado, t, p, _fase, s) {
+      p.aplasta += p.respira * 3; p.respira = 0;             // respira todo, no solo el pecho
+      if (estado === 'habla') { p.aplasta += 0.05 - 0.12 * Math.min(1, s); p.ladeo += Math.sin(t * 7.3) * 0.025; p.cabeceo *= 0.5; }
+      else if (estado === 'escucha') { p.aplasta += 0.04; p.ladeo *= 1.4; }
+      else if (estado === 'ausente') { p.aplasta += 0.13; p.sube -= 0.012; p.cabeceo *= 0.35; p.inclina *= 0.5; }
+    },
+    saludo(u, e, _w, p) { p.aplasta += -0.1 * e + 0.08 * envolvente(u, 0.8, 0.88, 0.94, 1); },
+    andar(p, m, paso, k, anda) {
+      p.aplasta += (anda === 'desliza' ? 0.08 * Math.sin(paso) : 0.1 * Math.cos(paso * 2)) * m - 0.12 * k;
+      p.ladeo += 0.04 * Math.sin(paso) * m;
+    },
+  },
+  bola: {
+    pose(estado, t, p, fase) {
+      if (estado === 'habla') { p.sube += 0.012 * Math.abs(Math.sin(t * 5.2)); p.ladeo += Math.sin(t * 2.6) * 0.07; p.lado += Math.sin(t * 2.6 + 0.6) * 0.03; }
+      else if (estado === 'escucha') p.ladeo *= 1.5;
+      else if (estado === 'ausente') { p.cabeceo += 0.14; p.sube -= 0.01; }
+      else p.ladeo += Math.sin(t * 0.5 + fase) * 0.025;
+    },
+    saludo(u, e, _w, p) { p.sube += 0.025 * Math.abs(Math.sin(TAU * 1.5 * u)) * e; p.lado += 0.06 * Math.sin(TAU * 1.5 * u) * e; },
+    andar(p, m, paso, k) {
+      const f = Math.sin(paso);
+      p.piernas += 0.15 * f * m;                             // patitas cortas y rápidas
+      p.lado += 0.08 * f * m; p.sube += 0.02 * Math.abs(Math.cos(paso)) * m;
+      p.inclina += 0.18 * k;                                 // rueda hacia adelante para pararse
+    },
+  },
+  vuela: {
+    pose(estado, t, p) {
+      if (estado === 'habla') { p.aleteo += 0.55 + 0.25 * Math.sin(t * 1.3); p.sube += 0.025 + 0.012 * Math.sin(t * 3.1); }
+      else if (estado === 'escucha') p.aleteo += 0.12;
+    },
+    saludo(_u, e, _w, p) { p.aleteo += e; p.sube += 0.04 * e; },
+    andar(p, m, paso, _k, _anda, pie) {
+      // De pie no se para: vuela por encima del asiento, aleteando, y sube y baja al avanzar.
+      p.aleteo += pie;
+      p.sube += 0.16 * pie + 0.035 * Math.sin(paso * 0.5) * m;
+      p.piernas += 0.12 * Math.sin(paso * 0.5 + 1) * m;       // las patas cuelgan y se mecen
+    },
+  },
+  cangrejo: {
+    pose(estado, t, p, fase) {
+      if (estado === 'habla') { p.lado += Math.sin(t * 2.1) * 0.05; p.sube += 0.008 * Math.abs(Math.sin(t * 4.2)); }
+      else if (estado === 'escucha') for (const b of p.brazo) b.alza -= 0.1;
+      else if (estado === 'ausente') { for (const b of p.brazo) { b.alza -= 0.25; b.codo += 0.15; } p.sube -= 0.012; }
+      else p.lado += Math.sin(t * 0.8 + fase) * 0.015;
+    },
+    saludo(u, e, _w, p) { p.brazo[0].alza += 0.2 * e; p.sube += 0.015 * Math.abs(Math.sin(TAU * 3 * u)) * e; },
+    // Las pinzas ya van en alto: lo que en un brazo es «llevar adelante» acá es subir la pinza, y el codo dobla menos.
+    accion(p, antes) {
+      p.brazo.forEach((b, i) => {
+        const a = antes[i], d = b.adelante - a.adelante;
+        b.adelante = a.adelante + d * 0.3; b.alza += d * 0.25; b.codo = a.codo + (b.codo - a.codo) * 0.5;
+      });
+    },
+    andar(p, m, paso) {
+      const f = Math.sin(paso);
+      p.piernas -= 0.5 * f * m;                              // sin el paso de adelante: va de costado
+      p.brazo[0].adelante -= 0.35 * f * m; p.brazo[1].adelante += 0.35 * f * m;
+      p.piernasLado += 0.4 * f * m; p.lado -= 0.06 * f * m; p.sube += 0.01 * Math.abs(Math.cos(paso)) * m;
+      for (const [i, b] of p.brazo.entries()) b.alza += 0.08 * Math.sin(paso + i * Math.PI) * m;
+    },
+  },
+  tentaculos: {
+    pose(estado, t, p, fase) {
+      const k = estado === 'ausente' ? 0.4 : estado === 'habla' ? 1.6 : 1, w = t * 0.9 * k + fase;
+      p.lado += Math.sin(w) * 0.025; p.ladeo += Math.sin(w - 0.8) * 0.03;
+      if (estado !== 'habla') return;
+      // Los brazos son tentáculos: cada tramo sigue al anterior, como una ola.
+      p.brazo.forEach((b, i) => {
+        const ola = t * 3 + i * Math.PI;
+        Object.assign(b, { alza: 0.35 + 0.25 * Math.sin(ola), adelante: 0.6 + 0.2 * Math.sin(ola * 0.7), codo: 0.6 + 0.5 * Math.sin(ola - 1.2), muneca: 0.4 * Math.sin(ola - 2.4) });
+      });
+    },
+    andar(p, m, paso) {
+      p.lado += 0.06 * Math.sin(paso) * m;
+      for (const [i, b] of p.brazo.entries()) { const ola = paso + i * Math.PI; b.alza += 0.2 * Math.sin(ola) * m; b.codo += 0.35 * Math.sin(ola - 1.2) * m; }
+    },
+  },
+};
+
+/** Temple: escala de tiempo y amplitud de las poses y cuánto tarda en cambiar de estado o girar. */
+const TEMPLES: Record<Temple, { tiempo: number; amplitud: number; prisa: number }> = {
+  seco: { tiempo: 1.1, amplitud: 0.75, prisa: 2.2 },
+  timido: { tiempo: 1, amplitud: 0.6, prisa: 0.8 },
+  lento: { tiempo: 0.75, amplitud: 0.85, prisa: 0.5 },
+  vivo: { tiempo: 1.3, amplitud: 1.3, prisa: 1.6 },
+};
+const SIN_TEMPLE = { tiempo: 1, amplitud: 1, prisa: 1 };
+export const familiaDe = (d: Descripcion): Familia => d.familia ?? (d.anda === 'flota' ? 'vuela' : 'bipedo');
+
+function pose(estado: Estado, tReal: number, d: Descripcion, semilla: number): Canales {
+  const tp = d.temple ? TEMPLES[d.temple] : SIN_TEMPLE, t = tReal * tp.tiempo;
+  const p = base(estado, t, d, semilla), fase = semilla % 7;
+  FAMILIAS[familiaDe(d)].pose?.(estado, t, p, fase, estado === 'habla' ? silabas(t) : 0);
+  if (!d.temple) return p;
+  // El temple: primero achica o agranda el movimiento del cuerpo (no la cara), después suma su postura.
+  const a = tp.amplitud;
+  for (const k of ['inclina', 'lado', 'cabeceo', 'ladeo', 'rebote', 'sube', 'aplasta'] as const) p[k] *= a;
+  for (const b of p.brazo) for (const k of Object.keys(b) as (keyof Lado)[]) b[k] *= a;
+  if (d.temple === 'seco') { if (estado === 'habla') p.cabeceo += 0.05 * Math.tanh(Math.sin(t * 2.4) * 6); } // remata cada frase, cortante
+  else if (d.temple === 'timido') { p.inclina += 0.05; p.cabeceo += estado === 'ausente' ? 0 : 0.09; if (estado === 'escucha') p.mirada -= 0.35; }
+  else if (d.temple === 'lento') { if (estado !== 'habla') p.parpado = Math.max(p.parpado, 0.35); }
+  else if (estado === 'habla') p.sube += 0.006 * Math.abs(Math.sin(t * 7)); // vivo: no se queda quieto
+  return p;
+}
+
+/** La pose del bípedo: la de base para todas las familias. */
+function base(estado: Estado, t: number, d: Descripcion, semilla: number): Canales {
   const p = vacios(), fase = semilla % 7, c = d.caracter;
   const ritmo = estado === 'ausente' ? c.ritmo * 0.55 : estado === 'habla' ? c.ritmo * 1.8 : c.ritmo;
   p.respira = Math.sin(t * ritmo + fase) * c.respira * (estado === 'ausente' ? 2 : 1);
@@ -104,6 +263,7 @@ function gesto(g: Gesto, u: number, p: Canales, d: Descripcion) {
     p.saludo = Math.max(p.saludo, e); p.agita += w;
     if (d.caracter.manos === 'ninguna') { p.rebote += 0.03 * Math.abs(Math.sin(TAU * 1.5 * u)) * e; p.ladeo += deg(10) * w; }
     p.ladeo += deg(8) * e; p.cabeceo -= deg(4) * e; p.ceja += 0.4 * e; p.boca = Math.max(p.boca, 0.25 * e);
+    FAMILIAS[familiaDe(d)].saludo?.(u, e, w, p);
   } else if (g === 'asentir') {
     // POSES.nod.
     const e = envolvente(u, 0, 0.1, 0.85, 1);
@@ -140,6 +300,14 @@ export class Animador {
   marcha = 0;
   paso = 0;
   readonly anda: Andar;
+  readonly familia: Familia;
+  /** Giro del cuerpo respecto del rumbo (rad): el cangrejo camina de costado. `Personaje3D` lo suma a su giro. */
+  deLado = 0;
+  /** Cuánto sube el cuerpo entero en este cuadro (el que vuela de pie): la placa del nombre lo acompaña. */
+  sube = 0;
+  private prisa: number;
+  /** Posición de reposo de los huesos sueltos (sin padre), para subir el cuerpo entero (`sube`). */
+  private sueltos: { b: THREE.Bone; y: number }[];
   /** La acción en curso (una a la vez), con su duración. */
   accion: { a: Accion; inicio: number; dur: number } | null = null;
   /** De pie: el giro que deja los brazos colgando (hombro y codo) y la rodilla de reposo de cada pierna. */
@@ -157,6 +325,9 @@ export class Animador {
     this.resortes = pl.cadenas.map(() => ({ x: 0, vx: 0, z: 0, vz: 0 }));
     // Sin dato propio: flota si flota, camina si tiene rodilla y si no, salta.
     this.anda = d.anda ?? (d.flota ? 'flota' : pl.rodilla ? 'pasos' : 'salta');
+    this.familia = familiaDe(d);
+    this.prisa = d.temple ? TEMPLES[d.temple].prisa : 1;
+    this.sueltos = pl.huesos.filter(h => h.padre < 0 && !/^(torso|pierna[ID])$/.test(h.nombre)).map(h => ({ b: j[h.nombre], y: h.pos.y }));
     this.rodillas = [j.piernaI, j.piernaD].map(b => b?.position.clone() ?? new THREE.Vector3());
     this.sigueBase = pl.sigue.map(x => j[x.hueso].position.clone());
     // El brazo de reposo va hacia las rodillas. De pie cuelga: se buscan los giros del hombro (adelante y al costado)
@@ -198,7 +369,7 @@ export class Animador {
     const c = this.d.caracter, tt = mov ? t : 0;
     for (const e of Object.keys(this.pesos) as Estado[]) {
       const meta = e === estado ? 1 : 0;
-      this.pesos[e] = mov ? this.pesos[e] + (meta - this.pesos[e]) * Math.min(1, dt * 5) : meta;
+      this.pesos[e] = mov ? this.pesos[e] + (meta - this.pesos[e]) * Math.min(1, dt * 5 * this.prisa) : meta;
     }
     const p = vacios();
     for (const e of Object.keys(this.pesos) as Estado[]) if (this.pesos[e] > 0.001) sumar(p, pose(e, tt, this.d, this.semilla), this.pesos[e]);
@@ -214,8 +385,15 @@ export class Animador {
     if (mov) for (const x of this.gestos) gesto(x.g, (t - x.inicio) / this.duracion(x.g), p, this.d);
     const ac = this.accion;
     if (ac && t - ac.inicio >= ac.dur) this.accion = null;
-    else if (ac && mov && t >= ac.inicio) ACCIONES[ac.a].mover((t - ac.inicio) / ac.dur, p, t - ac.inicio);
+    else if (ac && mov && t >= ac.inicio) {
+      const adapta = FAMILIAS[this.familia].accion, antes = adapta && p.brazo.map(b => ({ ...b }));
+      ACCIONES[ac.a].mover((t - ac.inicio) / ac.dur, p, t - ac.inicio);
+      if (antes) adapta(p, antes);
+    }
     if (mov) this.deEstar(p);
+    // El cangrejo se pone de costado para caminar y vuelve de frente al parar.
+    const costado = this.familia === 'cangrejo' && mov ? this.marcha * Math.PI / 2 : 0;
+    this.deLado += (costado - this.deLado) * (mov ? Math.min(1, dt * 4) : 1);
 
     // Parpadeo: cada 2 a 5 s, a veces doble.
     if (mov && estado !== 'ausente') {
@@ -226,8 +404,9 @@ export class Animador {
     }
 
     // Girar hacia quien habla: la cabeza hace casi todo, el torso acompaña un poco.
-    const meta = objetivo === null || fin ? 0 : THREE.MathUtils.clamp(objetivo, -c.giroMax, c.giroMax);
-    const k = mov ? Math.min(1, dt * 3.2) : 1;
+    const giroMax = c.giroMax * (this.d.temple === 'timido' ? 0.6 : 1); // el tímido no se da vuelta del todo
+    const meta = objetivo === null || fin ? 0 : THREE.MathUtils.clamp(objetivo, -giroMax, giroMax);
+    const k = mov ? Math.min(1, dt * 3.2 * this.prisa) : 1;
     if (c.servo) {
       // Motor paso a paso: el objetivo salta de a 15° y la cabeza llega rápido.
       const paso = deg(15), salto = Math.round(meta * 0.7 / paso) * paso;
@@ -244,9 +423,12 @@ export class Animador {
   private deEstar(p: Canales) {
     const s = this.pie, m = this.marcha, f = Math.sin(this.paso);
     if (s > 0) {
-      const c = this.accion ? ACCIONES[this.accion.a].cuelga ?? [1, 1] : [1, 1];
+      // Las pinzas del cangrejo no cuelgan: van en alto también de pie.
+      const c = this.familia === 'cangrejo' ? [0, 0] : this.accion ? ACCIONES[this.accion.a].cuelga ?? [1, 1] : [1, 1];
       p.brazo.forEach((b, i) => { const k = this.colgar[i], w = s * c[i]; b.adelante += k.brazo * w; b.alza += k.alza * w; b.codo += k.codo * w; b.muneca += k.muneca * w; });
     }
+    // Su forma de andar, y de levantarse y sentarse (k: 0 sentado y parado, 1 a mitad de camino).
+    FAMILIAS[this.familia].andar?.(p, m, this.paso, Math.sin(Math.PI * s), this.anda, s);
     if (m <= 0) return;
     if (this.anda === 'pasos') {
       p.piernas += 0.5 * f * m;
@@ -263,8 +445,16 @@ export class Animador {
 
   private aplicar(p: Canales, estado: Estado, t: number, dt: number) {
     const j = this.m.juntas, c = this.d.caracter;
+    if (this.familia === 'objeto') {
+      // Rígido: sin cuello ni columna, todo se inclina desde el asiento y a saltos de servo.
+      p.inclina = servo(p.inclina + p.cabeceo * 0.7); p.cabeceo = servo(p.cabeceo * 0.3);
+      p.lado = servo(p.lado + p.ladeo * 0.8); p.ladeo = servo(p.ladeo * 0.2);
+    }
     j.torso?.rotation.set(p.inclina, p.gira, p.lado);
-    if (j.torso) j.torso.position.y = this.reposo.torso + p.rebote;
+    if (j.torso) j.torso.position.y = this.reposo.torso + p.rebote + p.sube;
+    j.torso?.scale.set(1 + p.aplasta * 0.5, 1 - p.aplasta, 1 + p.aplasta * 0.5);
+    for (const { b, y } of this.sueltos) b.position.y = y + p.sube;
+    this.sube = p.sube;
     j.cuerpo?.scale.set(1 + p.respira * 0.6, 1 + p.respira, 1 + p.respira * 0.6);
     j.cabeza?.rotation.set(p.cabeceo, p.giroCabeza, p.ladeo, 'YXZ');
     if (j.cabeza) j.cabeza.position.y = this.reposo.cabeza + p.respira * 0.25 * this.pl.alto;
@@ -292,8 +482,9 @@ export class Animador {
     ([j.piernaI, j.piernaD] as const).forEach((b, i) => {
       if (!b) return;
       const r = this.rodillas[i];
-      b.position.set(r.x, r.y * Math.cos(de) - r.z * Math.sin(de), r.y * Math.sin(de) + r.z * Math.cos(de));
-      b.rotation.set(base + (i ? -p.piernas : p.piernas), 0, 0);
+      b.position.set(r.x, r.y * Math.cos(de) - r.z * Math.sin(de) + p.sube, r.y * Math.sin(de) + r.z * Math.cos(de));
+      // De costado, cada pata se abre hacia su lado por turnos (izquierda con la fase positiva).
+      b.rotation.set(base + (i ? -p.piernas : p.piernas), 0, i ? -Math.max(0, -p.piernasLado) : Math.max(0, p.piernasLado));
     });
     this.cadenas(p, estado, t, dt);
     this.cara(p, estado, t);
@@ -337,7 +528,9 @@ export class Animador {
           a1 = A * f * Math.sin(w * habla * t - k * 0.9 + fase);
           a2 = A * 0.7 * f * Math.sin(w * 0.8 * habla * t - k * 0.9 + fase + 2);
         } else if (tipo === 'aletea') {
-          a1 = A * (k ? 0.45 : 1) * Math.sin(w * habla * t - k * 0.7 + fase);
+          // Volando (`aleteo`) se funde con un aleteo amplio y rápido: dos osciladores, sin saltos de fase.
+          const v = THREE.MathUtils.clamp(p.aleteo, 0, 1), vuelo = Math.max(A * 2, 0.5) * Math.sin(Math.max(w * 2, 17) * t - k * 0.7 + fase);
+          a1 = (k ? 0.45 : 1) * (A * (1 - v) * Math.sin(w * habla * t - k * 0.7 + fase) + v * vuelo);
         } else {
           a1 = r.x * f + A * 0.3 * Math.sin(w * t + fase + k);
           a2 = r.z * f + A * 0.2 * Math.sin(w * 0.7 * t + fase);

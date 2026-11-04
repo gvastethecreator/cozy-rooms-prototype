@@ -1,7 +1,7 @@
-// Oficina: un estudio en un loft. Mesa de reuniones al centro; pared de ladrillo con pizarra, tele de
-// videollamada, impresora y reloj al norte; ventanal de acero con persianas al oeste; cocina con espresso,
-// bebedero y lockers al este; escritorio, corcho, puerta y perchero al sur. Cada pared se arma en su marco
-// local (cara interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
+// Oficina: un estudio en un loft. Mesa de reuniones al centro; pared de ladrillo con pizarra, tele de videollamada,
+// impresora y reloj al norte; ventanal de acero con persianas, jardinera y alfombra de golf al oeste; cocina con
+// espresso, bebedero y lockers al este; escritorio, corcho, puerta y perchero al sur. Cada pared se arma en su
+// marco local (cara interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, fino, halo, lugar, mecer, particulas, reloj, textura, vapor, ventana,
@@ -247,7 +247,7 @@ export function oficina(): Sala {
 
   // Impresora multifunción sobre un mueble, con resmas, papelera y estante de carpetas.
   k.caja(n, 1.5, 0.72, 0.55, BLANCO, 3.05, 0, -4.72);
-  k.punto(n, 3.05, -4.72, 'manos');
+  const fotocopia = k.punto(n, 3.05, -4.72, 'manos'); // con alguien usándola, saca hojas una tras otra
   for (const x of [2.68, 3.42]) { fino(k.caja(n, 0.7, 0.62, 0.01, '#dfe4e8', x, 0.05, -4.44)); fino(k.caja(n, 0.12, 0.02, 0.02, GRIS_OSC, x + (x < 3 ? 0.25 : -0.25), 0.55, -4.43)); }
   const imp = new THREE.Group(); imp.position.set(2.85, 0.72, -4.72); n.add(imp);
   k.caja(imp, 0.66, 0.36, 0.5, '#dfe3e6', 0, 0, 0);
@@ -314,6 +314,21 @@ export function oficina(): Sala {
     plantas.push(p);
   }
   mecer(k, plantas, 0.035, 0.5);
+  // Regadera sobre la jardinera: quien riega se la lleva, caen gotas y la tierra se moja.
+  const RX = 1.0;
+  const riego = k.punto(o, RX, -4.77, 'regar', 0.8);
+  const rincon = new THREE.Group(); o.add(rincon);
+  const regadera = k.vivo(new THREE.Group()); regadera.position.set(RX + 0.35, 0.45, -4.74); rincon.add(regadera);
+  k.cil(regadera, 0.07, 0.08, 0.14, '#4a9a6a', 0, 0, 0, 10);
+  fino(k.caja(regadera, 0.02, 0.02, 0.16, '#4a9a6a', 0, 0.1, 0.1)).rotation.x = -0.9;
+  fino(k.caja(regadera, 0.02, 0.1, 0.1, '#4a9a6a', 0, 0.15, -0.03));
+  k.fundir(regadera);
+  const mojado = k.vivo(fino(k.caja(rincon, 0.6, 0.004, 0.28, '#1e140e', RX, 0.44, -4.77)));
+  const gotas = particulas(k, rincon, 8, {
+    color: '#9fd8ff', tam: 0.025, vida: 0.7, brillo: true,
+    pos: (q, u, _t, out) => out.set(RX + (q[0] - 0.5) * 0.4, 0.95 - u * 0.5, -4.6 + (q[1] - 0.5) * 0.25),
+  });
+  k.cada(({ mov, fin }) => { const riega = mov && !fin && riego.uso > 0; regadera.visible = !riega; gotas.visible = riega; mojado.visible = riega; });
   // Bicicleta colgada en la pared sur del ventanal y un póster enmarcado al norte.
   const bici = new THREE.Group(); bici.position.set(-3.3, 1.55, -4.84); o.add(bici);
   for (const x of [-0.42, 0.42]) {
@@ -370,6 +385,10 @@ export function oficina(): Sala {
   fino(k.caja(e, 0.004, 0.04, 0.004, ROJO, -2.3, MESADA + 0.29, -4.525)).rotation.z = 0.7;
   k.cil(e, 0.045, 0.04, 0.07, PAPEL, -2.5, MESADA + 0.02, -4.52, 8);
   vapor(k, e, -2.5, MESADA + 0.14, -4.52, 4);
+  // Quien pasa a buscar un café: la máquina larga un chorro de vapor y la luz parpadea mientras sirve.
+  const cafe = k.punto(e, -2.5, -4.52, 'beber', 0.45);
+  const chorroVapor = new THREE.Group(); e.add(chorroVapor);
+  const vaporFuerte = vapor(k, chorroVapor, -2.5, MESADA + 0.5, -4.6, 8);
   const ledCafe = fino(k.caja(e, 0.035, 0.035, 0.01, k.mat('#86c46f', 2), -2.68, MESADA + 0.34, -4.545));
   k.caja(e, 0.18, 0.28, 0.18, NEGRO, -1.98, MESADA, -4.78);
   fino(k.cil(e, 0.09, 0.05, 0.2, k.mat('#6b4a36'), -1.98, MESADA + 0.28, -4.78, 8));
@@ -593,6 +612,25 @@ export function oficina(): Sala {
   halo(k, s, px, 2.5, -4.85, 0.3, '#38c76a', 0.45, () => cartel.f);
   halo(k, s, 1.1, 0.98, -4.7, 0.16, '#ef7d57', 0.4, () => lavaLuz.f);
 
+  // ---------------------------------------------------------------- golf y charla
+
+  // Alfombra de golf a lo largo del ventanal, para dos: césped con franjas, línea de salida, hoyo con bandera y la
+  // pelota que rueda cuando alguien patea. Es chata: se camina por encima.
+  const GX = -4.1, GZ0 = 1.3, GZ1 = -1.9;
+  const golf = k.pareja(k.grupo, 'golf', [-3.45, 0.95], [-3.45, 1.7], [GX, GZ0]);
+  fino(k.caja(k.grupo, 0.62, 0.012, GZ0 - GZ1 + 0.6, new THREE.MeshLambertMaterial({ map: textura(8, 48, g => {
+    for (let y = 0; y < 48; y++) { g.fillStyle = Math.floor(y / 4) % 2 ? '#4c9a54' : '#56a85c'; g.fillRect(0, y, 8, 1); }
+    g.fillStyle = '#f4f4f4'; g.fillRect(1, 38, 6, 1);
+  }) }), GX, 0.003, (GZ0 + GZ1) / 2));
+  fino(k.cil(k.grupo, 0.05, 0.05, 0.004, NEGRO2, GX, 0.016, GZ1 + 0.1, 10));
+  k.cil(k.grupo, 0.008, 0.008, 0.6, BLANCO, GX, 0.016, GZ1 + 0.1, 5).castShadow = false;
+  const bandera = k.vivo(new THREE.Group()); bandera.position.set(GX, 0.5, GZ1 + 0.1); k.grupo.add(bandera);
+  fino(k.caja(bandera, 0.006, 0.1, 0.16, ROJO, 0, 0, 0.08));
+  mecer(k, [bandera], 0.2, 1.4, 'x');
+  const pelota = k.vivo(fino(k.cil(k.grupo, 0.022, 0.022, 0.04, BLANCO, GX, 0.016, GZ0, 8)));
+  // Charla de pie frente a la pizarra.
+  k.pareja(n, 'charlar', [-2.0, -4.15], [-1.22, -4.15]);
+
   // ---------------------------------------------------------------- vida
 
   mecer(k, suculenta, 0.04, 0.9);
@@ -608,9 +646,15 @@ export function oficina(): Sala {
     (anillo).emissiveIntensity = fin ? 0.15 : vivo ? 0.9 + Math.max(0, Math.sin(t * 7) * Math.sin(t * 1.3)) * 1.2 : 1.4;
     (ledCamara.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo ? (Math.sin(t * 2) > -0.6 ? 2 : 0.3) : 1.6;
     (ledImp.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo && (t % 12) < 3 ? (Math.sin(t * 9) > 0 ? 2 : 0.3) : 1.4;
-    (ledCafe.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo ? 1.2 + Math.sin(t * 1.4) * 0.6 : 1.6;
-    // La impresora saca una hoja cada doce segundos.
-    const ciclo = vivo ? (t % 12) / 3 : 1;
+    (ledCafe.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo ? (cafe.uso ? (Math.sin(t * 12) > 0 ? 2 : 0.3) : 1.2 + Math.sin(t * 1.4) * 0.6) : 1.6;
+    // La impresora saca una hoja cada doce segundos; con alguien al lado, una tras otra.
+    const ciclo = vivo ? (fotocopia.uso ? (t % 1.4) / 1.2 : (t % 12) / 3) : 1;
+    // Café: chorro de vapor y luz que parpadea mientras sirve.
+    vaporFuerte.visible = vivo && cafe.uso > 0;
+    // Golf: con los dos jugando, la pelota sale de la línea y rueda hasta el hoyo cada 1,8 s (patean por turnos).
+    const tiro = vivo && golf[0].uso + golf[1].uso > 0 ? Math.min(1, ((t % 1.8) / 1.8) / 0.75) : 0;
+    pelota.position.z = GZ0 + (GZ1 + 0.1 - GZ0) * (1 - (1 - tiro) * (1 - tiro));
+    pelota.visible = tiro < 0.98;
     hoja.visible = ciclo < 1;
     hoja.position.z = 0.1 + Math.min(1, ciclo) * 0.2;
     hoja.position.y = 0.27 - Math.min(1, ciclo) * 0.025;

@@ -6,9 +6,11 @@ La interfaz, la demostración, los errores y los textos de MCP están en inglés
 
 ## Cómo se sirve y cómo se levanta
 
-El cliente (`web/`, Vite) se compila a `web/dist` y el Worker lo sirve con Workers Static Assets. El Worker atiende primero `/mcp`, `/agents.md`, `/api/*`, `/s/*`, `/subir/*` y `/bajar/*`; el resto (página, `/build/*`, `/assets/*`) sale de los estáticos. `/assets` es la copia filtrada de `assets/` (personajes y logos).
+El cliente (`web/`, Vite) se compila a `web/dist` y el Worker lo sirve con Workers Static Assets. El Worker atiende primero `/mcp`, `/agents.md`, `/api/*`, `/s/*`, `/subir/*` y `/bajar/*`; el resto (página, `/build/*`, `/assets/*`) sale de los estáticos. `/assets` es la copia filtrada de `assets/`: catálogo, `manifest.json` y `hoja.png` de cada personaje, y logos. Las fuentes de arte, el registro HD, las capturas, las referencias y las herramientas no se publican.
 
-Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y actualiza el servidor al cambiar `web/src` o `src`). La sala simulada, sin servidor: `/?demo=1`. Opciones: `escena=<una de las seis>`, `participantes=1..8` (5 por defecto), `sinpersonaje` (nadie pide personaje: el cliente asigna uno libre a cada uno), `finalizada` y `pausa` (sin mensajes automáticos). En la demo y en `/s/<salaId>` con la cookie ya puesta: `hora=HH[:MM]` fija la hora local de la escena y `elevacion=<grados>` cambia la altura de la cámara (31 por defecto). Al abrir un enlace con `#yo=`, la página borra el fragmento y también la consulta.
+Una vez: `npm run setup`. Después: `npm run dev` (wrangler compila `web/` y actualiza el servidor al cambiar `web/src` o `src`). La sala simulada, sin servidor: `/?demo=1`. Opciones: `escena=<una de las seis>`, `participantes=1..8` (5 por defecto), `sinpersonaje` (nadie pide personaje: el cliente asigna uno libre a cada uno), `finalizada`, `pausa` (sin mensajes automáticos) y `personajes=a,b,…` (ids del catálogo en orden de entrada). En la demo y en `/s/<salaId>` con la cookie ya puesta: `hora=HH[:MM]` fija la hora local de la escena y `elevacion=<grados>` cambia la altura de la cámara (31 por defecto). `rutinas=rapido` hace que las rutinas de los personajes pasen mucho más seguido y expone `window.__rutinas` para revisarlas. Al abrir un enlace con `#yo=`, la página borra el fragmento y también la consulta.
+
+Banco de personajes 3D, solo con el servidor de desarrollo de `web/` (`npx vite`): `/prueba3d.html?id=<id>` muestra un personaje animado en sus estados; `&t=<segundos>` fija el cuadro. No se publica.
 
 ### Production
 

@@ -74,6 +74,7 @@ const dedo = (en: string, desde: number, arco: number, r: number): Pieza => ({
 });
 
 export default {
+  familia: 'cangrejo', temple: 'seco',
   caracter: {
     giroMax: 0.8, ritmo: 1.5, respira: 0.015, manos: 'ninguna',
     escucha: { ladeo: 0.06, parpado: 0.45, ceja: 0.2 },

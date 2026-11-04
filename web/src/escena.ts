@@ -1,13 +1,12 @@
-// Full-resolution scene with shared depth, smooth source artwork and real-time CRT reconstruction.
+// Full-resolution scene with shared depth, 3D characters built in code and real-time CRT reconstruction.
 import * as THREE from 'three';
 import type { Escena } from './datos';
-import { cuadroDe, insignia, type Estado, type Hoja, type NombreVista } from './personajes';
+import { insignia, type Estado, type Hoja } from './personajes';
 import { ESCENAS, type Lugar, type Sala } from './salas';
 import { animarCRT, aplicarCRT, crearMaterialCRT } from './crt';
 import { CRT_INICIAL, type AjustesCRT } from './ajustes-crt';
-import { cargarTexturaPersonaje, type TexturaPersonaje } from './texturas-personajes';
 import { PALETA_GLSL, uniformesPaleta, aplicarPaleta } from './procesado';
-import type { Personaje3D } from './personajes3d';
+import { calentar, crearPersonaje3D, fijarContorno, Rutinas, type Personaje3D } from './personajes3d';
 
 export type Marca = 'ultimo' | 'escuchando' | 'ausente' | null;
 export type Figura = { id: string; nombre: string; agente: string | null; hoja: Hoja; marca: Marca; estado: Estado; yo: boolean };
@@ -16,7 +15,6 @@ export interface Escenario { actualizar(e: EstadoEscena): void; destruir(): void
 
 export const CONFIG = {
   elevacion: numero('elevacion', 31),   // grados sobre el horizonte
-  altoReal: 1.3,                        // cuadro completo: ocho plazas separadas en las cuatro vistas
 };
 
 function numero(nombre: string, porDefecto: number) {
@@ -24,54 +22,7 @@ function numero(nombre: string, porDefecto: number) {
   return Number.isFinite(v) && v > 0 ? v : porDefecto;
 }
 
-const CAPA_PERSONAJES = 1;
-/** Personajes 3D hechos con código, en prueba hasta que estén los 38. Su código se carga aparte, solo con la bandera. */
-const PERSONAJES_3D = new URLSearchParams(location.search).has('personajes3d');
-const p3d = PERSONAJES_3D ? await import('./personajes3d') : null;
-
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-
-const VERT_PERSONAJE = /* glsl */ `
-uniform vec2 uApoyo, uMira;
-uniform float uAlto, uAncho, uPie, uAvance, uRespira, uInclina;
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  float bajo = 1.0 - uv.y - uApoyo.y;
-  float longitud = uPie - uApoyo.y;
-  float rodilla = min(4.0, max(1.0, floor(longitud * 64.0 * 0.4))) / 64.0;
-  float muslo = clamp(bajo / rodilla, 0.0, 1.0);
-  float pierna = max(0.0, bajo - rodilla) / (longitud - rodilla);
-  // Thigh rests above the cushion; the shin drops only after the knee clears its edge.
-  float altura = max(-bajo, 0.0) - pierna * longitud + 0.012 * muslo * (1.0 - min(pierna, 1.0));
-  vec3 p = vec3((uv.x - uApoyo.x) * uAncho, altura * uAlto, 0.0);
-  p.y += max(p.y, 0.0) * uRespira; // Upper-body breath keeps the pelvis on its seat.
-  p.x += max(p.y, 0.0) * uInclina; // Weight shift: the torso leans, the pelvis stays put.
-  vec4 mundo = modelMatrix * vec4(p, 1.0);
-  vec2 der = normalize(modelMatrix[0].xz);
-  vec2 transversal = vec2(uMira.y, -uMira.x);
-  if (dot(transversal, der) < 0.0) transversal = -transversal;
-  // Both knees share the real chair edge, including the leg farther from the camera.
-  mundo.xz += (uMira * uAvance + (transversal - der) * p.x) * muslo;
-  gl_Position = projectionMatrix * viewMatrix * mundo;
-}`;
-
-const FRAG_PERSONAJE = /* glsl */ `
-uniform sampler2D uMapa; uniform vec4 uRect, uMarco; uniform float uEspejo, uModoNormal, uBrillo, uApagado;
-varying vec2 vUv;
-void main() {
-  vec2 uv = vec2(uEspejo > 0.5 ? 1.0 - vUv.x : vUv.x, vUv.y);
-  uv = (uv - uMarco.xy) / uMarco.zw;
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
-  vec4 c = texture2D(uMapa, uRect.xy + uv * uRect.zw);
-  if (c.a < 0.02) discard;
-  if (uModoNormal > 0.5) { gl_FragColor = vec4(0.5, 0.5, 1.0, c.a); return; }
-  vec3 srgb = c.rgb / max(c.a, 0.001);
-  vec3 col = mix(srgb / 12.92, pow((srgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, srgb));
-  float g = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(col, vec3(g) * 0.75, uApagado * 0.75) * (1.0 + uBrillo);
-  gl_FragColor = vec4(col, c.a);
-}`;
 
 const FRAG_POST = /* glsl */ `
 uniform sampler2D tColor, tNormal, tDepth;
@@ -104,8 +55,7 @@ void main() {
   gl_FragColor = vec4(reducirPaleta(col, gl_FragCoord.xy), 1.0);
 }`;
 
-type Gesto = { semilla: number; n: number; inicio: number; fin: number; inclina: number; mira: boolean; actual: number };
-type Personaje = { figura: Figura; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; lugar: Lugar | null; brillo: number; placa: HTMLElement; arte: TexturaPersonaje | null; gesto: Gesto; modelo: Personaje3D | null };
+type Personaje = { figura: Figura; lugar: Lugar | null; placa: HTMLElement; modelo: Personaje3D | null };
 
 // Un solo renderizador por lienzo: three.js no libera al hacer dispose() sus 4 texturas vacías, 3 framebuffers
 // de trabajo ni las variantes de programa de sombra, y el contexto del lienzo sigue vivo al rearmar la escena.
@@ -137,7 +87,6 @@ export class Escena3D implements Escenario {
   private postCamara = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private sala: Sala | null = null;
   private personajes = new Map<string, Personaje>();
-  private texturas = new Map<string, Promise<TexturaPersonaje>>();
   private destruida = false;
   private estado: EstadoEscena | null = null;
   private globo: HTMLElement;
@@ -162,9 +111,9 @@ export class Escena3D implements Escenario {
   private suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private arrastre: { id: number; x: number; y: number } | null = null;
   private ajustesCRT = { ...CRT_INICIAL };
-  private calor = p3d?.calentar(this.mundo) ?? null;
-  /** Personajes 3D que se levantan, caminan y hacen cosas cuando no hablan (solo con la bandera). */
-  private rutinas: InstanceType<NonNullable<typeof p3d>['Rutinas']> | null = null;
+  private calor = calentar(this.mundo);
+  /** Personajes que se levantan, caminan y hacen cosas cuando no hablan. */
+  private rutinas: Rutinas | null = null;
   movimiento = () => true;
   crt = true;
 
@@ -321,16 +270,9 @@ export class Escena3D implements Escenario {
       }
       p.figura = f;
       p.lugar = this.lugarPara(i);
-      p.mesh.visible = !!p.lugar && !!p.arte;
-      if (p.lugar) p.mesh.position.copy(p.lugar.pos);
       p.modelo?.sentar(p.lugar);
       this.pintarPlaca(p);
     });
-    const arteActivo = new Set(e.figuras.map(f => f.hoja.id));
-    for (const [id, textura] of this.texturas) if (!arteActivo.has(id)) {
-      this.texturas.delete(id);
-      void textura.then(t => t.textura.dispose()).catch(() => {});
-    }
     this.estado = e;
     const hablando = e.globo && this.personajes.get(e.globo.id);
     if (e.globo && hablando?.lugar) {
@@ -357,10 +299,9 @@ export class Escena3D implements Escenario {
     this.post.dispose();
     this.crtMaterial.dispose();
     this.normalMat.dispose();
-    this.calor?.liberar();
+    this.calor.liberar();
     if (this.sala) this.liberarSala();
     for (const p of this.personajes.values()) this.quitarPersonaje(p);
-    for (const textura of this.texturas.values()) void textura.then(t => t.textura.dispose()).catch(() => {});
     for (const scene of [this.postEscena, this.crtEscena]) scene.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     // The canvas keeps its WebGL context: leave unpack state clean for the next renderer (Light view, retry).
     this.renderer.resetState();
@@ -368,10 +309,7 @@ export class Escena3D implements Escenario {
   }
 
   private quitarPersonaje(p: Personaje) {
-    this.mundo.remove(p.mesh);
     p.modelo?.liberar();
-    p.mesh.geometry.dispose();
-    p.mat.dispose();
     p.placa.remove();
   }
 
@@ -400,57 +338,23 @@ export class Escena3D implements Escenario {
     this.calidad.calma = performance.now() / 1000 + 4;
     this.ponerCalidad(this.calidad.baja);
     this.sala.finalizar(!!this.estado?.finalizada);
-    this.rutinas = p3d ? new p3d.Rutinas(s) : null;
-  }
-
-  private textura(h: Hoja) {
-    let t = this.texturas.get(h.id);
-    if (!t) {
-      t = cargarTexturaPersonaje(h.id);
-      this.texturas.set(h.id, t);
-    }
-    return t;
+    this.rutinas = new Rutinas(s);
   }
 
   private crearPersonaje(f: Figura): Personaje {
-    const h = f.hoja, alto = CONFIG.altoReal, ancho = alto * h.cuadro[0] / h.cuadro[1];
-    // Each pixel row can bend at the measured pelvis; the upper body stays a billboard.
-    const geo = new THREE.PlaneGeometry(1, 1, 1, h.cuadro[1]);
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), alto * 2);
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: VERT_PERSONAJE, fragmentShader: FRAG_PERSONAJE, blending: THREE.NoBlending, side: THREE.DoubleSide, alphaToCoverage: true,
-      uniforms: {
-        uMapa: { value: null }, uRect: { value: new THREE.Vector4() }, uMarco: { value: new THREE.Vector4() }, uEspejo: { value: 0 }, uModoNormal: { value: 0 }, uBrillo: { value: 0 }, uApagado: { value: 0 }, uRespira: { value: 0 }, uInclina: { value: 0 },
-        uApoyo: { value: new THREE.Vector2() }, uMira: { value: new THREE.Vector2() },
-        uAlto: { value: alto }, uAncho: { value: ancho }, uPie: { value: h.pivote[1] }, uAvance: { value: 0 },
-      },
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.visible = false;
-    mesh.layers.set(CAPA_PERSONAJES);
-    this.mundo.add(mesh);
     const placa = document.createElement('div');
     placa.className = 'placa';
     this.capa.append(placa);
     const semilla = [...f.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
-    const p: Personaje = { figura: f, mesh, mat, lugar: null, brillo: 0, placa, arte: null, gesto: { semilla, n: 0, inicio: 0, fin: 0, inclina: 0, mira: false, actual: 0 }, modelo: null };
-    const vigente = () => !this.destruida && this.personajes.get(f.id) === p;
-    // Con la bandera, un personaje con archivo 3D no descarga su ilustración.
-    void (p3d?.crearPersonaje3D(h.id, semilla) ?? Promise.resolve(null)).then(m => {
-      if (!m) return this.textura(h);
-      if (!vigente()) { m.liberar(); return null; }
+    const p: Personaje = { figura: f, lugar: null, placa, modelo: null };
+    crearPersonaje3D(f.hoja.id, semilla).then(m => {
+      if (this.destruida || this.personajes.get(f.id) !== p) { m.liberar(); return; }
       p.modelo = m;
       this.mundo.add(m.grupo);
       m.sentar(p.lugar);
-      return null;
-    }).then(arte => {
-      if (!arte || !vigente()) return;
-      p.arte = arte;
-      mat.uniforms.uMapa.value = arte.textura;
-      mesh.visible = !!p.lugar;
     }).catch(error => {
-      if (!vigente()) return;
-      placa.textContent = `${f.nombre} · artwork unavailable`;
+      if (this.destruida || this.personajes.get(f.id) !== p) return;
+      placa.textContent = `${f.nombre} · character unavailable`;
       console.error(error);
     });
     return p;
@@ -531,7 +435,7 @@ export class Escena3D implements Escenario {
       p.grupo.children.forEach((c, i) => { if (i > 1) c.visible = p.baja > 0.92; });
     }
     this.sala.animar(t, mov, this.calidad.baja);
-    this.animarPersonajes(t, dt, mov, haciaCam);
+    this.animarPersonajes(t, dt, mov);
     animarCRT(this.crtMaterial, t, mov, this.crt, this.ajustesCRT);
     this.render();
     this.calor?.esconder();
@@ -556,82 +460,27 @@ export class Escena3D implements Escenario {
   private ponerCalidad(baja: boolean) {
     this.calidad.baja = baja;
     this.lienzo.dataset.calidad = baja ? 'baja' : 'alta';
-    this.sala?.grupo.traverse(o => { if (o instanceof THREE.DirectionalLight) o.castShadow = !baja; });
+    // Se apaga con su intensidad y sin rehacer el mapa (ver `render`): cambiar castShadow recompila todos los
+    // materiales, un tirón de medio segundo justo en el equipo lento.
+    this.sala?.grupo.traverse(o => { if (o instanceof THREE.DirectionalLight) o.shadow.intensity = baja ? 0 : 1; });
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  private animarPersonajes(t: number, dt: number, mov: boolean, haciaCam: THREE.Vector2) {
-    const e = THREE.MathUtils.degToRad(CONFIG.elevacion);
-    const der = new THREE.Vector2(Math.cos(this.az), -Math.sin(this.az));
+  private animarPersonajes(t: number, dt: number, mov: boolean) {
     const fin = !!this.estado?.finalizada;
     const quienHabla = [...this.personajes.values()].find(p => p.figura.estado === 'habla' && p.lugar);
     const dondeHabla = quienHabla && (quienHabla.modelo?.grupo.position ?? quienHabla.lugar!.pos);
     this.rutinas?.cuadro([...this.personajes.values()].flatMap(p => (p.modelo && p.lugar ? [{ modelo: p.modelo, estado: p.figura.estado }] : [])), t, mov, this.calidad.baja, fin);
     for (const p of this.personajes.values()) {
-      if (!p.lugar) continue;
-      if (p.modelo) {
-        p.modelo.animar(p.figura.estado, t, dt, mov, fin, quienHabla && quienHabla !== p ? dondeHabla! : null);
-        continue;
-      }
-      const f = p.figura, habla = f.estado === 'habla';
-      const g = this.gesto(p, t, !fin);
-      // Mirar alrededor: en reposo, a veces toma su pose de escucha un momento.
-      const estado = f.estado === 'quieto' && g.mira ? 'escucha' : f.estado;
-      const frente = p.lugar.mira.dot(haciaCam);
-      const vista: NombreVista = frente >= 0.7 ? 'frente' : frente <= -0.7 ? 'espalda' : p.lugar.mira.dot(der) > 0 ? 'derecha' : 'izquierda';
-      const { col, fila, espejo } = cuadroDe(f.hoja, vista, estado, mov ? t : 0);
-      const apoyo = f.hoja.apoyo[vista].punto;
-      p.mat.uniforms.uApoyo.value.set(...apoyo);
-      p.mat.uniforms.uMira.value.copy(p.lugar.mira);
-      const avanceCadera = p.lugar.frente * 0.45;
-      p.mat.uniforms.uAvance.value = p.lugar.frente - avanceCadera + 0.04;
-      if (p.arte) {
-        const { origen: [x, y, w, h], destino: [dx, dy, dw, dh] } = p.arte.registro.vistas[fila][col === 2 ? 1 : col >= 3 ? 2 : 0];
-        const [iw, ih] = p.arte.registro.tamano;
-        p.mat.uniforms.uRect.value.set(x / iw, 1 - (y + h) / ih, w / iw, h / ih);
-        p.mat.uniforms.uMarco.value.set(dx / 64, 1 - (dy + dh) / 64, dw / 64, dh / 64);
-      }
-      p.mat.uniforms.uEspejo.value = espejo ? 1 : 0;
-      p.brillo += ((habla ? 0.18 : 0) - p.brillo) * Math.min(1, dt * 6);
-      p.mat.uniforms.uBrillo.value = p.brillo;
-      p.mat.uniforms.uApagado.value = f.estado === 'ausente' ? 1 : 0;
-      // Respiración con ritmo y fase propios: nadie respira al mismo tiempo. Quien está ausente respira lento y hondo.
-      const ritmo = f.estado === 'ausente' ? 1.0 : habla ? 4.5 : 1.5 + (g.semilla % 70) / 100;
-      const hondo = f.estado === 'ausente' ? 0.02 : habla ? 0.025 : 0.01 + (g.semilla % 7) / 1000;
-      p.mat.uniforms.uRespira.value = mov && !fin ? Math.sin(t * ritmo + (g.semilla % 628) / 100) * hondo : 0;
-      // Cambio de postura y, al escuchar, un leve giro del torso hacia quien habla.
-      let objetivo = g.inclina;
-      if (mov && !fin && quienHabla && quienHabla !== p && quienHabla.lugar && f.estado !== 'ausente') {
-        objetivo += Math.sign(quienHabla.lugar.pos.clone().sub(p.lugar.pos).dot(new THREE.Vector3(der.x, 0, der.y))) * 0.03;
-      }
-      g.actual += (objetivo - g.actual) * Math.min(1, dt * (mov ? 2.2 : 0.8));
-      p.mat.uniforms.uInclina.value = fin ? 0 : g.actual;
-      p.mesh.rotation.y = this.az;
-      p.mesh.scale.y = 1 / Math.cos(e);
-      // The pelvis stays supported while the sprite's own talking frames animate.
-      p.mesh.position.copy(p.lugar.pos);
-      p.mesh.position.x += p.lugar.mira.x * avanceCadera;
-      p.mesh.position.z += p.lugar.mira.y * avanceCadera;
+      if (p.lugar && p.modelo) p.modelo.animar(p.figura.estado, t, dt, mov, fin, quienHabla && quienHabla !== p ? dondeHabla! : null);
     }
-  }
-
-  /** Gesto de reposo en curso, con tiempos propios de cada personaje. Movimiento reducido: solo cambios de postura lentos. */
-  private gesto(p: Personaje, t: number, vivo: boolean) {
-    const g = p.gesto, azar = (k: number) => { const v = Math.sin(g.semilla * 12.9898 + (g.n * 4 + k) * 78.233) * 43758.5453; return v - Math.floor(v); };
-    const programar = (desde: number) => { g.n++; g.inicio = desde + 2.5 + azar(0) * 8; g.fin = g.inicio + 1.6 + azar(1) * 3.5; };
-    if (!g.fin) programar(t - 2 + azar(3) * 4);
-    while (t >= g.fin) programar(g.fin);
-    const activo = vivo && t >= g.inicio, mira = azar(2) >= 0.65 && this.movimiento();
-    g.inclina = activo && !mira ? (azar(3) < 0.5 ? -1 : 1) * (0.025 + azar(1) * 0.035) : 0;
-    g.mira = activo && mira;
-    return g;
   }
 
   private render() {
     const r = this.renderer, cam = this.camara;
     // Contorno 3D: un píxel de la imagen final (240 filas con Soft CRT).
-    p3d?.fijarContorno((cam.top - cam.bottom) / cam.zoom / this.rtPost.height);
-    const mats = [...this.personajes.values()].map(p => p.mat);
+    fijarContorno((cam.top - cam.bottom) / cam.zoom / this.rtPost.height);
+    if (this.calidad.baja) r.shadowMap.needsUpdate = false;
     cam.layers.enableAll();
     r.setRenderTarget(this.rtColor);
     r.render(this.mundo, cam);
@@ -645,12 +494,6 @@ export class Escena3D implements Escenario {
     this.mundo.overrideMaterial = this.normalMat;
     r.render(this.mundo, cam);
     this.mundo.overrideMaterial = null;
-    cam.layers.set(CAPA_PERSONAJES);
-    mats.forEach(m => { m.uniforms.uModoNormal.value = 1; });
-    r.autoClear = false;
-    r.render(this.mundo, cam);
-    r.autoClear = true;
-    mats.forEach(m => { m.uniforms.uModoNormal.value = 0; });
     cam.layers.enableAll();
     this.mundo.background = fondo;
 
@@ -664,10 +507,8 @@ export class Escena3D implements Escenario {
     const { w, h, escala } = this.resolucion, paso = 1 / escala;
     const v = new THREE.Vector3();
     const enPantalla = (p: Personaje) => {
-      const apoyo = p.mat.uniforms.uApoyo.value as THREE.Vector2;
-      const ancho = p.mat.uniforms.uAncho.value as number;
       if (p.modelo) p.modelo.cima(v);
-      else v.set((0.5 - apoyo.x) * ancho, apoyo.y * CONFIG.altoReal, 0).applyMatrix4(p.mesh.matrixWorld);
+      else v.set(0, 0.72, 0).add(p.lugar!.pos); // todavía armándose: sobre el asiento
       v.project(this.camara);
       if (this.crt) {
         // Invert Shader Boss's curve() so DOM labels follow the glass projection.

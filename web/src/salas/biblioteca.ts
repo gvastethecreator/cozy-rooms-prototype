@@ -1,7 +1,8 @@
-// Biblioteca: mesa redonda de lectura con lámparas verdes al centro; estanterías altas con escalera, fichero y
-// un óleo al norte; estanterías, busto y mapa al oeste; ventanal con banco de lectura, telescopio y globo al
-// este; reloj de péndulo, escritorio y un rincón con sillón de cuero al sur. Cada pared se arma en su marco
-// local (cara interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
+// Biblioteca: mesa redonda de lectura con lámparas verdes al centro; estanterías altas con escalera, fichero y un
+// óleo al norte, con un gramófono al noreste y una mesita de ajedrez al noroeste; estanterías, busto y mapa al
+// oeste; ventanal con banco de lectura, telescopio y globo al este; reloj de péndulo, escritorio y un rincón con
+// sillón de cuero al sur. Cada pared se arma en su marco local (cara interna en z = -5, la sala hacia +z), así todo
+// lo alto baja con su pared en las cuatro vistas.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, mirarAlCentro, particulas, reloj, textura, vapor, ventana,
@@ -422,6 +423,73 @@ export function biblioteca(): Sala {
   k.cil(s, 0.18, 0.28, 0.32, k.mat('#c9a070', 0.25), 4.45, 1.5, -4.55, 12);
   fino(k.cil(s, 0.24, 0.24, 0.01, pantallaPie, 4.45, 1.495, -4.55, 12));
   for (let i = 0; i < 7; i++) k.caja(s, 0.3 - (i % 3) * 0.03, 0.06, 0.24, LOMOS[(i * 7 + 2) % LOMOS.length], 2.2, i * 0.06, -4.6, i * 0.4 - 0.6);
+
+  // ---------------------------------------------------------------- ajedrez, gramófono y charla
+
+  // Mesita de ajedrez en el rincón noroeste, para dos: pie torneado, tablero de damero con borde, piezas, un reloj
+  // de ajedrez que alterna la luz y dos piezas que se mueven por turnos mientras juegan.
+  const AX = -3.5, AZ = -3.35, AY = 0.56, CASILLA = 0.055, NEGRO = '#2a1c1a';
+  const ajedrez = k.pareja(k.grupo, 'ajedrez', [AX - 0.58, AZ], [AX + 0.58, AZ], [AX, AZ]);
+  fino(k.cil(k.grupo, 0.2, 0.22, 0.04, MADERA_OSC, AX, 0, AZ, 12));
+  k.cil(k.grupo, 0.045, 0.06, AY - 0.04, MADERA, AX, 0.04, AZ, 8);
+  k.caja(k.grupo, 0.56, 0.04, 0.56, MADERA_OSC, AX, AY - 0.04, AZ);
+  fino(k.caja(k.grupo, CASILLA * 8, 0.012, CASILLA * 8, new THREE.MeshLambertMaterial({ map: textura(8, 8, g => {
+    for (let i = 0; i < 64; i++) { g.fillStyle = (i + Math.floor(i / 8)) % 2 ? '#3a2418' : '#e8d4a8'; g.fillRect(i % 8, Math.floor(i / 8), 1, 1); }
+  }) }), AX, AY, AZ));
+  const casilla = (c: number, f: number) => [AX + (c - 3.5) * CASILLA, AZ + (f - 3.5) * CASILLA] as const;
+  const pieza = (padre: THREE.Object3D, color: string, x: number, z: number, alto: number) => {
+    fino(k.cil(padre, 0.018, 0.022, alto, color, x, AY + 0.012, z, 8));
+    fino(k.cil(padre, 0.014, 0.014, 0.02, color, x, AY + 0.012 + alto, z, 8));
+  };
+  for (const [c, f, color, alto] of [[0, 1, CREMA, 0.04], [2, 1, CREMA, 0.04], [5, 1, CREMA, 0.04], [3, 0, CREMA, 0.07], [6, 0, CREMA, 0.055], [1, 6, NEGRO, 0.04], [4, 6, NEGRO, 0.04], [6, 6, NEGRO, 0.04], [4, 7, NEGRO, 0.07], [2, 7, NEGRO, 0.055]] as const) {
+    const [x, z] = casilla(c, f); pieza(k.grupo, color, x, z, alto);
+  }
+  const moviles = [CREMA, NEGRO].map(color => { const g = k.vivo(new THREE.Group()); k.grupo.add(g); pieza(g, color, 0, 0, 0.06); g.position.y = 0; k.fundir(g); return g; });
+  k.caja(k.grupo, 0.14, 0.06, 0.06, MADERA, AX, AY, AZ + 0.25);
+  const relojes = [k.mat('#ff6a4a', 1.2), k.mat('#ff6a4b', 1.2)];
+  relojes.forEach((m, i) => fino(k.caja(k.grupo, 0.03, 0.02, 0.012, m, AX + (i ? 0.035 : -0.035), AY + 0.02, AZ + 0.282)));
+
+  // Gramófono en el rincón noreste: mueble, plato que gira, brazo y una bocina de bronce; con alguien dándole cuerda,
+  // suena: el disco gira y suben notas.
+  const GX = 3.85, GZ = -4.1;
+  const gramofono = k.punto(n, GX, GZ + 0.24, 'manos', 0.5);
+  const musica = new THREE.Group(); n.add(musica);
+  k.caja(musica, 0.5, 0.48, 0.46, MADERA_OSC, GX, 0, GZ);
+  k.caja(musica, 0.54, 0.04, 0.5, k.pulido(MADERA_CLARA, 40), GX, 0.48, GZ);
+  fino(k.caja(musica, 0.4, 0.3, 0.02, MADERA, GX, 0.08, GZ + 0.23));
+  const plato = k.vivo(new THREE.Group()); plato.position.set(GX - 0.05, 0.53, GZ + 0.03); musica.add(plato);
+  fino(k.cil(plato, 0.17, 0.17, 0.012, '#1a1414', 0, 0, 0, 16));
+  fino(k.caja(plato, 0.06, 0.016, 0.06, '#c4584f', 0.06, 0, 0));
+  fino(k.cil(musica, 0.03, 0.03, 0.08, ORO, GX + 0.17, 0.52, GZ - 0.12, 8));
+  const brazoG = fino(k.caja(musica, 0.02, 0.02, 0.22, ORO, GX + 0.09, 0.6, GZ - 0.05)); brazoG.rotation.y = 0.6;
+  const bocina = k.cil(musica, 0.22, 0.03, 0.42, k.pulido(ORO, 60, '#fff0c0'), 0, 0, 0, 14);
+  bocina.position.set(GX + 0.12, 0.92, GZ - 0.12); bocina.rotation.set(-0.7, 0, 0.35);
+  const boca = fino(k.cil(musica, 0.2, 0.2, 0.01, '#2a1a12', 0, 0, 0, 14)); boca.position.copy(bocina.position).add(new THREE.Vector3(-0.07, 0.17, 0.13)); boca.rotation.copy(bocina.rotation);
+  for (let i = 0; i < 3; i++) fino(k.cil(musica, 0.06, 0.06, 0.004, ['#c4584f', '#426879', '#a58045'][i], GX - 0.36, 0.005 + i * 0.006, GZ + 0.15 + i * 0.01, 12));
+  const notas = particulas(k, musica, 5, {
+    color: '#fff0b0', tam: 0.05, vida: 2, brillo: true,
+    pos: (q, u, t, out) => out.set(GX + 0.05 + (q[0] - 0.5) * 0.4 + Math.sin(t * 2.5 + q[1] * 6) * 0.08, 1.05 + u * 0.8, GZ + 0.2 + (q[2] - 0.5) * 0.3),
+  });
+
+  // Dos que charlan de pie frente al reloj de péndulo.
+  k.pareja(k.grupo, 'charlar', [1.35, 3.75], [2.1, 3.75]);
+
+  k.cada(({ t, mov, fin }) => {
+    const vivo = mov && !fin;
+    // Ajedrez: con los dos jugando, cada 2,3 s mueve uno (blancas y negras por turno) y el reloj cambia de lado.
+    const juegan = vivo && ajedrez[0].uso + ajedrez[1].uso > 0, turno = Math.floor(t / 2.3), u = (t % 2.3) / 2.3;
+    moviles.forEach((g, i) => {
+      const jugada = Math.floor(turno / 2) + i * 3, mueve = juegan && turno % 2 === i;
+      const [x0, z0] = casilla(1 + (jugada * 3) % 6, i ? 5 - (jugada % 2) : 2 + (jugada % 2)), [x1, z1] = casilla(1 + ((jugada + 1) * 3) % 6, i ? 5 - ((jugada + 1) % 2) : 2 + ((jugada + 1) % 2));
+      const k2 = mueve ? THREE.MathUtils.smoothstep(u, 0.55, 0.8) : turno % 2 === i ? 0 : 1;
+      g.position.set(THREE.MathUtils.lerp(x0, x1, k2), Math.sin(k2 * Math.PI) * 0.06, THREE.MathUtils.lerp(z0, z1, k2));
+    });
+    relojes.forEach((m, i) => { m.emissiveIntensity = juegan ? (turno % 2 === i ? 1.8 : 0.15) : 0.4; });
+    // Gramófono: suena con alguien al lado.
+    const suena = vivo && gramofono.uso > 0;
+    plato.rotation.y = suena ? -t * 3.5 : 0;
+    notas.visible = suena;
+  });
 
   // ---------------------------------------------------------------- luz
 

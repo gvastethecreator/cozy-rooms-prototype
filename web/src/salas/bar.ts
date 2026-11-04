@@ -1,13 +1,14 @@
-// Bar: bodegón de barrio. Barra larga con contrabarra espejada, botellas iluminadas, canillas de cerveza
-// y heladera al norte; ventana a la calle, radiador, pizarra de tragos y rocola al este; puerta, reloj,
-// percha y piano al sur; barriles, dardos y trofeos al oeste. Cada pared se arma en su marco local (cara
-// interna en z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones.
+// Bar: bodegón de barrio. Barra larga con contrabarra espejada, botellas iluminadas, canillas de cerveza y heladera
+// al norte; ventana a la calle, radiador, pizarra de tragos y rocola al este; puerta, reloj, percha y piano al sur;
+// barriles, dardos (también de a dos), trofeos y una mesa alta al oeste; un flipper en el rincón noroeste y lugar
+// para brindar en la punta de la barra. Cada pared se arma en su marco local (cara interna en z = -5, la sala hacia
+// +z), así lo alto baja con su pared en las cuatro rotaciones.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, exterior, fino, halo, llamas, lugar, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
-import { GIROS, letrero, marcoDe } from './piezas';
+import { GIROS, letrero, marcoDe, pantalla } from './piezas';
 
 const MADERA = '#8a5232', MADERA_OSC = '#5c3222', MADERA_CLARA = '#b8804c', LATON = '#d9a640', CREMA = '#f2dfb8';
 const VINO = '#8f2f3a', ROJO = '#c4473f', VERDE = '#3f7a5a', VERDE_CLARO = '#6c9a72', NOCHE = '#2a1a20', ROSA = '#ff5aa0', AMBAR = '#f0a838';
@@ -298,6 +299,72 @@ export function bar(): Sala {
   vapor(k, n, 3.2, YB + 0.1, -3.85, 4);
   fino(k.caja(n, 0.5, 0.012, 0.16, CREMA, 3.0, YB, -4.18, 0.2));
 
+  // Dos que brindan en la punta de la barra, frente a frente.
+  k.pareja(n, 'brindar', [4.22, -4.32], [4.22, -3.57]);
+
+  // Flipper en el rincón noroeste, entre los barriles y la punta de la barra: patas, mesa inclinada con el tablero
+  // bajo el vidrio, hongos que se encienden, dos paletas, la bola y el cabezal con su dibujo y el puntaje.
+  const PX = -3.72, PZ0 = -3.74, PZ1 = -4.72, PW = 0.6, PL = PZ0 - PZ1;
+  const flipper = k.punto(n, PX, PZ0, 'pinball', 0.45);
+  for (const sx of [-1, 1]) for (const [z, alto] of [[PZ0 - 0.06, 0.62], [PZ1 + 0.06, 0.68]] as const) {
+    k.caja(n, 0.05, alto, 0.05, NOCHE, PX + sx * (PW / 2 - 0.05), 0, z);
+    fino(k.caja(n, 0.09, 0.03, 0.09, METAL, PX + sx * (PW / 2 - 0.05), 0, z));
+  }
+  const mesaFlipper = new THREE.Group(); mesaFlipper.position.set(PX, 0.62, (PZ0 + PZ1) / 2); mesaFlipper.rotation.x = -0.1; n.add(mesaFlipper);
+  k.caja(mesaFlipper, PW, 0.24, PL, ROJO, 0, 0, 0);
+  for (const sx of [-1, 1]) fino(k.caja(mesaFlipper, 0.02, 0.18, PL - 0.06, k.mat(AMBAR, 0.5), sx * (PW / 2 + 0.006), 0.03, 0));
+  fino(k.caja(mesaFlipper, PW - 0.06, 0.012, PL - 0.06, new THREE.MeshLambertMaterial({ map: textura(20, 34, g => {
+    g.fillStyle = '#1a2450'; g.fillRect(0, 0, 20, 34);
+    g.fillStyle = '#2c3a78'; for (let y = 0; y < 34; y += 6) g.fillRect(0, y, 20, 3);
+    g.fillStyle = '#ffcd75'; g.fillRect(2, 26, 1, 5); g.fillRect(17, 26, 1, 5); g.fillRect(3, 30, 4, 1); g.fillRect(13, 30, 4, 1);
+    g.fillStyle = '#ff5aa0'; g.fillRect(4, 21, 2, 4); g.fillRect(14, 21, 2, 4);
+    g.fillStyle = '#73eff7'; for (const [x, y] of [[4, 4], [9, 3], [15, 5], [9, 14]] as const) g.fillRect(x, y, 2, 2);
+    g.fillStyle = '#f4f4f4'; g.fillRect(18, 2, 1, 30);
+  }) }), 0, 0.24, 0));
+  const hongos = k.mat(ROSA, 0.4);
+  for (const [x, z] of [[-0.12, -0.18], [0.12, -0.2], [0, -0.05]]) {
+    fino(k.cil(mesaFlipper, 0.045, 0.05, 0.05, CREMA, x, 0.25, z, 10));
+    fino(k.cil(mesaFlipper, 0.05, 0.05, 0.02, hongos, x, 0.3, z, 10));
+  }
+  const vidrioFlipper = k.efecto(new THREE.Mesh(new THREE.PlaneGeometry(PW - 0.04, PL - 0.04), new THREE.MeshBasicMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.12, depthWrite: false })));
+  vidrioFlipper.rotation.x = -Math.PI / 2; vidrioFlipper.position.y = 0.33; mesaFlipper.add(vidrioFlipper);
+  const paletas = [-1, 1].map(sx => {
+    const g = new THREE.Group(); g.position.set(sx * 0.1, 0.27, PL / 2 - 0.16); mesaFlipper.add(k.vivo(g));
+    fino(k.caja(g, 0.11, 0.025, 0.03, CREMA, -sx * 0.05, -0.012, 0));
+    return g;
+  });
+  const bola = k.vivo(fino(k.cil(mesaFlipper, 0.022, 0.022, 0.03, k.pulido(METAL, 90, '#ffffff'), 0, 0.26, 0, 8)));
+  for (const sx of [-1, 1]) fino(k.caja(mesaFlipper, 0.04, 0.04, 0.03, LATON, sx * 0.2, 0.06, PL / 2 + 0.01));
+  k.caja(mesaFlipper, 0.12, 0.05, 0.04, LATON, 0.24, -0.05, PL / 2 + 0.02); // el lanzador
+  // Cabezal: caja alta al fondo con el dibujo iluminado y el puntaje que sube mientras alguien juega.
+  k.caja(n, PW, 0.08, 0.16, NOCHE, PX, 0.92, PZ1 + 0.08);
+  k.caja(n, PW + 0.04, 0.74, 0.18, ROJO, PX, 1.0, PZ1 + 0.09);
+  for (const sx of [-1, 1]) fino(k.caja(n, 0.025, 0.7, 0.03, k.mat(AMBAR, 0.5), PX + sx * (PW / 2 + 0.02), 1.02, PZ1 + 0.18));
+  const lienzoCabezal = document.createElement('canvas'); lienzoCabezal.width = 24; lienzoCabezal.height = 28;
+  const texCabezal = new THREE.CanvasTexture(lienzoCabezal);
+  texCabezal.magFilter = texCabezal.minFilter = THREE.NearestFilter; texCabezal.colorSpace = THREE.SRGBColorSpace; texCabezal.generateMipmaps = false;
+  const CIFRAS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
+  const pintarCabezal = (puntos: number, destello: boolean) => {
+    const g = lienzoCabezal.getContext('2d')!;
+    g.fillStyle = '#2a1030'; g.fillRect(0, 0, 24, 28);
+    g.fillStyle = destello ? '#ffcd75' : '#ff5aa0';
+    for (let i = 0; i < 5; i++) { const a = i * 1.2566 - Math.PI / 2; g.fillRect(Math.round(12 + Math.cos(a) * 6) - 1, Math.round(10 + Math.sin(a) * 6) - 1, 3, 3); }
+    g.fillRect(10, 8, 5, 5);
+    g.fillStyle = '#73eff7'; g.fillRect(2, 2, 2, 2); g.fillRect(20, 3, 2, 2); g.fillRect(3, 16, 1, 1); g.fillRect(20, 15, 1, 1);
+    g.fillStyle = '#0a0a12'; g.fillRect(1, 20, 22, 7);
+    String(puntos % 100000).padStart(5, '0').split('').forEach((d, i) => {
+      [...CIFRAS[Number(d)]].forEach((b, j) => { if (b === '1') { g.fillStyle = '#ff8a3a'; g.fillRect(2 + i * 4 + (j % 3), 21 + Math.floor(j / 3), 1, 1); } });
+    });
+    texCabezal.needsUpdate = true;
+  };
+  const cabezal = new THREE.Mesh(new THREE.PlaneGeometry(PW - 0.06, 0.66), pantalla(texCabezal));
+  cabezal.position.set(PX, 1.38, PZ1 + 0.185); n.add(cabezal);
+  let puntaje = 31250;
+  pintarCabezal(puntaje, false);
+  // El cabezal tiñe la pared y el piso; más fuerte mientras alguien juega.
+  halo(k, n, PX, 1.4, PZ1 + 0.4, 0.5, ROSA, 0.28, () => (flipper.uso ? 1 : 0.55));
+  charco(k, n, PX, 0.012, PZ0 + 0.1, 0.9, 0.9, ROSA, 0.2, () => (flipper.uso ? 1 : 0.5));
+
   // ---------------------------------------------------------------- este: ventana, radiador, pizarra y rocola
 
   const e = paredes.e;
@@ -440,6 +507,7 @@ export function bar(): Sala {
   // Tablero de dardos en su gabinete abierto, con tanteador de tiza en las puertas y una lámpara arriba.
   const XD = 1.5, YD = 1.75;
   k.punto(o, XD, -4.97, 'dardos', 1.6);
+  k.pareja(o, 'dardos', [XD - 0.38, -3.9], [XD + 0.38, -3.9], [XD, -4.97]); // y de a dos, por turnos
   k.caja(o, 0.95, 0.95, 0.05, MADERA_OSC, XD, YD - 0.475, -4.97);
   const tiza = lienzo(16, 24, g => {
     g.fillStyle = '#26352e'; g.fillRect(0, 0, 16, 24);
@@ -494,6 +562,18 @@ export function bar(): Sala {
   fino(k.caja(banderin, 0.6, 0.3, 0.015, ROJO, 0, -0.32, 0.01));
   fino(k.caja(banderin, 0.4, 0.04, 0.02, CREMA, 0, -0.2, 0.015));
   mecer(k, [banderin], 0.03, 0.5, 'x');
+  // Mesa alta bajo los trofeos: pie de hierro, tapa redonda, dos pintas y una vela. Ahí se juntan dos a charlar.
+  const MX = -1.35, MZ = -4.55;
+  fino(k.cil(o, 0.18, 0.2, 0.03, NOCHE, MX, 0, MZ, 12));
+  k.cil(o, 0.03, 0.03, 1.0, NOCHE, MX, 0.03, MZ, 6);
+  k.cil(o, 0.25, 0.25, 0.04, k.pulido('#a8683f', 60, '#7a6050'), MX, 1.0, MZ, 14);
+  for (const [dx, dz] of [[-0.08, 0.06], [0.1, -0.04]]) {
+    fino(k.cil(o, 0.04, 0.035, 0.12, cerveza, MX + dx, 1.04, MZ + dz, 8));
+    fino(k.cil(o, 0.042, 0.042, 0.025, espuma, MX + dx, 1.16, MZ + dz, 8));
+  }
+  fino(k.cil(o, 0.035, 0.035, 0.06, k.mat(ROJO, 0.4), MX - 0.05, 1.04, MZ - 0.1, 8));
+  k.pareja(o, 'charlar', [MX + 0.38, -3.95], [MX - 0.38, -3.95]);
+
   // Aplique y palmera en la esquina suroeste.
   fino(k.caja(o, 0.08, 0.14, 0.04, LATON, -0.3, 1.95, -4.98));
   fino(k.cil(o, 0.08, 0.12, 0.16, aplique, -0.3, 2.0, -4.86, 10));
@@ -558,8 +638,18 @@ export function bar(): Sala {
 
   const frac = (x: number) => x - Math.floor(x);
   const blanco = new THREE.Vector3(), desde = new THREE.Vector3(0.35, 1.5, -3.5);
+  let pasoFlipper = -1;
   k.cada(({ t, mov, fin, hora }) => {
     const vivo = mov && !fin;
+    // Flipper: con alguien jugando, la bola recorre el tablero, las paletas golpean cuando baja, los hongos destellan
+    // y el puntaje sube; si no, la bola espera en el lanzador.
+    const juega = vivo && flipper.uso > 0, tb = t * 1.4, baja = Math.abs(Math.sin(tb));
+    bola.position.set(juega ? Math.sin(tb * 1.7) * 0.2 : 0.24, 0.26, juega ? PL / 2 - 0.2 - (1 - baja) * (PL - 0.35) : PL / 2 - 0.08);
+    const golpe = juega && baja > 0.8;
+    paletas.forEach((p, i) => { p.rotation.y = -(i ? 1 : -1) * (golpe ? 0.3 : -0.4); });
+    hongos.emissiveIntensity = fin ? 0.1 : juega && Math.sin(t * 9) > 0.3 ? 1.8 : 0.4;
+    const paso = Math.floor(t * 5);
+    if (juega && paso !== pasoFlipper) { pasoFlipper = paso; puntaje += 250 * (1 + paso % 3); pintarCabezal(puntaje, paso % 2 === 0); }
     const afuera = exterior(hora);
     cieloPuerta.color.copy(afuera.horizonte).lerp(afuera.cielo, 0.5);
     // Rocola: el arco de luces corre de un color al siguiente; el disco gira.

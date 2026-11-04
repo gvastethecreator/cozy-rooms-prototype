@@ -5,8 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "revision": "vite build && node scripts/un-archivo.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "three": "^0.187.0"

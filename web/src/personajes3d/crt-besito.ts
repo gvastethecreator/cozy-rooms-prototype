@@ -114,6 +114,7 @@ function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresio
 }
 
 export default {
+  familia: 'objeto',
   caracter: {
     giroMax: 0.85, ritmo: 1.3, respira: 0.01, manos: 'mano', apertura: 0.32,
     escucha: { ladeo: 0.05, parpado: 0.5, ceja: 0 },

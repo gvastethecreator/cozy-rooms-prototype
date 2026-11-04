@@ -55,6 +55,7 @@ const deditos = (en: string, x: number, y: number, z: number, r: number): Pieza[
 }));
 
 export default {
+  temple: 'lento',
   caracter: {
     giroMax: 0.8, ritmo: 1.0, respira: 0.025, manos: 'mano',
     escucha: { ladeo: 0.1, parpado: 0.5, ceja: 0.3 },

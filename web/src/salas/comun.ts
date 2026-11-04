@@ -10,12 +10,14 @@ export { horaLocal };
 
 export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2; frente: number };
 /** Qué hace de pie un personaje 3D junto a un objeto de la sala (ver `personajes3d/acciones.ts`). */
-export type AccionDePie = 'mirar' | 'manos' | 'alcanzar' | 'beber' | 'regar' | 'oler' | 'calentarse' | 'dardos';
+export type AccionDePie = 'mirar' | 'manos' | 'alcanzar' | 'beber' | 'regar' | 'oler' | 'calentarse' | 'dardos'
+  | 'pinball' | 'mando' | 'guitarra' | 'acariciar' | 'golf' | 'ajedrez' | 'hockey' | 'bailar' | 'bochas' | 'brindar' | 'charlar';
 /**
  * Punto de interés: el objeto en el mundo (x, z), desde dónde buscar lugar para pararse (`pie`) y lo que se hace
- * ahí. La celda libre exacta la elige la grilla del piso.
+ * ahí. La celda libre exacta la elige la grilla del piso. `uso`: cuántos lo están usando ahora (lo escriben las
+ * rutinas; el objeto reacciona). `par`: el otro puesto de un juego o un encuentro de a dos.
  */
-export type Interes = { objeto: THREE.Vector2; pie: THREE.Vector2; accion: AccionDePie };
+export type Interes = { objeto: THREE.Vector2; pie: THREE.Vector2; accion: AccionDePie; uso: number; par?: Interes };
 export type Pared = { grupo: THREE.Group; normal: THREE.Vector3; baja: number };
 export type Sala = {
   escena: Escena;
@@ -149,10 +151,25 @@ export class Kit {
    * Punto de interés en el marco `padre` (una pared, un grupo girado o la sala), con las mismas medidas del objeto.
    * `frente`: a cuánto pararse, hacia +z del marco (hacia la sala en las paredes); 0 es lo más cerca posible.
    */
-  punto(padre: THREE.Object3D, x: number, z: number, accion: AccionDePie, frente = 0) {
+  punto(padre: THREE.Object3D, x: number, z: number, accion: AccionDePie, frente = 0): Interes {
     padre.updateWorldMatrix(true, false);
     const v = padre.localToWorld(new THREE.Vector3(x, 0, z)), w = padre.localToWorld(new THREE.Vector3(x, 0, z + frente));
-    this.interes.push({ objeto: new THREE.Vector2(v.x, v.z), pie: new THREE.Vector2(w.x, w.z), accion });
+    const p: Interes = { objeto: new THREE.Vector2(v.x, v.z), pie: new THREE.Vector2(w.x, w.z), accion, uso: 0 };
+    this.interes.push(p);
+    return p;
+  }
+  /**
+   * Juego o encuentro de a dos: dos puestos (x, z) donde pararse, en el marco `padre`. Cada uno mira a `mira`
+   * (el centro de la mesa) o, sin `mira`, al otro puesto. Cada puesto lleva su propio `uso`.
+   */
+  pareja(padre: THREE.Object3D, accion: AccionDePie, a: [number, number], b: [number, number], mira?: [number, number]): [Interes, Interes] {
+    padre.updateWorldMatrix(true, false);
+    const w = (x: number, z: number) => { const v = padre.localToWorld(new THREE.Vector3(x, 0, z)); return new THREE.Vector2(v.x, v.z); };
+    const pa = w(...a), pb = w(...b), m = mira && w(...mira);
+    const p: Interes = { objeto: m ?? pb, pie: pa, accion, uso: 0 }, q: Interes = { objeto: m?.clone() ?? pa.clone(), pie: pb, accion, uso: 0, par: p };
+    p.par = q;
+    this.interes.push(p, q);
+    return [p, q];
   }
   /** Marca objetos que se mueven o cambian de visibilidad: no se funden con lo estático. */
   vivo<T extends THREE.Object3D>(...objetos: T[]) { objetos.forEach(o => { o.userData.vivo = true; }); return objetos[0]; }

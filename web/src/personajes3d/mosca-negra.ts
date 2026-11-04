@@ -67,6 +67,7 @@ const pata = (en: string, de: V3, rodilla: V3, a: V3): Pieza[] => [
 ];
 
 export default {
+  familia: 'vuela', temple: 'lento',
   anda: 'flota',
   caracter: {
     giroMax: 0.6, ritmo: 0.9, respira: 0.02, manos: 'mano',

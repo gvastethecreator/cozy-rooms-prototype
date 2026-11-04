@@ -44,6 +44,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [0.026, 0, -0.026].m
 }));
 
 export default {
+  familia: 'blando', temple: 'lento',
   caracter: {
     giroMax: 0.6, ritmo: 1.1, respira: 0.01, manos: 'mano',
     escucha: { ladeo: 0.03, parpado: 0, ceja: 0 },
