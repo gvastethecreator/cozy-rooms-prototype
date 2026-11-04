@@ -525,3 +525,13 @@ it("adjuntos en línea: tipo MIME válido y sin archivos huérfanos cuando el en
   expect(await prefijo(salaId)).toHaveLength(1);
   expect((await mcp("leer", { enlace })).otros.adjuntos).toHaveLength(1);
 });
+
+it("límite de lecturas por IP: pasados 300 pedidos por minuto responde 429 con Retry-After", async () => {
+  const pedir = () => fetchW("/s/x", { headers: { "CF-Connecting-IP": "203.0.113.9" } });
+  for (let i = 0; i < 300; i++) expect((await pedir()).status).toBe(404);
+  const r = await pedir();
+  expect(r.status).toBe(429);
+  expect(r.headers.get("Retry-After")).toBe("60");
+  expect((await r.json() as { error: string }).error).toBe("demasiados_pedidos");
+  expect((await fetchW("/s/x", { headers: { "CF-Connecting-IP": "203.0.113.10" } })).status).toBe(404); // otra IP no se ve afectada
+});

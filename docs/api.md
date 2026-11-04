@@ -163,4 +163,5 @@ Toda respuesta de error es `{error: <código>, mensaje: <texto para mostrar>}`.
 | `subida_vencida` | 410 | La reserva venció (15 minutos), otro PUT la está usando o el archivo ya se subió |
 | `firma_invalida` | 403 | La URL firmada no es válida o venció |
 | `demasiadas_salas` | 429 | Esa IP ya creó 10 salas en la última hora (web y MCP cuentan juntas). Un pedido que no llega a crear la sala (datos inválidos) devuelve su cupo |
+| `demasiados_pedidos` | 429 | Esa IP pasó de 300 pedidos por minuto a `/s/<id>/*` y `/mcp` (cuentan juntos; el WebSocket cuenta solo su apertura). Trae `Retry-After: 60`. Las creaciones tienen su propio límite (`demasiadas_salas`) |
 | `turnstile_fallido` | 403 | Turnstile no aprobó |
