@@ -1,7 +1,7 @@
 // Pantallas que no son la sala: crear una sala, entrar con la invitación, mostrar los enlaces y los errores de acceso.
 import { configuracion, crearSala, textoError, type Perfil, type Portada, type SalaApi } from './api';
 import { ESCENAS, INFO_ESCENA, type Escena, type Proveedor } from './datos';
-import { PROVEEDORES, cargarHojas, catalogo, hojasPara, insignia, type Hoja, type PersonajeParticipante } from './personajes';
+import { PROVEEDORES, cargarHojas, catalogo, dibujar, hojasPara, insignia, type Hoja, type PersonajeParticipante } from './personajes';
 import { $, avatar, copiar, aviso, FALLO_COPIA, ic, PLAZAS } from './ui';
 
 const ESCENAS_LISTA = ESCENAS.map(id => [id, INFO_ESCENA[id].nombre, INFO_ESCENA[id].descripcion] as const);
@@ -136,6 +136,30 @@ export async function pantallaInicio() {
 
 // ---------------------------------------------------------------- entrada con la invitación
 
+/** Front frame cropped to the figure at native pixels, so it fills the card instead of floating in a 64 px frame. */
+function miniatura(h: Hoja): HTMLCanvasElement {
+  const [cw, ch] = h.cuadro;
+  const marco = document.createElement('canvas');
+  marco.width = cw; marco.height = ch;
+  const m = marco.getContext('2d', { willReadFrequently: true })!;
+  dibujar(m, h, 'frente', 'quieto', 0, cw, ch);
+  const d = m.getImageData(0, 0, cw, ch).data;
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+  for (let p = 0; p < cw * ch; p++) {
+    if (d[p * 4 + 3] < 24) continue;
+    const x = p % cw, y = (p - x) / cw;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (x1 < 0) return avatar(h, 'av');
+  const w = x1 - x0 + 1, alto = y1 - y0 + 1, lado = Math.max(w, alto) + 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = lado;
+  c.className = 'av';
+  c.setAttribute('aria-hidden', 'true');
+  c.getContext('2d')!.drawImage(marco, x0, y0, w, alto, (lado - w) >> 1, lado - alto - 1, w, alto);
+  return c;
+}
+
 function galeria(hojas: Map<string, Hoja>, participantes: PersonajeParticipante[]) {
   const lista = catalogo(hojas);
   const ocupados = new Set([...hojasPara(hojas, participantes).values()].map(h => h.id));
@@ -146,7 +170,7 @@ function galeria(hojas: Map<string, Hoja>, participantes: PersonajeParticipante[
     return `<label class="personaje" title="${esc(h.nombre)}${tomado ? ' (taken)' : ''}"><input type="radio" name="personaje" value="${esc(h.id)}"${tomado ? ' disabled' : ''} aria-label="${esc(h.nombre)}${tomado ? ', taken' : ''}"><span class="lienzo" data-id="${esc(h.id)}"></span><b>${esc(h.nombre)}</b>${tomado ? '<span class="ocupado" aria-hidden="true">Taken</span>' : ''}</label>`;
   }).join('');
   return { html: `<div class="galeria-cab"><span id="ayuda-galeria">${libres} of ${lista.length} free${ocupados.size ? ' · taken ones are greyed out' : ''}</span><span>Selected: <output id="elegido">Any free character</output></span></div><div class="galeria" role="radiogroup" aria-label="Character" aria-describedby="ayuda-galeria">${azar}${cartas}</div>`, pintar(raiz: HTMLElement) {
-    raiz.querySelectorAll<HTMLElement>('.lienzo').forEach(l => l.append(avatar(hojas.get(l.dataset.id!)!, 'av')));
+    raiz.querySelectorAll<HTMLElement>('.lienzo').forEach(l => l.append(miniatura(hojas.get(l.dataset.id!)!)));
     const elegido = $('#elegido', raiz);
     $('.galeria', raiz).addEventListener('change', e => {
       elegido.textContent = hojas.get((e.target as HTMLInputElement).value)?.nombre ?? 'Any free character';

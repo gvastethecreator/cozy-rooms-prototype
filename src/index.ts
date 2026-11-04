@@ -415,7 +415,12 @@ async function enrutar(req: Request, env: Env, ctx: ExecutionContext): Promise<R
   }
 
   const s = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
-  if (s) return ID_SALA.test(s[1]) ? web(req, env, url, s[1], s[2] ?? "") : error(fallo("no_existe"));
+  if (s) {
+    if (ID_SALA.test(s[1])) return web(req, env, url, s[1], s[2] ?? "");
+    // A browser opening a malformed room link gets the page, which shows the error.
+    if (req.method === "GET" && !s[2] && req.headers.get("Accept")?.includes("text/html")) return paginaWeb(req, env, 404);
+    return error(fallo("no_existe"));
+  }
 
   const archivo = /^\/(subir|bajar)\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
   if (archivo?.[1] === "subir" && req.method === "PUT") return subir(req, env, url, archivo[2], archivo[3]);
