@@ -152,10 +152,11 @@ export function biblioteca(): Sala {
     k.caja(g, 0.86, 0.1, 0.82, MADERA, 0, 0.42, 0);
     k.caja(g, 0.8, 0.1, 0.76, CUERO, 0, 0.52, 0.01);
     fino(k.caja(g, 0.82, 0.02, 0.02, ORO, 0, 0.47, 0.42));
-    k.caja(g, 0.86, 0.6, 0.12, MADERA, 0, 0.48, -0.4);
-    k.caja(g, 0.68, 0.42, 0.05, CUERO, 0, 0.56, -0.33);
-    for (let i = 0; i < 3; i++) fino(k.caja(g, 0.025, 0.025, 0.01, ORO, (i - 1) * 0.2, 0.8, -0.305));
-    for (const a of [-0.38, 0.38]) fino(k.cil(g, 0.04, 0.03, 0.08, MADERA_OSC, a, 1.08, -0.4, 6));
+    // Respaldo bajo: a quien está de espaldas a la cámara se le ve medio cuerpo.
+    k.caja(g, 0.86, 0.4, 0.12, MADERA, 0, 0.48, -0.4);
+    k.caja(g, 0.68, 0.24, 0.05, CUERO, 0, 0.58, -0.33);
+    for (let i = 0; i < 3; i++) fino(k.caja(g, 0.025, 0.025, 0.01, ORO, (i - 1) * 0.2, 0.76, -0.305));
+    for (const a of [-0.38, 0.38]) fino(k.cil(g, 0.04, 0.03, 0.08, MADERA_OSC, a, 0.88, -0.4, 6));
     return lugar(x, 0.62, z, mira, 0.4);
   });
 
@@ -420,7 +421,7 @@ export function biblioteca(): Sala {
 
   // ---------------------------------------------------------------- luz
 
-  const luz = new Luces(k, { dia: ['#fff0cf', '#5a4636', 1.5], noche: ['#d8c6e0', '#80624a', 2.6], sol: { dir: [8, 7, 1], i: 2.2, luna: 0.45 } });
+  const luz = new Luces(k, { dia: ['#fff0cf', '#5a4636', 1.5], noche: ['#8a94c4', '#3e3430', 1.2], sol: { dir: [8, 7, 1], i: 2.2, luna: 0.45 } });
   const lamparas = [-0.8, 0.8].map((x, i) => luz.practica('#ffd98a', 3.2, x, 1.05, 0, { alcance: 4.5, deDia: 0.25, emisivos: [pantallasLampara[i]] }));
   const pie = luz.practica('#ffcf80', 3.0, -4.35, 1.45, 4.35, { alcance: 5, deDia: 0.1, emisivos: [pantallaPie] });
   const cuadro = luz.practica('#ffe0a0', 1, 0, 2.3, -4.7, { deDia: 0.2, emisivos: [lamparaCuadro], falsa: true });

@@ -130,10 +130,11 @@ export class Escena3D implements Escenario {
   private cuadros: number[] = [];
   /**
    * Calidad automática: con menos de 50 fps durante 3 s apaga la sombra del sol y deja la mitad de las
-   * partículas; con 57 fps o más durante `espera` segundos vuelve. Si cae otra vez poco después de volver,
+   * partículas. Vuelve cuando pasa `espera` segundos cerca de la frecuencia medida de la pantalla (`refresco`,
+   * el mejor promedio de 2 s visto): 57 fps en 60 Hz o más, 47 en 50 Hz. Si cae otra vez poco después de volver,
    * la espera se duplica (hasta 2 min): así no parpadea entre los dos estados.
    */
-  private calidad = { baja: false, desde: -1, subio: -Infinity, espera: 10, calma: 0 };
+  private calidad = { baja: false, desde: -1, subio: -Infinity, espera: 10, calma: 0, refresco: 0 };
   private raf = 0;
   private obs: ResizeObserver;
   private entrada = new AbortController();
@@ -509,7 +510,9 @@ export class Escena3D implements Escenario {
   private vigilarCalidad(t: number) {
     const c = this.calidad, fps = this.fps;
     if (this.cuadros.length < 2 || t < c.calma) { c.desde = -1; return; } // armar la sala da un tirón: no cuenta
-    const cambia = c.baja ? fps >= 57 : fps < 50;
+    // rAF no pasa de la pantalla. ponytail: un equipo lento que nunca la alcanza reintenta con la espera creciente.
+    if (this.cuadros[this.cuadros.length - 1] - this.cuadros[0] > 1500) c.refresco = Math.max(c.refresco, fps);
+    const cambia = c.baja ? fps >= Math.min(57, c.refresco - 3) : fps < 50;
     if (!cambia) { c.desde = -1; return; }
     if (c.desde < 0) c.desde = t;
     if (t - c.desde < (c.baja ? c.espera : 3)) return;

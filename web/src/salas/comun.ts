@@ -205,8 +205,9 @@ export function circuloDeSillas(k: Kit, madera: string, tela: string) {
     g.position.set(x, 0, z); g.rotation.y = Math.atan2(mira.x, mira.y); k.grupo.add(g);
     for (const a of [-0.3, 0.3]) for (const b of [-0.3, 0.3]) k.caja(g, 0.09, 0.5, 0.09, madera, a, 0, b);
     k.caja(g, 0.86, 0.12, 0.82, tela, 0, 0.5, 0);
-    k.caja(g, 0.86, 0.6, 0.12, madera, 0, 0.48, -0.4);
-    k.caja(g, 0.68, 0.3, 0.05, tela, 0, 0.7, -0.32);
+    // Respaldo bajo: a quien está de espaldas a la cámara se le ve medio cuerpo.
+    k.caja(g, 0.86, 0.4, 0.12, madera, 0, 0.48, -0.4);
+    k.caja(g, 0.68, 0.18, 0.05, tela, 0, 0.64, -0.32);
     return lugar(x, 0.62, z, mira, 0.4);
   });
 }
@@ -267,6 +268,7 @@ export class Luces {
     const d = hora.dia;
     this.hemi.color.copy(mezcla(C(noche[0]), C(dia[0]), d));
     this.hemi.groundColor.copy(mezcla(C(noche[1]), C(dia[1]), d));
+    this.hemi.color.lerp(C('#ffb878'), hora.dorado * 0.45); // atardecer y amanecer: relleno dorado
     this.hemi.intensity = THREE.MathUtils.lerp(noche[2], dia[2], d) * apagar;
     // Sol más bajo y dorado al amanecer y al atardecer; luna azul de noche.
     const [x, y, z] = this.cfg.sol.dir;

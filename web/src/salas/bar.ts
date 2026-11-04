@@ -502,7 +502,7 @@ export function bar(): Sala {
 
   // ---------------------------------------------------------------- luz
 
-  const luz = new Luces(k, { dia: ['#fff0dc', '#a06a50', 1.9], noche: ['#f0c8a8', '#7a4a48', 1.55], sol: { dir: [10, 8, -3], i: 1.5, luna: 0.4 } });
+  const luz = new Luces(k, { dia: ['#fff0dc', '#a06a50', 1.9], noche: ['#8a86b8', '#3e2a36', 0.85], sol: { dir: [10, 8, -3], i: 1.5, luna: 0.4 } });
   const rosa = luz.practica(ROSA, 3.5, X0, 2.5, -3.9, { alcance: 6, deDia: 1, parpadeo: 'neon', emisivos: [neon] });
   const calidas = lamparas.map((l, i) => luz.practica('#ffd8a0', 5, l.position.x, 1.75, 0, { alcance: 6, deDia: 0.45, parpadeo: i ? 'vela' : undefined, emisivos: i ? [] : [pantallaCuelga] }));
   const contrabarra = luz.practica('#ffcf80', 2.4, X0, 1.6, -4.4, { alcance: 4, deDia: 0.5, emisivos: [tira], falsa: true });
