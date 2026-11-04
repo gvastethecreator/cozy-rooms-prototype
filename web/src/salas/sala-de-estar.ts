@@ -372,7 +372,7 @@ export function salaDeEstar(): Sala {
 
   // ---------------------------------------------------------------- luz
 
-  const luz = new Luces(k, { dia: ['#ffe6c8', '#5a3a30', 1.15], noche: ['#d0b4a0', '#6a4030', 1.75], sol: { dir: [-3, 9, -8], i: 1.35, luna: 0.45 } });
+  const luz = new Luces(k, { dia: ['#ffe6c8', '#5a3a30', 1.15], noche: ['#7d88b8', '#3a2a30', 0.9], sol: { dir: [-3, 9, -8], i: 1.35, luna: 0.45 } });
   const fuego = luz.practica('#ff8a3c', 8, -3.55, 0.65, 0, { alcance: 8.5, deDia: 0.55, parpadeo: 'fuego', emisivos: [brasaA, brasaB, ...fuegos.map(f => f.material as THREE.MeshLambertMaterial)] });
   const pie = luz.practica('#ffcf80', 4.5, 4.5, 1.85, -2.2, { alcance: 6, deDia: 0.12, emisivos: [pantallaPie] });
   const mesa = luz.practica('#ffcf80', 2.4, -4.3, 1.05, -3.3, { alcance: 3.5, deDia: 0.1, emisivos: [pantallaMesa], falsa: true });

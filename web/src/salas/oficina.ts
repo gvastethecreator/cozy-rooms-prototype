@@ -93,8 +93,8 @@ export function oficina(): Sala {
     k.caja(g, 0.58, 0.1, 0.58, AZUL, 0, 0.4, 0.01);
     fino(k.caja(g, 0.5, 0.012, 0.04, AZUL_OSC, 0, 0.5, 0.26));
     k.caja(g, 0.06, 0.2, 0.05, NEGRO, 0, 0.42, -0.29);
-    k.caja(g, 0.56, 0.32, 0.09, AZUL_OSC, 0, 0.6, -0.31);
-    fino(k.caja(g, 0.5, 0.03, 0.02, AZUL, 0, 0.78, -0.26));
+    k.caja(g, 0.56, 0.22, 0.09, AZUL_OSC, 0, 0.58, -0.31); // bajo: a quien está de espaldas se le ve medio cuerpo
+    fino(k.caja(g, 0.5, 0.03, 0.02, AZUL, 0, 0.7, -0.26));
     sillas.push(lugar(x, 0.5, z, mira, 0.3));
   };
   for (const x of [-2.3, 0, 2.3]) { silla(x, -3.2, new THREE.Vector2(0, 1)); silla(x, 3.2, new THREE.Vector2(0, -1)); }
@@ -568,8 +568,8 @@ export function oficina(): Sala {
 
   // ---------------------------------------------------------------- luz
 
-  const luz = new Luces(k, { dia: ['#f2f7ff', '#7a8597', 1.55], noche: ['#b8c2e8', '#5e6a80', 1.95], sol: { dir: [-9, 7, 1.5], i: 1.65, luna: 0.5 } });
-  const techo = luz.practica('#f4f8ff', 3.4, 0, 2.75, 0, { alcance: 8.5, deDia: 0.3, parpadeo: 'tubo' });
+  const luz = new Luces(k, { dia: ['#f2f7ff', '#7a8597', 1.55], noche: ['#8c9ad0', '#3a4256', 1.0], sol: { dir: [-9, 7, 1.5], i: 1.65, luna: 0.5 } });
+  const techo = luz.practica('#f4f8ff', 2.2, 0, 2.75, 0, { alcance: 8.5, deDia: 0.46, parpadeo: 'tubo' }); // igual de día; de noche mandan las lámparas
   const lampara = luz.practica('#ffd7a0', 2.3, -2.5, 1.1, 3.95, { alcance: 4, deDia: 0.12, emisivos: [focoMesa] });
   const cocina = luz.practica('#fff0d0', 2.0, 4.1, 1.5, -2.45, { alcance: 4, deDia: 0.25, emisivos: [tira] });
   const pantallas = luz.practica('#6fd0ff', 1, 0, 1, 0, { deDia: 1, parpadeo: 'tubo', emisivos: [...matCodigo, matGrafico, matTabla, matTele, pantallita], falsa: true });
