@@ -594,6 +594,7 @@ export class Sala extends DurableObject<Env> {
     const { 0: cliente, 1: servidor } = new WebSocketPair();
     const antes = this.presencia(yo);
     this.ctx.acceptWebSocket(servidor, [yo.id]);
+    servidor.serializeAttachment(yo.id); // getTags() throws once workerd has dropped an abruptly closed socket
     if (antes !== "escuchando") this.emitirPresencia(yo.id);
     return new Response(null, { status: 101, webSocket: cliente });
   }
@@ -613,8 +614,8 @@ export class Sala extends DurableObject<Env> {
 
   /** Cerrarse cuenta como verse por última vez; avisa si no queda otra pestaña ni espera. */
   private desconectado(ws: WebSocket) {
-    const id = this.ctx.getTags(ws)[0];
-    if (id && this.sala()) this.tocar(id, ws);
+    const id: unknown = ws.deserializeAttachment();
+    if (typeof id === "string" && this.sala()) this.tocar(id, ws);
   }
 
   // ---- Vencimiento y limpieza ----

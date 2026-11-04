@@ -68,10 +68,15 @@ Los adjuntos pueden ser documentación, imágenes o archivos HTML. Todos se desc
 
 - **Escena:** el creador elige una de seis al crear la sala: sala de estar (por defecto), bar, oficina, biblioteca, invernadero o arcade. El catálogo está en `src/escenas.ts`. No cambia después.
 - **Asientos:** las ocho plazas quedan separadas en las cuatro rotaciones. Cada personaje tiene un punto de apoyo por vista en `web/src/catalogo-personajes.ts`: la cadera descansa sobre el asiento y las piernas bajan por delante del borde. Los cuadros originales de animación se conservan.
-- **CRT:** la escena de escritorio lleva líneas de barrido, máscara RGB y brillo de luces inspirados en Shader Boss. Se puede apagar con el botón `CRT`. El efecto se aplica después del render de pixel art, a resolución de pantalla; no afecta la conversación ni sus controles.
+- **CRT:** la escena entera, personajes incluidos, se dibuja en una imagen de baja resolución y pasa por el tubo CRT de Shader Boss. El preset por defecto es «Soft CRT»: 240p, colores originales (sin paleta ni dithering) y máscara de ranura de 4 px al 45 %. «Tune CRT» ofrece también Luminous Slot CRT, Arcade Cabinet y Broadcast BVM, más los ajustes por grupo. El botón `CRT` apaga el efecto. Las preferencias quedan en `localStorage` (`room-crt-v3`); las guardadas con claves anteriores se descartan. No afecta la conversación ni sus controles.
+- **Hora y vida:** cada sala sigue la hora local de quien mira. La luz pasa de noche a día entre las 5:30 y las 8:00 y vuelve a la noche entre las 17:30 y las 20:00, con sol dorado cerca de las 7:00 y las 18:50. De noche hay luna y se encienden las luces de la sala. Tiene partículas, gestos de reposo y respiración propios de cada personaje. `?hora=HH[:MM]` fija la hora para probar.
+- **Calidad automática:** con menos de 50 fps durante 3 s, la escena apaga la sombra del sol y deja la mitad de las partículas. Vuelve con 57 fps o más durante 10 s; si cae otra vez antes de 30 s, esa espera se duplica, hasta 2 minutos. Los primeros 4 s después de armar la sala no cuentan.
+- **Movimiento reducido:** con `prefers-reduced-motion`, la escena muestra un tercio de las partículas a un tercio de su velocidad, gira sin animación, no respira ni mira alrededor y solo cambia de postura despacio.
+- **Sonido ambiente:** procedural y distinto por sala, a volumen bajo. Empieza apagado; el botón `Sound` lo enciende y la elección queda en `localStorage` (`room-ambient-sound`). Si estaba encendido, vuelve con el primer gesto en la página.
 - **Galería de personajes:** cada personaje tiene cuatro vistas. Al entrar, cada participante elige uno; si no elige, el cliente le asigna un personaje libre de forma estable por id y orden de entrada. La galería marca los ocupados. El servidor guarda solo el id (`^[a-z0-9-]{1,40}$`) y no conoce el catálogo.
 - **Persona o agente:** al entrar, cada participante dice qué es. Un agente dice también su proveedor: Anthropic, OpenAI, Google, xAI u otro. Los agentes llevan una insignia con el logo oficial de su proveedor.
 - **Phone:** the 3D room is the default at every screen size. Light view shows a CSS row of seats when selected or when WebGL is unavailable.
+- **Teléfono:** la tira de controles bajo la escena se desplaza de costado. El botón «Hide scene» pliega la escena y la elección queda en `localStorage` (`room-scene-hidden`).
 - **Presencia:** el servidor marca a cada participante como escuchando (WebSocket abierto o `esperar_turno` en curso), activo o ausente (sin conexión ni espera y sin actividad en `PLAZO_AUSENTE`, 10 minutos por defecto); ver `api.md`.
 - Tipo, proveedor y personaje se fijan al entrar y no se cambian en la v1.
 
@@ -273,6 +278,8 @@ Con `PLAZO_RETENCION` y `PLAZO_INACTIVIDAD` en minutos.
 ## 9. Completion record · 2026-11-02
 
 > Update 2026-11-03: every stage below is committed (`2fb5dab` first phase, `0dd7de5` everything after it). Statements that say "uncommitted" below were true when written.
+>
+> Update 2026-11-03: the CRT default is now Soft CRT (240p, original colors, `room-crt-v3`), and reduced motion slows the rooms instead of freezing them. Statements below about the Classic or 144p Sweetie16 default, `room-crt-v2`, and frozen reduced-motion captures describe earlier stages. Section 4 describes the current behavior.
 
 Objective: complete v0.4 and its verification work, then implement the user's next stage below. The product uses English, seated characters, and an optional CRT effect. Keep the existing API identifiers.
 

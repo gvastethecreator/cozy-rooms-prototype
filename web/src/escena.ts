@@ -342,6 +342,8 @@ export class Escena3D implements Escenario {
     for (const p of this.personajes.values()) this.quitarPersonaje(p);
     for (const textura of this.texturas.values()) void textura.then(t => t.textura.dispose()).catch(() => {});
     for (const scene of [this.postEscena, this.crtEscena]) scene.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    // The canvas keeps its WebGL context: leave unpack state clean for the next renderer (Light view, retry).
+    this.renderer.resetState();
     this.renderer.dispose();
     this.capa.innerHTML = '';
   }
@@ -358,7 +360,8 @@ export class Escena3D implements Escenario {
     this.sala!.grupo.traverse(o => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
         o.geometry.dispose();
-        for (const m of [o.material].flat() as THREE.MeshBasicMaterial[]) { m.dispose(); m.map?.dispose(); }
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+        for (const m of [o.material].flat() as THREE.MeshLambertMaterial[]) { m.dispose(); m.map?.dispose(); m.emissiveMap?.dispose(); }
       }
       if (o instanceof THREE.DirectionalLight || o instanceof THREE.PointLight || o instanceof THREE.SpotLight) o.shadow.dispose();
     });
