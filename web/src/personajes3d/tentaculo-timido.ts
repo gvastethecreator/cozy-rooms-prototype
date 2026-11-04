@@ -41,6 +41,7 @@ const ventosas = (en: string, de: V3, a: V3, n: number, dz = 0.03): Pieza[] => A
 });
 
 export default {
+  familia: 'tentaculos', temple: 'timido',
   caracter: {
     giroMax: 0.6, ritmo: 1.6, respira: 0.025, manos: 'mano',
     escucha: { ladeo: 0.15, parpado: 0.42, ceja: 0.2 },

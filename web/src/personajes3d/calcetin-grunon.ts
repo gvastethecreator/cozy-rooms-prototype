@@ -49,6 +49,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [-0.02, 0, 0.02].map
 }));
 
 export default {
+  familia: 'blando', temple: 'seco',
   talla: 1.15,
   caracter: {
     giroMax: 1.0, ritmo: 1.4, respira: 0.02, manos: 'mano',

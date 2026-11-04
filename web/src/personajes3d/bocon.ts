@@ -65,6 +65,7 @@ const garras = (x: number, y: number, z: number): Pieza[] => [-0.04, 0, 0.04].ma
 }));
 
 export default {
+  familia: 'blando', temple: 'vivo',
   caracter: {
     giroMax: 1.1, ritmo: 1.6, respira: 0.026, manos: 'mano',
     escucha: { ladeo: 0.1, parpado: 0.6, ceja: 0 },

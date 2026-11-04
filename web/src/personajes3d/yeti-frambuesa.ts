@@ -44,6 +44,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [0.03, 0, -0.03].map
 const CABEZA: V3 = [0, 0.56, 0], R_CABEZA: V3 = [0.21, 0.2, 0.2], CUERPO: V3 = [0, 0.2, 0], R_CUERPO: V3 = [0.23, 0.24, 0.2];
 
 export default {
+  temple: 'lento',
   talla: 1.05,
   caracter: {
     giroMax: 0.7, ritmo: 0.9, respira: 0.028, manos: 'mano',

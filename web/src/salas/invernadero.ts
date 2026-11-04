@@ -1,9 +1,9 @@
-// Invernadero: casa de vidrio y hierro sobre un zócalo de ladrillo, con una fuente de peces en el centro.
-// Norte: gradas de macetas, monstera y palmera. Este: mesa de trasplante con luz de cultivo, pileta y banano.
-// Sur: puerta de vidrio, reloj, farol, estante y limonero. Oeste: orquídeas, cantero de flores, ventilador,
-// helecho en pedestal y rincón de cactus. Cada pared se arma en su marco local (cara interna en z = -5, la
-// sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones. El vidrio muestra el cielo de la
-// hora; llueve a ratos sobre el vidrio, los nebulizadores rocían, hay polen de día y luciérnagas de noche.
+// Invernadero: casa de vidrio y hierro sobre un zócalo de ladrillo, con una fuente de peces en el centro. Norte:
+// gradas de macetas, monstera y palmera. Este: mesa de trasplante con luz de cultivo, pileta y banano. Sur: puerta
+// de vidrio, reloj, farol, estante, limonero, una mesita de té y una cancha de bochas. Oeste: orquídeas, cantero de
+// flores, ventilador, helecho en pedestal y rincón de cactus. Cada pared se arma en su marco local (cara interna en
+// z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones. El vidrio muestra el cielo de
+// la hora; llueve a ratos sobre el vidrio, los nebulizadores rocían, hay polen de día y luciérnagas de noche.
 import * as THREE from 'three';
 import {
   Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, vapor, ventana,
@@ -554,6 +554,67 @@ export function invernadero(): Sala {
   fino(k.caja(k.grupo, 0.012, 0.7, 0.012, CABLE, 0, 3.1, 0));
   const aroGuirnalda = fino(k.cil(k.grupo, 0.12, 0.12, 0.025, LATON, 0, 3.1, 0, 10));
   aroGuirnalda.castShadow = false;
+
+  // ---------------------------------------------------------------- té y bochas, junto a la pared sur
+
+  // Mesita de té de hierro y madera, para dos: carpeta tejida, tetera, dos tazas, galletitas y un florerito. Los dos
+  // brindan con las tazas (que dejan la mesa mientras tanto) y la tetera humea más.
+  const TX = -2.55, TZ = 3.85, TY = 0.55;
+  const te = k.pareja(k.grupo, 'brindar', [TX - 0.66, TZ], [TX + 0.66, TZ], [TX, TZ]);
+  for (let i = 0; i < 3; i++) { const a = i * 2.094 + 0.5; segmento(k, k.grupo, V(TX + Math.cos(a) * 0.08, TY, TZ + Math.sin(a) * 0.08), V(TX + Math.cos(a) * 0.24, 0, TZ + Math.sin(a) * 0.24), 0.03, HIERRO_OSC); }
+  fino(k.cil(k.grupo, 0.17, 0.17, 0.015, HIERRO_OSC, TX, 0.2, TZ, 10));
+  k.cil(k.grupo, 0.32, 0.32, 0.035, k.pulido(MADERA_CLARA, 40), TX, TY, TZ, 16);
+  fino(k.cil(k.grupo, 0.24, 0.24, 0.004, CREMA, TX, TY + 0.035, TZ, 14));
+  bola(k, k.grupo, TX, TY + 0.04, TZ - 0.05, 0.075, TEAL, 0.85);
+  fino(k.cil(k.grupo, 0.025, 0.02, 0.03, TEAL, TX, TY + 0.165, TZ - 0.05, 8));
+  segmento(k, k.grupo, V(TX + 0.06, TY + 0.08, TZ - 0.05), V(TX + 0.14, TY + 0.14, TZ - 0.05), 0.025, TEAL);
+  const asa = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 4, 10), k.mat(TEAL)); asa.position.set(TX - 0.075, TY + 0.11, TZ - 0.05); k.grupo.add(asa);
+  const tazas = k.vivo(new THREE.Group()); k.grupo.add(tazas);
+  for (const dx of [-0.17, 0.17]) {
+    fino(k.cil(tazas, 0.06, 0.06, 0.008, BLANCO, TX + dx, TY + 0.04, TZ + 0.08, 10));
+    fino(k.cil(tazas, 0.035, 0.03, 0.05, BLANCO, TX + dx, TY + 0.048, TZ + 0.08, 10));
+  }
+  k.fundir(tazas);
+  fino(k.cil(k.grupo, 0.07, 0.07, 0.008, CREMA, TX + 0.02, TY + 0.04, TZ + 0.2, 10));
+  for (let i = 0; i < 4; i++) fino(k.cil(k.grupo, 0.022, 0.022, 0.01, MADERA_CLARA, TX + 0.02 + Math.cos(i * 1.6) * 0.035, TY + 0.05, TZ + 0.2 + Math.sin(i * 1.6) * 0.035, 8));
+  fino(k.cil(k.grupo, 0.025, 0.03, 0.08, AZUL, TX - 0.18, TY + 0.04, TZ - 0.15, 8));
+  fino(bola(k, k.grupo, TX - 0.18, TY + 0.14, TZ - 0.15, 0.03, ROSA));
+  vapor(k, k.grupo, TX + 0.15, TY + 0.15, TZ - 0.05, 5);
+
+  // Cancha de bochas a lo largo de la pared sur, para dos: piso de arena con borde de madera, el bochín y cuatro
+  // bochas. Los dos tiran desde la punta oeste, por turnos; las bochas vuelan, ruedan y quedan junto al bochín.
+  const BX0 = -0.4, BX1 = 2.6, BZ = 3.86, BW = 0.6;
+  const bochas = k.pareja(k.grupo, 'bochas', [BX0 - 0.45, BZ - 0.26], [BX0 - 0.45, BZ + 0.26], [BX1 - 0.35, BZ]);
+  fino(k.caja(k.grupo, BX1 - BX0, 0.01, BW, new THREE.MeshLambertMaterial({ map: textura(30, 6, g => {
+    const rr = azar(41);
+    for (let i = 0; i < 180; i++) { g.fillStyle = ['#e0c890', '#d4b880', '#e8d4a0', '#c8ac78'][Math.floor(rr() * 4)]; g.fillRect(i % 30, Math.floor(i / 30), 1, 1); }
+  }) }), (BX0 + BX1) / 2, 0.003, BZ));
+  for (const sz of [-1, 1]) fino(k.caja(k.grupo, BX1 - BX0 + 0.06, 0.03, 0.03, MADERA, (BX0 + BX1) / 2, 0.003, BZ + sz * (BW / 2 + 0.015)));
+  fino(k.caja(k.grupo, 0.03, 0.03, BW, MADERA, BX1 + 0.015, 0.003, BZ));
+  fino(bola(k, k.grupo, BX1 - 0.35, 0.013, BZ, 0.022, k.mat('#ff7040', 0.3))); // el bochín
+  // Las cuatro bochas en una sola malla (una llamada de dibujo): dos de acero y dos de bronce.
+  const bolas = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 8, 6), k.pulido('#ffffff', 70, '#ffffff'), 4);
+  [METAL, LATON, METAL, LATON].forEach((c, i) => bolas.setColorAt(i, new THREE.Color(c)));
+  bolas.receiveShadow = true; bolas.frustumCulled = false; k.grupo.add(bolas);
+  const pos = new THREE.Vector3(), matriz = new THREE.Matrix4();
+  const reposo = [[-0.12, 0.1], [0.1, -0.12], [0.16, 0.08], [-0.08, -0.14]];
+  k.cada(({ t, mov, fin }) => {
+    const vivo = mov && !fin;
+    tazas.visible = !(vivo && te[0].uso + te[1].uso > 0); // las tazas están en las manos
+    // Bochas: cada una sale 1,6 s después de la anterior, vuela, rueda y queda; después de las cuatro, de nuevo.
+    const juegan = vivo && bochas[0].uso + bochas[1].uso > 0, v = t % 6.4;
+    reposo.forEach(([dx, dz], i) => {
+      const fx = BX1 - 0.35 + dx, fz = BZ + dz, u = (v - i * 1.6 - 0.8) / 0.9;
+      if (!juegan) pos.set(fx, 0.05, fz);
+      else if (u < 0) pos.set(BX0 - 0.35, -1, BZ); // todavía en la mano
+      else {
+        const k2 = Math.min(1, u), x0 = BX0 - 0.3, z0 = BZ + (i % 2 ? 0.26 : -0.26);
+        pos.set(THREE.MathUtils.lerp(x0, fx, k2), 0.05 + Math.sin(Math.min(1, k2 * 1.25) * Math.PI) * 0.3 + (k2 < 0.8 ? 0.35 * (1 - k2 / 0.8) : 0), THREE.MathUtils.lerp(z0, fz, k2));
+      }
+      bolas.setMatrixAt(i, matriz.makeTranslation(pos.x, pos.y, pos.z));
+    });
+    bolas.instanceMatrix.needsUpdate = true;
+  });
 
   // ---------------------------------------------------------------- mariposas, caracol, polen y luciérnagas
 

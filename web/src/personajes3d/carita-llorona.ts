@@ -62,6 +62,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [-0.022, 0, 0.022].m
 }));
 
 export default {
+  familia: 'bola', temple: 'timido',
   estira: false, // piernas cortas: cuelgan del asiento
   caracter: {
     giroMax: 1.0, ritmo: 2.2, respira: 0.02, manos: 'mano',

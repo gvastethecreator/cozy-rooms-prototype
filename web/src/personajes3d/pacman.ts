@@ -37,6 +37,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [0.025, 0, -0.025].m
 const yCorte = CY + R * Math.cos(Math.PI * CORTE), rCorte = R * Math.sin(Math.PI * CORTE) - 0.004;
 
 export default {
+  familia: 'bola', temple: 'lento',
   caracter: {
     giroMax: 0.8, ritmo: 0.9, respira: 0.014, manos: 'mano', apertura: 0.8,
     escucha: { ladeo: 0.06, parpado: 0.38, ceja: 0.35 },

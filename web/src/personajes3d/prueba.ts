@@ -53,7 +53,6 @@ tira.imageSmoothingEnabled = false;
 /** Cada fila en su asiento (x = fila · SEP); la tira usa uno aparte (x = −SEP), animado con el píxel de la sala. */
 async function crear(x: number, semilla: number, pie: boolean) {
   const p = await crearPersonaje3D(id, semilla);
-  if (!p) throw new Error(`«${id}» no tiene archivo 3D (${conArchivo().join(', ')})`);
   if (!pie) { const b = new THREE.Mesh(banco, madera); b.position.set(x, ALTO_ASIENTO / 2, -0.1); escena.add(b); }
   const lugar: Lugar = { pos: new THREE.Vector3(x, ALTO_ASIENTO, 0), mira: new THREE.Vector2(0, 1), frente: 0.32 };
   p.sentar(lugar); escena.add(p.grupo);

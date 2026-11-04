@@ -38,6 +38,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [0.034, 0, -0.034].m
 }));
 
 export default {
+  familia: 'objeto', temple: 'seco',
   caracter: {
     ausente: { inclina: 0.04, cabeceo: 0 }, // de piedra: al dormirse apenas se inclina
     giroMax: 1.8, ritmo: 1.0, respira: 0.008, manos: 'mano',

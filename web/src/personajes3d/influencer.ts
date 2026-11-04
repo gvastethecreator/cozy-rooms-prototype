@@ -39,6 +39,7 @@ const brazo = (l: 'I' | 'D', hombro: V3, codo: V3, mano: V3): Pieza[] => [
 ];
 
 export default {
+  familia: 'bola',
   caracter: {
     giroMax: 0.8, ritmo: 1.2, respira: 0.02, manos: 'mano',
     escucha: { ladeo: 0.1, parpado: 0.5, ceja: 0 },

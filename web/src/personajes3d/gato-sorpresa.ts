@@ -37,6 +37,7 @@ const dedos = (x: number, y: number, z: number): Pieza[] => [0.024, 0, -0.024].m
 }));
 
 export default {
+  temple: 'vivo',
   caracter: {
     giroMax: 1.1, ritmo: 1.5, respira: 0.022, manos: 'mano',
     escucha: { ladeo: 0.1, parpado: 0.42, ceja: 0 },

@@ -53,6 +53,7 @@ const puntos: Pieza[] = Array.from({ length: 14 }, (_, i): Pieza => {
 });
 
 export default {
+  familia: 'blando',
   caracter: {
     giroMax: 1.0, ritmo: 1.5, respira: 0.02, manos: 'mano',
     escucha: { ladeo: 0.14, parpado: 0.5, ceja: 0 },

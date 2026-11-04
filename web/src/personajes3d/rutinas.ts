@@ -1,11 +1,12 @@
 // Rutinas de los personajes 3D cuando no hablan: acciones sentados y, cada tanto, levantarse, caminar a un punto
-// de interés de la sala, hacer algo ahí y volver. Este módulo decide quién y cuándo; `Personaje3D` lo ejecuta.
+// de interés de la sala, hacer algo ahí y volver; de a dos, ir a un juego o a charlar; al terminar un turno ajeno,
+// reaccionar; al cruzarse, saludarse con la cabeza. Este módulo decide quién y cuándo; `Personaje3D` lo ejecuta.
 //
 // Qué hace cada uno sale de su semilla (el id) y del reloj, en ventanas fijas: dos personas que miran la misma
 // sala ven más o menos lo mismo. Con `?rutinas=rapido`, todo pasa mucho más seguido (para revisar).
 import * as THREE from 'three';
-import type { Sala } from '../salas';
-import { ACCIONES, SENTADAS, type Sentada } from './acciones';
+import type { AccionDePie, Interes, Sala } from '../salas';
+import { ACCIONES, SENTADAS, type Reaccion, type Sentada } from './acciones';
 import type { Estado, Gesto } from './animacion';
 import type { Personaje3D } from './index';
 
@@ -244,8 +245,18 @@ export class Grilla {
 
 const RAPIDO = new URLSearchParams(location.search).get('rutinas') === 'rapido';
 const T = RAPIDO
-  ? { sentada: 4, pSentada: 0.9, salida: 6, pSalida: 0.6, espera: 6, quieto: 3, estar: [3, 5] }
-  : { sentada: 10, pSentada: 0.5, salida: 50, pSalida: 0.1, espera: 180, quieto: 20, estar: [4, 8] };
+  ? { sentada: 4, pSentada: 0.9, salida: 6, pSalida: 0.6, espera: 6, quieto: 3, estar: [3, 5], juego: 6, pJuego: 0.95, jugar: [5, 7] }
+  : { sentada: 10, pSentada: 0.5, salida: 50, pSalida: 0.1, espera: 180, quieto: 20, estar: [4, 8], juego: 70, pJuego: 0.4, jugar: [12, 20] };
+/** Largo de un camino. */
+const largo = (c: THREE.Vector2[]) => c.reduce((s, v, i) => s + (i ? v.distanceTo(c[i - 1]) : 0), 0);
+/**
+ * Una pareja no sale si entre los dos tienen que andar más que esto (en el bar, desde algunas banquetas hay que
+ * rodear toda la mesa). El que llega primero espera lo que tarda el otro (a 0,7 m/s, con margen); si no llega, se vuelve.
+ */
+const LARGO_PAR = 16;
+/** El segundo de una pareja sale este tiempo después del primero. */
+const DESFASE_PAR = 1.5;
+const esperaPar = (ca: THREE.Vector2[], cb: THREE.Vector2[]) => Math.max(largo(ca), largo(cb)) / 0.7 + DESFASE_PAR + 4;
 
 /** Número de 0 a 1 fijo para cada (semilla, ventana, uso). */
 function azar(a: number, b: number, c: number) {
@@ -266,12 +277,36 @@ const GESTOS: Partial<Record<Gesto, { peso: number; sutil: boolean }>> = { mirar
 type Reposo = Sentada | Gesto;
 const es = (a: Reposo) => GESTOS[a as Gesto] ?? ACCIONES[a as Sentada];
 type Agenda = { ventana: number; sentada: { a: Reposo; inicio: number } | null; ventanaSalida: number; salida: number | null; ultima: number };
+/** Al terminar un turno, cómo reaccionan los que escuchan (con su peso). */
+const REACCIONES: [Reaccion | 'asentir', number][] = [['asentir', 35], ['aplaudir', 25], ['reir', 25], ['sorpresa', 15]];
+/** Un juego o encuentro de a dos en curso: van, (se saludan), juegan o charlan y vuelven. */
+type Pareja = {
+  puestos: [Interes, Interes]; quienes: [Personaje3D, Personaje3D]; fase: 'ir' | 'saludo' | 'jugar' | 'cierre'; hasta: number; estar: number; ventana: number;
+  /** El segundo sale un poco después: así no caminan pegados si vienen de asientos vecinos. */
+  sale: { camino: THREE.Vector2[]; en: number; espera: number } | null;
+};
+const SIN_CIERRE: AccionDePie[] = ['charlar', 'brindar'];
+/** Juegos por turnos: el segundo empieza el ciclo de la acción adelantado (tira cuando el otro terminó). */
+const TURNO: Partial<Record<AccionDePie, number>> = { dardos: 1.1, golf: 1.8, ajedrez: 2.3, bochas: 1.6 };
 
 export class Rutinas {
   private grilla: Grilla | null = null;
   private agendas = new Map<Personaje3D, Agenda>();
   private desde = Date.now() / 1000;
-  private libres = new Map<number, THREE.Vector2 | null>(); // dónde pararse frente a cada punto de interés
+  private libres = new Map<Interes, THREE.Vector2 | null>(); // dónde pararse frente a cada punto de interés
+  /** Adónde fue cada uno que anda de pie (para el uso del objeto). */
+  private en = new Map<Personaje3D, Interes>();
+  private pareja: Pareja | null = null;
+  private ventanaJuego = -1;
+  /** Esta ventana quiere un juego de a dos: nadie más sale solo hasta que empiece (o se pase la ventana). */
+  private quiere = false;
+  private hablaba: Personaje3D | null = null;
+  private reacciones: { m: Personaje3D; a: Reaccion | 'asentir'; en: number }[] = [];
+  private saludos = new Map<string, number>();
+  /** Con rutinas rápidas: cuántas parejas salieron (para turnar los juegos), quiénes jugaron recién y visitas por punto. */
+  private parejas = 0;
+  private jugaron = new Set<Personaje3D>();
+  private visitas = new Map<Interes, number>();
 
   private actores: Actor[] = [];
 
@@ -289,12 +324,13 @@ export class Rutinas {
     g.avanzar();
     return {
       n: N, celda: CELDA, ms: g.ms, libre: Array.from(g.libre).join(''), duro: g.muebles,
-      puntos: this.sala.interes.map(p => ({ accion: p.accion, objeto: p.objeto.toArray(), junto: g.cercana(p.pie.x, p.pie.y, 1.6)?.toArray() ?? null })),
+      puntos: this.sala.interes.map(p => ({ accion: p.accion, objeto: p.objeto.toArray(), junto: this.junto(p)?.toArray() ?? null, uso: p.uso, par: !!p.par })),
       salidas: this.sala.asientos.map(l => {
         const pie = new THREE.Vector2(l.pos.x + l.mira.x * 0.4, l.pos.z + l.mira.y * 0.4);
         return [pie.toArray(), g.salida(pie, new THREE.Vector2(l.pos.x, l.pos.z), l.mira)?.toArray() ?? null];
       }),
-      actores: this.actores.map(({ modelo: m, estado }) => ({ id: m.id, estado, etapa: m.etapa, borde: m.enBorde, x: m.posicion.x, z: m.posicion.y, y: m.grupo.position.y })),
+      pareja: this.pareja && { accion: this.pareja.puestos[0].accion, fase: this.pareja.fase, quienes: this.pareja.quienes.map(m => m.id) },
+      actores: this.actores.map(({ modelo: m, estado }) => ({ id: m.id, estado, etapa: m.etapa, borde: m.enBorde, x: m.posicion.x, z: m.posicion.y, y: m.grupo.position.y, accion: m.accionActual })),
     };
   }
 
@@ -303,15 +339,30 @@ export class Rutinas {
     const reloj = Date.now() / 1000;
     this.actores = actores;
     for (const m of this.agendas.keys()) if (!actores.some(a => a.modelo === m)) this.agendas.delete(m);
+    for (const { modelo: m } of actores) if (!this.agendas.has(m)) this.agendas.set(m, { ventana: -1, sentada: null, ventanaSalida: -1, salida: null, ultima: -Infinity });
     for (const { modelo } of actores) { modelo.dirigido = true; modelo.pausa = false; }
-    if (!mov) return; // movimiento reducido: nadie camina y no hay acciones (cada Personaje3D vuelve a su asiento)
+    if (!mov) { this.soltar(); return; } // movimiento reducido: nadie camina y no hay acciones (cada Personaje3D vuelve a su asiento)
+    if (poco && this.pareja) { // calidad baja: sin parejas; la que estaba, se vuelve
+      for (const m of this.pareja.quienes) m.volverYa();
+      for (const p of this.pareja.puestos) p.uso = 0;
+      this.pareja = null;
+    }
     const fuera = actores.filter(a => a.modelo.levantado);
-    this.convivir(fuera.map(a => a.modelo));
+    this.convivir(fuera.map(a => a.modelo), t);
+    this.reaccionar(actores, reloj, t, poco, fin);
+    // Pocos de pie: uno o dos sueltos; un juego de a dos solo con buena calidad y a lo sumo un suelto más (tres).
     const max = poco || actores.length < 4 ? 1 : 2;
     const g = this.grilla ??= new Grilla(this.sala), lista = g.avanzar(3);
+    this.seguirPareja(actores, t);
+    for (const m of this.en.keys()) if (m.sentado) this.en.delete(m);
+    for (const p of this.sala.interes) if (!p.par) p.uso = 0;
+    for (const [m, p] of this.en) if (!p.par && m.etapa === 'hacer') p.uso++;
+    if (lista && !fin && !poco && actores.length >= 4) this.juntar(actores, fuera.length, reloj, t);
+    // La pareja cuenta entera como de pie desde que sale el primero (el segundo sale un poco después).
+    if (this.pareja) for (const m of this.pareja.quienes) if (!fuera.some(x => x.modelo === m)) fuera.push({ modelo: m, estado: 'quieto' });
+
     for (const { modelo: m, estado } of actores) {
-      let ag = this.agendas.get(m);
-      if (!ag) this.agendas.set(m, ag = { ventana: -1, sentada: null, ventanaSalida: -1, salida: null, ultima: -Infinity });
+      const ag = this.agendas.get(m)!;
       if (fin || !m.sentado || estado === 'habla' || estado === 'ausente') { ag.sentada = null; continue; }
 
       // Sentado: una acción por ventana, la mitad de las veces, sin repetir la de la ventana anterior.
@@ -341,7 +392,7 @@ export class Rutinas {
       }
       if (ag.salida !== null && reloj >= ag.salida) {
         ag.salida = null;
-        if (lista && reloj - ag.ultima >= T.espera && reloj - this.desde >= T.quieto && fuera.length < max && this.salir(m, w, fuera.map(a => a.modelo), t)) {
+        if (lista && this.puede(m, reloj) && fuera.length < (this.pareja ? 3 : max) && !this.quiere && this.salir(m, w, fuera.map(a => a.modelo), t)) {
           ag.ultima = reloj;
           fuera.push({ modelo: m, estado });
         }
@@ -349,34 +400,179 @@ export class Rutinas {
     }
   }
 
-  /** Un punto de interés para mirar desde el asiento (la ventana, la rocola). */
+  /** Descansó lo suficiente desde su última salida y la sala ya se asentó. */
+  private puede(m: Personaje3D, reloj: number) {
+    return reloj - (this.agendas.get(m)?.ultima ?? -Infinity) >= T.espera && reloj - this.desde >= T.quieto;
+  }
+
+  /** Movimiento reducido o fin: se olvidan las parejas, los usos y las reacciones pendientes. */
+  private soltar() {
+    this.pareja = null; this.en.clear(); this.reacciones = [];
+    for (const p of this.sala.interes) p.uso = 0;
+  }
+
+  /** Un punto de interés para mirar desde el asiento (la ventana, la rocola). Los encuentros no cuentan. */
   private algoQueMirar(semilla: number, v: number) {
-    const lista = this.sala.interes;
+    const lista = this.sala.interes.filter(p => !SIN_CIERRE.includes(p.accion));
     return lista.length ? lista[Math.floor(azar(semilla, v, 9) * lista.length)].objeto : null;
   }
 
-  private salir(m: Personaje3D, w: number, otros: Personaje3D[], t: number) {
-    const l = m.lugar, lista = this.sala.interes;
-    if (!l || !lista.length) return false;
+  private junto(p: Interes) {
+    if (!this.libres.has(p)) this.libres.set(p, this.grilla!.cercana(p.pie.x, p.pie.y, 1.6));
+    return this.libres.get(p) ?? null;
+  }
+
+  /** Camino del asiento de `m` hasta su lugar junto a `p` (el primer punto, delante del asiento), o null. */
+  private ruta(m: Personaje3D, p: Interes, otros: Personaje3D[]) {
+    const l = m.lugar;
+    if (!l) return null;
     const g = this.grilla!;
     // Se para en el borde del asiento y sale por donde no haya muebles en el medio.
     const pie = new THREE.Vector2(l.pos.x + l.mira.x * 0.4, l.pos.z + l.mira.y * 0.4);
     const salida = g.salida(pie, new THREE.Vector2(l.pos.x, l.pos.z), l.mira);
     // Lejos de quien ya anda de pie: dos vecinos no se levantan juntos.
-    if (!salida || otros.some(o => o.posicion.distanceTo(pie) < 1.5 || o.posicion.distanceTo(salida) < 1.5)) return false;
-    const ocupados = new Set(otros.map(o => o.destino));
+    if (!salida || otros.some(o => o.posicion.distanceTo(pie) < 1.5 || o.posicion.distanceTo(salida) < 1.5)) return null;
+    const junto = this.junto(p), ruta = junto && g.camino(salida, junto, this.cerca(otros));
+    return ruta ? [pie, ...ruta] : null;
+  }
+
+  private salir(m: Personaje3D, w: number, otros: Personaje3D[], t: number) {
+    const lista = this.sala.interes.filter(p => !p.par);
+    if (!lista.length) return false;
+    // Con rutinas rápidas, primero los menos visitados (y, entre ellos, los últimos de la sala): se ven todos enseguida.
+    const orden = RAPIDO ? [...lista].reverse().sort((a, b) => (this.visitas.get(a) ?? 0) - (this.visitas.get(b) ?? 0)) : null;
+    // De tres opciones, va a la que le queda más cerca.
+    let mejor: { p: Interes; camino: THREE.Vector2[] } | null = null;
     for (let k = 0; k < 3; k++) {
-      const n = Math.floor(azar(m.semilla, w, 7 + k) * lista.length), p = lista[n];
-      if (ocupados.has(p.objeto)) continue;
-      if (!this.libres.has(n)) this.libres.set(n, g.cercana(p.pie.x, p.pie.y, 1.6));
-      const junto = this.libres.get(n);
-      const ruta = junto && g.camino(salida, junto, this.cerca(otros));
-      if (!ruta) continue;
-      const estar = T.estar[0] + azar(m.semilla, w, 8) * (T.estar[1] - T.estar[0]);
-      m.salir([pie, ...ruta], p.objeto, p.accion, estar, this.sala.bebida, t);
-      return true;
+      const p = orden ? orden[k] : lista[Math.floor(azar(m.semilla, w, 7 + k) * lista.length)];
+      if (!p) break;
+      if (otros.some(o => o.destino && o.destino.distanceTo(p.objeto) < 1)) continue; // ya hay alguien ahí
+      const camino = this.ruta(m, p, otros);
+      if (camino && (!mejor || largo(camino) < largo(mejor.camino))) mejor = { p, camino };
     }
-    return false;
+    if (!mejor) return false;
+    const estar = T.estar[0] + azar(m.semilla, w, 8) * (T.estar[1] - T.estar[0]);
+    m.salir(mejor.camino, mejor.p.objeto, mejor.p.accion, estar, this.sala.bebida, t);
+    this.en.set(m, mejor.p);
+    this.visitas.set(mejor.p, (this.visitas.get(mejor.p) ?? 0) + 1);
+    return true;
+  }
+
+  /**
+   * Juegos y encuentros de a dos: en cada ventana, de los primeros cuatro del sorteo que estén sentados y libres, van
+   * los dos con los caminos más cortos a un juego de la sala (o a charlar o brindar), si no les queda demasiado lejos.
+   * Una pareja por vez, con nadie más de pie o con un único suelto.
+   */
+  private juntar(actores: Actor[], dePie: number, reloj: number, t: number) {
+    const w = Math.floor(reloj / T.juego);
+    this.quiere = false;
+    if (this.pareja || this.ventanaJuego === w) return;
+    const juegos = this.sala.interes.filter(p => p.par && this.sala.interes.indexOf(p) < this.sala.interes.indexOf(p.par));
+    if (!juegos.length) return;
+    // Quiénes: los sentados libres, en el orden del sorteo de esta ventana; el momento, un poco después de que empieza.
+    const libres = actores.filter(({ modelo: m, estado }) => m.sentado && estado !== 'habla' && estado !== 'ausente' && this.puede(m, reloj)).map(a => a.modelo);
+    if (libres.length < 2 || reloj < (w + 0.3 * azar(w, 1, 20)) * T.juego) return;
+    libres.sort((a, b) => azar(a.semilla, w, 21) - azar(b.semilla, w, 21));
+    // Los que acaban de jugar dejan lugar a otros, si hay.
+    const nuevos = libres.filter(m => !this.jugaron.has(m));
+    if (nuevos.length >= 2) libres.splice(0, libres.length, ...nuevos);
+    if (azar(libres[0].semilla, w, 22) >= T.pJuego) { this.ventanaJuego = w; return; }
+    this.quiere = true;
+    if (dePie > 1) return; // espera a que vuelvan los que andan sueltos
+    this.ventanaJuego = w;
+    const otros = actores.filter(x => x.modelo.levantado).map(x => x.modelo);
+    // Con rutinas rápidas, los juegos de la sala se turnan (para verlos todos enseguida).
+    const p = juegos[RAPIDO ? this.parejas % juegos.length : Math.floor(azar(libres[0].semilla, w, 23) * juegos.length)], q = p.par!;
+    // Si alguien suelto anda por ese juego, esta ventana no se juega.
+    if (otros.some(o => [p, q].some(x => (o.destino && o.destino.distanceTo(x.objeto) < 1) || o.posicion.distanceTo(x.pie) < 1))) return;
+    const cand = libres.slice(0, 4).map(m => ({ m, a: this.ruta(m, p, otros), b: this.ruta(m, q, otros) }));
+    let mejor: { a: Personaje3D; b: Personaje3D; ca: THREE.Vector2[]; cb: THREE.Vector2[]; total: number } | null = null;
+    for (const x of cand) for (const y of cand) {
+      if (x === y || !x.a || !y.b) continue;
+      const total = largo(x.a) + largo(y.b);
+      if (!mejor || total < mejor.total) mejor = { a: x.m, b: y.m, ca: x.a, cb: y.b, total };
+    }
+    if (!mejor || mejor.total > LARGO_PAR) return;
+    const { a, b, ca, cb } = mejor;
+    const estar = T.jugar[0] + azar(a.semilla, w, 24) * (T.jugar[1] - T.jugar[0]);
+    // Mientras espera al otro, mira el juego; si el otro no llega, se vuelve solo.
+    a.salir(ca, p.objeto, 'mirar', esperaPar(ca, cb), this.sala.bebida, t);
+    for (const m of [a, b]) this.agendas.get(m)!.ultima = reloj;
+    this.pareja = { puestos: [p, q], quienes: [a, b], fase: 'ir', hasta: 0, estar, ventana: w, sale: { camino: cb, en: t + DESFASE_PAR, espera: esperaPar(ca, cb) } };
+    this.quiere = false;
+    this.parejas++;
+    this.jugaron = new Set([a, b]);
+  }
+
+  /** Lleva la pareja de fase en fase; si uno se vuelve (le toca hablar, se apuró), el otro también. */
+  private seguirPareja(actores: Actor[], t: number) {
+    const par = this.pareja;
+    if (!par) return;
+    const [a, b] = par.quienes, [pa, pb] = par.puestos, accion = pa.accion;
+    pa.uso = pb.uso = par.fase === 'jugar' ? 1 : 0;
+    const presentes = par.quienes.every(m => actores.some(x => x.modelo === m));
+    // El segundo, todavía sentado: si le toca hablar, no sale; si no, sale a su hora por el camino de nuevo.
+    if (par.sale && presentes) {
+      if (actores.find(x => x.modelo === b)!.estado === 'habla' || !b.sentado) { a.volverYa(); this.pareja = null; return; }
+      if (t >= par.sale.en) {
+        const otros = actores.filter(x => x.modelo.levantado).map(x => x.modelo);
+        b.salir(this.ruta(b, pb, otros) ?? par.sale.camino, pb.objeto, 'mirar', par.sale.espera, this.sala.bebida, t);
+        par.sale = null;
+      }
+    }
+    const enPuesto = par.quienes.every(m => m.etapa === 'hacer');
+    const enCamino = par.quienes.every(m => m.etapa === 'parar' || m.etapa === 'ir' || m.etapa === 'hacer' || (m === b && !!par.sale));
+    if (!presentes || (par.fase === 'ir' ? !enCamino : !enPuesto)) {
+      // Terminó (los dos ya se van) o uno abandonó: el que quede, también se vuelve.
+      for (const m of par.quienes) m.volverYa();
+      pa.uso = pb.uso = 0;
+      this.pareja = null;
+      return;
+    }
+    const empezar = () => {
+      a.hacerYa(accion, par.estar + (SIN_CIERRE.includes(accion) ? 0 : 1), t);
+      // El segundo, a contratiempo: en la charla escucha mientras el otro habla; en los juegos por turnos, juega cuando el otro terminó.
+      b.hacerYa(accion === 'charlar' ? 'responder' : accion, par.estar + (SIN_CIERRE.includes(accion) ? 0 : 1), t, TURNO[accion] ?? 0);
+      par.fase = 'jugar'; par.hasta = t + par.estar;
+    };
+    if (par.fase === 'ir' && enPuesto) {
+      if (accion === 'charlar') { // se encuentran: chocan los cinco y charlan
+        a.hacerYa('chocar', 1.5, t); b.hacerYa('chocar', 1.5, t);
+        par.fase = 'saludo'; par.hasta = t + 1.5;
+      } else empezar();
+    } else if (par.fase === 'saludo' && t >= par.hasta) empezar();
+    else if (par.fase === 'jugar' && t >= par.hasta && !SIN_CIERRE.includes(accion)) {
+      // Fin del partido: uno festeja y el otro lo aplaude.
+      const gana = azar(a.semilla, par.ventana, 25) < 0.5 ? a : b;
+      gana.hacerYa('festejar', 2, t);
+      (gana === a ? b : a).hacerYa('aplaudir', 2, t);
+      par.fase = 'cierre'; par.hasta = t + 2;
+    }
+  }
+
+  /**
+   * Cuando alguien termina de hablar, uno o dos de los que escuchan reaccionan (asienten, aplauden, se ríen o se
+   * sorprenden), cada uno con su demora. Con calidad baja, uno solo.
+   */
+  private reaccionar(actores: Actor[], reloj: number, t: number, poco: boolean, fin: boolean) {
+    const habla = actores.find(a => a.estado === 'habla')?.modelo ?? null;
+    if (this.hablaba && this.hablaba !== habla && !fin) {
+      const turno = Math.floor(reloj);
+      const quienes = actores.filter(({ modelo: m, estado }) => m !== this.hablaba && m.sentado && estado !== 'habla' && estado !== 'ausente')
+        .map(a => a.modelo).filter(m => azar(m.semilla, turno, 30) < 0.5)
+        .sort((x, y) => azar(x.semilla, turno, 30) - azar(y.semilla, turno, 30)).slice(0, poco ? 1 : 2);
+      for (const m of quienes) {
+        const a = porPeso(REACCIONES.map(r => r[0]), r => REACCIONES.find(x => x[0] === r)![1], azar(m.semilla, turno, 31));
+        this.reacciones.push({ m, a, en: reloj + 0.3 + azar(m.semilla, turno, 32) * 0.9 });
+      }
+    }
+    this.hablaba = habla;
+    this.reacciones = this.reacciones.filter(r => {
+      if (reloj < r.en) return true;
+      const actor = actores.find(x => x.modelo === r.m);
+      if (actor && actor.estado !== 'habla' && r.m.sentado) r.m.hacer(r.a, t, null, this.sala.bebida);
+      return false;
+    });
   }
 
   /** Bloqueo alrededor de quienes andan de pie, para no pasarles por encima. */
@@ -387,11 +583,21 @@ export class Rutinas {
 
   /**
    * Quien camina y tiene adelante a otro quieto de pie lo rodea. Detrás de otro que camina, espera. De frente, espera
-   * el que salió después y el otro lo rodea; si no puede, el que esperaba se vuelve.
+   * el que salió después y el otro lo rodea; si no puede, el que esperaba se vuelve. Dos que se cruzan caminando se
+   * saludan con la cabeza (una vez por encuentro).
    */
-  private convivir(fuera: Personaje3D[]) {
+  private convivir(fuera: Personaje3D[], t: number) {
+    fuera.forEach((a, i) => fuera.slice(i + 1).forEach(b => {
+      if (!a.caminando || !b.caminando || a.posicion.distanceTo(b.posicion) > 1.5 || a.rumbo.dot(b.rumbo) >= 0) return;
+      const clave = `${a.semilla}|${b.semilla}`;
+      if (t - (this.saludos.get(clave) ?? -Infinity) < 20) return;
+      this.saludos.set(clave, t);
+      a.saludarA(b.posicion, t); b.saludarA(a.posicion, t);
+    }));
     for (const a of fuera) for (const b of fuera) {
-      if (a === b || !a.caminando || a.posicion.distanceTo(b.posicion) > 0.7) continue;
+      if (a === b || !a.caminando) continue;
+      const d = a.posicion.distanceTo(b.posicion);
+      if (d > 0.7) continue;
       if (a.rumbo.dot(b.posicion.clone().sub(a.posicion)) <= 0) continue; // el otro no está adelante
       const deFrente = b.caminando && b.rumbo.dot(a.posicion.clone().sub(b.posicion)) > 0;
       // Va detrás de otro que camina para el mismo lado, o vienen de frente y el otro salió antes: espera.

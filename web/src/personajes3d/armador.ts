@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { EstiloCara, Expresion } from './cara';
-import type { Andar, Canales, Estado } from './animacion';
+import type { Andar, Canales, Estado, Familia, Temple } from './animacion';
 
 /** Altura de la coronilla sobre el asiento, en unidades de la sala (las ilustraciones sentadas miden lo mismo). */
 export const ALTO_OBJETIVO = 0.72;
@@ -96,6 +96,10 @@ export type Descripcion = {
    * `pasos`, el hueso `raiz` (los muslos) gira 90° hacia abajo: en la raíz van solo los muslos.
    */
   anda?: Andar;
+  /** Cómo se mueve su cuerpo (ver `FAMILIAS` en animacion.ts). Sin dato: `vuela` si anda volando, `bipedo` si no. */
+  familia?: Familia;
+  /** Ajuste de personalidad sobre la familia: seco (gruñón), tímido, lento (dormilón) o vivo (inquieto). */
+  temple?: Temple;
   /** false: las piernas cuelgan del asiento aunque sea bajo (piernas cortas). */
   estira?: boolean;
 };

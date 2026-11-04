@@ -26,6 +26,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
 }
 
 export default {
+  familia: 'objeto', temple: 'seco',
   caracter: {
     giroMax: 0.7, ritmo: 1.1, respira: 0.012, manos: 'mano',
     escucha: { ladeo: 0.08, parpado: 0.55, ceja: -0.2 },

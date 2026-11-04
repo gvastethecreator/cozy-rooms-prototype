@@ -44,6 +44,7 @@ const garras = (x: number, y: number, z: number): Pieza[] => [-0.04, 0, 0.04].ma
 }));
 
 export default {
+  temple: 'seco',
   talla: 1.05,
   caracter: {
     giroMax: 0.9, ritmo: 1.1, respira: 0.022, manos: 'mano',

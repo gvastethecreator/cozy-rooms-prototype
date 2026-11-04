@@ -1,5 +1,5 @@
 // Personajes según el contrato compartido (assets/personajes/<id>/manifest.json + hoja.png).
-import { DESCRIPTORES, type DescriptorPersonaje } from './catalogo-personajes';
+import { NOMBRES } from './catalogo-personajes';
 
 export type NombreVista = 'frente' | 'espalda' | 'izquierda' | 'derecha';
 export type Estado = 'quieto' | 'habla' | 'escucha' | 'ausente';
@@ -11,9 +11,8 @@ export type Manifest = {
 };
 export type Hoja = {
   id: string; nombre: string;
-  imagen: HTMLImageElement | HTMLCanvasElement; cuadro: [number, number]; pivote: [number, number];
+  imagen: HTMLImageElement | HTMLCanvasElement; cuadro: [number, number];
   vistas: Record<NombreVista, VistaManifest>;
-  apoyo: DescriptorPersonaje['apoyo'];
 };
 
 export function cuadroDe(h: Hoja, vista: NombreVista, estado: Estado, t: number) {
@@ -64,9 +63,9 @@ export async function cargarHojas(): Promise<Map<string, Hoja>> {
       manifest = await respuesta.json();
     }
     const imagen = await cargarImagen(INCRUSTADOS ? INCRUSTADOS.hojas[id] : `/assets/personajes/${id}/${manifest.hoja}`);
-    const descriptor = DESCRIPTORES[id];
-    if (!descriptor) throw new Error(`Missing character descriptor: ${id}`);
-    return { id, nombre: descriptor.nombre, imagen, cuadro: manifest.cuadro, pivote: manifest.pivote, vistas: manifest.vistas, apoyo: descriptor.apoyo };
+    const nombre = NOMBRES[id];
+    if (!nombre) throw new Error(`Missing character name: ${id}`);
+    return { id, nombre, imagen, cuadro: manifest.cuadro, vistas: manifest.vistas };
   }));
   if (!cargadas.length) throw new Error('The character catalog is empty.');
   return new Map(cargadas.map(h => [h.id, h]));

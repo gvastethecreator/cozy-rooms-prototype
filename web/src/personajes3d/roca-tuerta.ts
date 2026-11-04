@@ -50,6 +50,7 @@ const GRIETAS: [number, number][][] = [
 ];
 
 export default {
+  familia: 'bola', temple: 'seco',
   caracter: {
     giroMax: 0.6, ritmo: 1.0, respira: 0.01, manos: 'mano',
     escucha: { ladeo: 0.06, parpado: 0.5, ceja: 0 },
