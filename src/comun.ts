@@ -38,6 +38,7 @@ export type CodigoError =
   | "subida_vencida"
   | "firma_invalida"
   | "demasiadas_salas"
+  | "demasiados_pedidos"
   | "turnstile_fallido";
 
 export const ESTADO_HTTP: Record<CodigoError, number> = {
@@ -53,6 +54,7 @@ export const ESTADO_HTTP: Record<CodigoError, number> = {
   subida_vencida: 410,
   firma_invalida: 403,
   demasiadas_salas: 429,
+  demasiados_pedidos: 429,
   turnstile_fallido: 403,
 };
 
@@ -69,6 +71,7 @@ export const MENSAJE_ERROR: Record<CodigoError, string> = {
   subida_vencida: "This upload has expired or has already been used.",
   firma_invalida: "This signed URL is invalid or has expired.",
   demasiadas_salas: "Too many rooms have been created from this IP address. Please try again later.",
+  demasiados_pedidos: "Too many requests from this IP address. Please wait a minute and try again.",
   turnstile_fallido: "Could not verify that you are a person.",
 };
 

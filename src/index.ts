@@ -1,5 +1,6 @@
 import {
   CLAVE,
+  claveIp,
   crearSala,
   enlacePersonal,
   ESTADO_HTTP,
@@ -19,7 +20,8 @@ import type { Vista } from "./sala";
 export { LimiteIp } from "./limite";
 export { Sala } from "./sala";
 
-const error = (f: Fallo) => Response.json({ error: f.error, mensaje: MENSAJE_ERROR[f.error] }, { status: ESTADO_HTTP[f.error] });
+const error = (f: Fallo, headers?: HeadersInit) =>
+  Response.json({ error: f.error, mensaje: MENSAJE_ERROR[f.error] }, { status: ESTADO_HTTP[f.error], headers });
 
 /** La página del cliente (web/dist/index.html). Para una sala que no existe, la misma página con 404: el cliente muestra el error. */
 async function paginaWeb(req: Request, env: Env, status = 200, alterno?: string) {
@@ -393,6 +395,12 @@ export default {
 async function enrutar(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   const { pathname } = url;
+
+  // Lecturas de salas y MCP: tope por IP antes de tocar el Durable Object. Un WebSocket abierto no vuelve a contar.
+  if (pathname === "/mcp" || pathname.startsWith("/s/")) {
+    const { success } = await env.LIMITE_LECTURAS.limit({ key: claveIp(ip(req)) });
+    if (!success) return error(fallo("demasiados_pedidos"), { "Retry-After": "60" });
+  }
 
   if (pathname === "/mcp") {
     if (Number(req.headers.get("Content-Length")) > MAX_MCP) return error(fallo("limite_superado"));
