@@ -51,6 +51,8 @@ export class SalaSimulada implements Fuente {
     const n = Math.min(P.length, Math.max(1, Math.trunc(opciones.participantes ?? (Number(url.get('participantes')) || 5))));
     const participantes = structuredClone(P.slice(0, n));
     if (opciones.sinPersonaje ?? url.has('sinpersonaje')) participantes.forEach(p => { p.personaje = null; });
+    // `?personajes=a,b,…`: personajes elegidos en orden de entrada (para revisar uno en una sala real).
+    url.get('personajes')?.split(',').forEach((id, i) => { if (participantes[i] && id) participantes[i].personaje = id; });
     // Con menos de cinco el guion original no tiene autores: los mensajes se reparten por turnos entre quienes hay.
     const autor = (g: Guion, i: number): Guion => (n >= 5 ? g : { ...g, de: participantes[i % n].id });
     this.guion = SIGUE.map((g, i) => autor(g, INICIO.length + i));
