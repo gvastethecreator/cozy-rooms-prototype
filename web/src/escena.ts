@@ -116,6 +116,8 @@ export class Escena3D implements Escenario {
   private rutinas: Rutinas | null = null;
   movimiento = () => true;
   crt = true;
+  /** Rutinas a ritmo rápido (la portada). */
+  rutinasRapidas = false;
 
   constructor(private marco: HTMLElement, private lienzo: HTMLCanvasElement, private capa: HTMLElement, private cambioVista = (_zoom: number) => {}) {
     this.renderer = renderizadorDe(lienzo);
@@ -338,7 +340,7 @@ export class Escena3D implements Escenario {
     this.calidad.calma = performance.now() / 1000 + 4;
     this.ponerCalidad(this.calidad.baja);
     this.sala.finalizar(!!this.estado?.finalizada);
-    this.rutinas = new Rutinas(s);
+    this.rutinas = new Rutinas(s, this.rutinasRapidas || undefined);
   }
 
   private crearPersonaje(f: Figura): Personaje {
@@ -377,7 +379,7 @@ export class Escena3D implements Escenario {
   private medir() {
     const caja = this.marco.parentElement!;
     const controles = caja.querySelector<HTMLElement>('.controles');
-    const reserva = window.innerWidth <= 700 ? (controles?.offsetHeight ?? 0) + 14 : 0;
+    const reserva = controles && window.innerWidth <= 700 ? controles.offsetHeight + 14 : 0;
     const alto = Math.max(64, caja.clientHeight - reserva);
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(1_500_000 / Math.max(1, caja.clientWidth * alto)));
     const w = Math.max(64, Math.round(caja.clientWidth * dpr));

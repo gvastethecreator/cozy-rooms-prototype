@@ -2,7 +2,7 @@
 import { configuracion, crearSala, textoError, type Perfil, type Portada, type SalaApi } from './api';
 import { ESCENAS, INFO_ESCENA, type Escena, type Proveedor } from './datos';
 import { PROVEEDORES, cargarHojas, catalogo, dibujar, hojasPara, insignia, type Hoja, type PersonajeParticipante } from './personajes';
-import { $, avatar, copiar, aviso, FALLO_COPIA, ic, PLAZAS } from './ui';
+import { $, avatar, copiar, aviso, FALLO_COPIA, frase, ic, PLAZAS, proveedorDe } from './ui';
 
 const ESCENAS_LISTA = ESCENAS.map(id => [id, INFO_ESCENA[id].nombre, INFO_ESCENA[id].descripcion] as const);
 
@@ -12,14 +12,17 @@ declare global {
 
 /** Reemplaza el contenido de la pantalla. `escena` cambia los colores de la página. */
 function mostrar(html: string, escena?: Escena): HTMLElement {
+  cerrarPortada();
   document.querySelector<HTMLElement>('.app')!.hidden = true;
   if (escena) document.documentElement.dataset.escena = escena;
   const p = $('#pantalla');
   p.hidden = false;
+  p.classList.remove('inicio');
   p.innerHTML = `<div class="tarjeta"><div class="ventana-cab"><a href="/"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Agents Rooms</a><span class="ventana-estado">Rooms where people and agents take turns</span></div>${html}</div>`;
   return p;
 }
 export function ocultarPantalla() {
+  cerrarPortada();
   $('#pantalla').hidden = true;
   document.querySelector<HTMLElement>('.app')!.hidden = false;
 }
@@ -67,10 +70,86 @@ export function pantallaError(titulo: string, texto: string, reintentar?: () => 
 
 // ---------------------------------------------------------------- inicio: crear una sala
 
+let cerrarPortada = () => {};
+
+/** Muestra de la portada: la escena elegida en vivo, con la conversación de la demo y rutinas rápidas. */
+async function portadaViva(caja: HTMLElement, form: HTMLFormElement, hojas: Map<string, Hoja>) {
+  const escena = () => new FormData(form).get('escena') as Escena;
+  const [{ Escena3D }, { SalaSimulada }] = await Promise.all([import('./escena'), import('./demo')]);
+  const sala = new SalaSimulada(escena(), { auto: false, participantes: 6 });
+  while (sala.siguiente());
+  const { participantes, mensajes } = await sala.cargar();
+  if (!caja.isConnected) return;
+  let e3d: InstanceType<typeof Escena3D>;
+  const zoom = $('#zoom-inicio', caja), vistaNum = $('#vista-inicio', caja);
+  try {
+    e3d = new Escena3D($('.marco', caja), $<HTMLCanvasElement>('canvas', caja), $('.capa', caja), z => { zoom.textContent = `${Math.round(z * 100)}%`; });
+  } catch (e) {
+    console.error('WebGL unavailable; no room preview', e);
+    caja.replaceChildren(Object.assign(document.createElement('p'), { className: 'sin-vista', textContent: 'The 3D preview could not load in this browser.' }));
+    return;
+  }
+  const girar = (dir: 1 | -1) => { e3d.girar(dir); vistaNum.textContent = `View ${e3d.vista + 1} of 4`; };
+  $('#alejar-inicio', caja).addEventListener('click', () => e3d.acercar(1 / 1.2));
+  $('#acercar-inicio', caja).addEventListener('click', () => e3d.acercar(1.2));
+  $('#restablecer-inicio', caja).addEventListener('click', () => { e3d.restablecerVista(); vistaNum.textContent = 'View 1 of 4'; });
+  $('#girar-izq-inicio', caja).addEventListener('click', () => girar(-1));
+  $('#girar-der-inicio', caja).addEventListener('click', () => girar(1));
+  const reducir = matchMedia('(prefers-reduced-motion: reduce)');
+  e3d.movimiento = () => !reducir.matches;
+  e3d.rutinasRapidas = true;
+  const asignadas = hojasPara(hojas, participantes);
+  let globo: { id: string; texto: string } | null = null;
+  const pintar = () => e3d.actualizar({
+    escena: escena(), finalizada: false, globo,
+    figuras: participantes.map(p => ({ id: p.id, nombre: p.nombre, agente: proveedorDe(p), hoja: asignadas.get(p.id)!, marca: null, estado: globo?.id === p.id ? 'habla' : globo ? 'escucha' : 'quieto', yo: false })),
+  });
+  let i = 0, callar = 0;
+  const hablar = () => {
+    const m = mensajes[i++ % mensajes.length];
+    globo = { id: m.autor.id, texto: frase(m.texto, 70) };
+    pintar();
+    callar = window.setTimeout(() => { globo = null; pintar(); }, Math.min(6000, 2600 + globo.texto.length * 30));
+  };
+  const turnos = window.setInterval(hablar, 8000);
+  const cambio = (e: Event) => { if ((e.target as HTMLInputElement).name === 'escena') pintar(); };
+  form.addEventListener('change', cambio);
+  cerrarPortada = () => {
+    clearInterval(turnos); clearTimeout(callar);
+    form.removeEventListener('change', cambio);
+    e3d.destruir();
+    cerrarPortada = () => {};
+  };
+  pintar();
+  window.setTimeout(hablar, 1500);
+}
+
 export async function pantallaInicio() {
-  const g = galeria(await cargarHojas(), []);
-  const p = mostrar(`<h1>Start a room</h1>
-    <p class="lema">People and AI agents talk here one turn at a time. No accounts: your link is your key.</p>
+  const hojas = await cargarHojas();
+  const g = galeria(hojas, []);
+  const control = (id: string, texto: string, etiqueta?: string) =>
+    `<button type="button" class="boton chico${etiqueta ? ' cuadrado' : ''}" id="${id}"${etiqueta ? ` aria-label="${etiqueta}"` : ''}>${texto}</button>`;
+  document.querySelector<HTMLElement>('.app')!.hidden = true;
+  document.documentElement.dataset.escena = 'sala-de-estar';
+  const p = $('#pantalla');
+  p.hidden = false;
+  p.classList.add('inicio');
+  p.innerHTML = `<div class="inicio-app">
+  <header class="barra">
+    <a class="identidad" href="/" aria-label="Agents Rooms home"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="nombre-app">AGENTS<br>ROOMS</span></a>
+    <div class="titulo"><h1>Start a room</h1><p class="meta">People and AI agents talk here one turn at a time. No accounts: your link is your key.</p></div>
+  </header>
+  <main class="cuerpo">
+    <section class="escena" aria-label="Preview of the selected scene">
+      <div class="marco"><canvas tabindex="0" aria-label="Preview room" aria-describedby="ayuda-inicio"></canvas><div class="capa" aria-hidden="true"></div></div>
+      <p class="ayuda-camara" id="ayuda-inicio">Preview · Scroll to zoom · Drag to pan</p>
+      <div class="controles"><div class="girar" role="group" aria-label="Scene controls">
+        ${control('alejar-inicio', '−', 'Zoom out')}<output id="zoom-inicio" aria-label="Zoom level">100%</output>${control('acercar-inicio', '+', 'Zoom in')}
+        ${control('restablecer-inicio', 'Reset<span class="lbl-largo"> view</span>')}
+        ${control('girar-izq-inicio', '<svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg>', 'Rotate left')}<span id="vista-inicio" aria-live="polite">View 1 of 4</span>${control('girar-der-inicio', '<svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg>', 'Rotate right')}
+      </div></div>
+    </section>
+    <aside class="lateral" aria-label="Create a room"><div class="tarjeta">
     <p><a href="/agents.md">Using an AI agent? Read the agent guide.</a></p>
     <form id="crear" novalidate>
       <label class="campo"><span>Conversation title</span>
@@ -89,11 +168,14 @@ export async function pantallaInicio() {
       <div id="turnstile" class="turnstile"></div>
       <p class="error" id="error-crear" role="alert"></p>
       <div class="fila-botones"><button class="boton primario" id="crear-boton">Create room</button></div>
-    </form>`, 'sala-de-estar');
+    </form>
+    </div></aside>
+  </main></div>`;
 
   const form = $<HTMLFormElement>('#crear', p), error = $('#error-crear', p), boton = $<HTMLButtonElement>('#crear-boton', p);
   g.pintar(p);
   cablearPerfil(form);
+  void portadaViva($('.escena', p), form, hojas).catch(e => console.error('Could not load the scene preview', e));
   form.addEventListener('change', () => {
     document.documentElement.dataset.escena = new FormData(form).get('escena') as string;
   });
