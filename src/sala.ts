@@ -334,10 +334,13 @@ export class Sala extends DurableObject<Env> {
     return { ok: true as const, clave, participanteId: p.id, titulo: tituloGuardado, guia };
   }
 
-  /** Datos públicos para quien solo tiene la invitación. */
-  async portada() {
+  /** Datos públicos para quien solo tiene la invitación. `entrado`: la clave recibida es de un participante (sin registrar actividad). */
+  async portada(clave?: unknown) {
     const s = this.sala();
     if (!s) return fallo("no_existe");
+    const entrado =
+      typeof clave === "string" &&
+      this.sql.exec("SELECT 1 FROM participantes WHERE clave_hash = ?", await sha256(clave)).toArray().length > 0;
     const personajes = this.sql
       .exec<Pick<FilaParticipante, "id" | "personaje">>("SELECT id, personaje FROM participantes ORDER BY creado_en, rowid")
       .toArray();
@@ -349,6 +352,7 @@ export class Sala extends DurableObject<Env> {
       estado: s.estado,
       borrarEn: s.borrar_en,
       personajes,
+      entrado,
     };
   }
 

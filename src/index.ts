@@ -283,7 +283,7 @@ async function web(req: Request, env: Env, url: URL, salaId: string, resto: stri
     return sala.fetch(req);
   }
   if (ruta === "GET /api/portada") {
-    const p = await sala.portada();
+    const p = await sala.portada(clave);
     if (!p.ok) return error(p);
     const { ok: _, ...portada } = p;
     return Response.json(portada);

@@ -1,14 +1,15 @@
 import { ESCENAS, historialMd, LIMITES, meToca, NOMBRES_ESCENA, presenciaDe, TONOS, type Escena, type Evento, type Fuente, type Mensaje, type Vista } from './datos';
 import type { SalaSimulada } from './demo';
 import { SalaApi, textoError } from './api';
-import type { Escena3D, Escenario, EstadoEscena, Marca } from './escena';
+import type { Escena3D, Escenario, EstadoEscena, Marca, VistaCamara } from './escena';
 import { hojasPara, type Estado, type Hoja } from './personajes';
 import { Voz } from './voz';
 import { pantallaError } from './pantallas';
+import { conectarAgregarAgente } from './agregar-agente';
 import { cerrarSonido, ponerSonido, sonidoDeEscena, sonidoEncendido, sonidoGuardado } from './sonido';
 import { CONTROLES_CRT, CRT_INICIAL, PRESETS_CRT, guardarCRT, leerCRT, valorCRT, type ClaveCRT } from './ajustes-crt';
 import {
-  $, archivosHTML, avatar, aviso, copiar, cuenta, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
+  $, archivosHTML, avatar, aviso, copiar, cuenta, esc, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
   mismoDia, participantesHTML, PLAZAS, proveedorDe, separadorDia, tamano, type Contexto,
 } from './ui';
 
@@ -150,6 +151,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
         $('#zoom-num').textContent = '100%';
         $('#vista-num').textContent = `View ${escena3d.vista + 1} of 4`;
         escena3d.movimiento = movimiento;
+        ponerVistaCamara(vistaCamara);
         pintarCRT();
         escenario = escena3d;
       } catch (e) {
@@ -186,6 +188,31 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   });
 
   const pintarEscena = () => { sonidoDeEscena(vista.escena); escenario?.actualizar(estadoEscena()); };
+
+  // Vista de cámara: isométrica, cinemática o libre. Se recuerda por persona.
+  const VISTAS: VistaCamara[] = ['isometrica', 'cinematica', 'libre'];
+  const AYUDA: Record<VistaCamara, [string, string]> = {
+    isometrica: ['Scroll to zoom · Drag to pan', 'plus and minus to zoom, arrows to pan, Q and E to rotate, Home to reset, V to change the camera view'],
+    cinematica: ['The camera directs itself', 'V to change the camera view'],
+    libre: ['Drag to orbit · Scroll to zoom · Shift-drag to pan', 'plus and minus to zoom, arrows to orbit, Home to reset, V to change the camera view'],
+  };
+  let vistaCamara: VistaCamara = 'isometrica';
+  try { const v = localStorage.getItem('room-camera-view') as VistaCamara; if (VISTAS.includes(v)) vistaCamara = v; } catch { /* storage is optional */ }
+  function ponerVistaCamara(v: VistaCamara) {
+    vistaCamara = v;
+    if (escena3d) escena3d.vistaCamara = v;
+    $<HTMLSelectElement>('#vista-camara').value = v;
+    for (const id of ['girar-izq', 'vista-num', 'girar-der']) $(`#${id}`).hidden = v !== 'isometrica';
+    for (const id of ['alejar', 'zoom-num', 'acercar', 'restablecer-vista']) $(`#${id}`).hidden = v === 'cinematica';
+    $('#ayuda-vista').textContent = AYUDA[v][0];
+    $('#ayuda-teclado').textContent = `. Keyboard: ${AYUDA[v][1]}.`;
+  }
+  function cambiarVistaCamara(v: VistaCamara) {
+    ponerVistaCamara(v);
+    try { localStorage.setItem('room-camera-view', v); } catch { /* storage is optional */ }
+  }
+  $<HTMLSelectElement>('#vista-camara').addEventListener('change', e => cambiarVistaCamara((e.target as HTMLSelectElement).value as VistaCamara), { signal: controlesEntrada.signal });
+  ponerVistaCamara(vistaCamara);
 
   function girar(dir: 1 | -1) {
     if (!escena3d) return;
@@ -366,9 +393,15 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     }
     const toca = meToca(vista), u = vista.mensajes.at(-1);
     $('#composer').classList.toggle('bloqueado', !toca);
-    $('#turno').innerHTML = toca
-      ? `${ic('lapiz')}<b>Your turn</b>${u ? `<span class="ult">${u.autor.nombre.replace(/[<&]/g, '')} wrote last</span>` : '<span class="ult">Start the conversation</span>'}`
-      : `${ic('reloj')}<b>Waiting for a reply</b><span class="ult">You can write a draft meanwhile</span>`;
+    // Who can answer next: with one other participant it is them; with more, anyone but you; alone, nobody yet.
+    const otros = vista.participantes.filter(p => p.id !== vista.yo.id);
+    const [titulo, detalle] = toca ? ['Your turn', u ? `${u.autor.nombre} wrote last` : 'Start the conversation']
+      : !otros.length ? ['Waiting for someone to join', 'Share the invitation to bring others in']
+      : otros.length === 1 ? [`Waiting for ${otros[0].nombre}`, 'You can write a draft meanwhile']
+      : ['Waiting for a reply', 'Anyone but you can answer next. You can write a draft meanwhile'];
+    // The status text is a live region: it is only rewritten when it changes, so screen readers do not repeat it after every message.
+    const html = `${ic(toca ? 'lapiz' : 'reloj')}<span class="quien"><b>${esc(titulo)}</b> <span class="ult">${esc(detalle)}</span></span>`;
+    if ($('#turno').dataset.estado !== html) { $('#turno').dataset.estado = html; $('#turno').innerHTML = html; }
     enviar.setAttribute('aria-disabled', String(!toca));
   }
 
@@ -434,6 +467,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const ok = await copiar(vista.invitacion);
     aviso(ok ? 'Invitation copied. Anyone who opens it will join as a new participant.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.invitacion });
   });
+  conectarAgregarAgente(() => vista, $('#agregar-agente'), controlesEntrada.signal);
   $('#mi-enlace').addEventListener('click', async () => {
     const ok = await copiar(vista.enlace);
     aviso(ok ? 'Your personal link has been copied. Treat it like a password.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.enlace });
@@ -469,9 +503,17 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   sonidoDeEscena(vista.escena);
   document.addEventListener('keydown', e => {
     const t = e.target as HTMLElement;
-    if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || dialogo.open) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
     if (e.key === 'q' || e.key === 'Q') girar(-1);
     if (e.key === 'e' || e.key === 'E') girar(1);
+    if ((e.key === 'v' || e.key === 'V') && escena3d) cambiarVistaCamara(VISTAS[(VISTAS.indexOf(vistaCamara) + 1) % VISTAS.length]);
+  }, { signal: controlesEntrada.signal });
+
+  // Teléfono: las placas muestran solo la inicial; tocar una abre el nombre completo y tocar fuera la cierra.
+  document.addEventListener('click', e => {
+    const placa = (e.target as Element).closest?.('.placa') ?? null;
+    document.querySelectorAll('.placa.abierta').forEach(p => { if (p !== placa) p.classList.remove('abierta'); });
+    if (placa && telefono.matches) placa.classList.toggle('abierta');
   }, { signal: controlesEntrada.signal });
 
   // Solo con ?demo=1: elegir la escena y publicar el próximo mensaje del guion.
@@ -567,7 +609,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   document.querySelectorAll('.cd').forEach(el => { if (vista.borrarEn) el.textContent = cuenta(vista.borrarEn); });
 
   // Ganchos para capturas y mediciones.
-  if (demo) Object.assign(window, { __demo: { siguiente: () => demo.siguiente(), fps: () => escena3d?.fps ?? 0, girar, finalizar: () => demo.finalizar() } });
+  if (demo) Object.assign(window, { __demo: { siguiente: () => demo.siguiente(), fps: () => escena3d?.fps ?? 0, rendimiento: () => escena3d?.rendimiento, vistaCamara: cambiarVistaCamara, girar, finalizar: () => demo.finalizar() } });
   function destruir() {
     if (cerrada) return;
     cerrada = true;
