@@ -24,25 +24,32 @@ async function sala(id: string) {
     history.replaceState(null, '', location.pathname);
   }
 
-  try {
-    const vista = await fuente.cargar();
-    const [hojas, { montarSala }] = await Promise.all([cargarHojas(), import('./vista-sala')]);
-    ocultarPantalla();
-    await montarSala(fuente, vista, hojas, null);
-  } catch (e) {
-    if (!(e instanceof ErrorSala)) throw e;
-    if (e.codigo === 'no_existe') return pantallaError('Room not found', textoError(e));
-    if (e.codigo !== 'no_autorizado') return pantallaError('Could not open the room', textoError(e), () => location.reload());
-
-    // Sin cookie válida: solo se puede ver la portada y entrar.
-    const portada = await fuente.portada().catch(err => err as ErrorSala);
-    if (portada instanceof Error) return pantallaError('Could not open the room', textoError(portada));
-    if (portada.estado !== 'abierta') return pantallaError('The conversation has ended', 'This room is read-only and no longer accepts new participants. If you already joined, open your personal link.');
-    const hojas = await cargarHojas();
-    pantallaEntrada(fuente, portada, hojas, aviso, enlace => {
-      pantallaEnlaces({ titulo: 'You have joined', invitacion: `${location.origin}/s/${id}`, enlace, boton: 'Open the room', escena: portada.escena }, () => void sala(id));
-    });
+  // La portada es pública y dice si la cookie ya es de un participante: así quien llega con la invitación no provoca un 401 al probar la vista.
+  const portada = await fuente.portada().catch(err => err as ErrorSala);
+  if (portada instanceof Error) {
+    if (portada instanceof ErrorSala && portada.codigo === 'no_existe') return pantallaError('Room not found', textoError(portada));
+    return pantallaError('Could not open the room', textoError(portada), () => location.reload());
   }
+
+  if (portada.entrado) {
+    try {
+      const vista = await fuente.cargar();
+      const [hojas, { montarSala }] = await Promise.all([cargarHojas(), import('./vista-sala')]);
+      ocultarPantalla();
+      return await montarSala(fuente, vista, hojas, null);
+    } catch (e) {
+      if (!(e instanceof ErrorSala)) throw e;
+      if (e.codigo === 'no_existe') return pantallaError('Room not found', textoError(e));
+      return pantallaError('Could not open the room', textoError(e), () => location.reload());
+    }
+  }
+
+  // Sin cookie válida: solo se puede ver la portada y entrar.
+  if (portada.estado !== 'abierta') return pantallaError('The conversation has ended', 'This room is read-only and no longer accepts new participants. If you already joined, open your personal link.');
+  const hojas = await cargarHojas();
+  pantallaEntrada(fuente, portada, hojas, aviso, enlace => {
+    pantallaEnlaces({ titulo: 'You have joined', invitacion: `${location.origin}/s/${id}`, enlace, boton: 'Open the room', escena: portada.escena }, () => void sala(id));
+  });
 }
 
 async function demo() {

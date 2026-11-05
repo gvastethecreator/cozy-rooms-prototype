@@ -17,6 +17,11 @@ import type { Andar, Canales, Estado, Familia, Temple } from './animacion';
 export const ALTO_OBJETIVO = 0.72;
 /** Ancho del contorno en unidades de la sala; la escena lo ajusta a cada cuadro (ver `fijarContorno`). */
 export const CONTORNO = { value: 0.022 };
+/**
+ * Con cámara en perspectiva: ancho de un píxel final por metro de distancia a la cámara (0 en la isométrica). Ahí
+ * `CONTORNO` pasa a ser cuántos píxeles finales mide el contorno, entre 1 y 2 (más grueso de cerca, como al acercar).
+ */
+export const CONTORNO_Z = { value: 0 };
 /** Unidades de la sala por píxel de la imagen final (0: sin mínimo). Fija el trazo mínimo de la cara. */
 export const PIXEL = { value: 0 };
 
@@ -422,9 +427,10 @@ function materialCuerpo() {
     onBeforeCompile: (s: THREE.WebGLProgramParametersWithUniforms) => {
       colorPropio(s);
       s.uniforms.uContorno = CONTORNO;
+      s.uniforms.uContornoZ = CONTORNO_Z;
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float contorno;\nuniform float uContorno;')
-        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed -= normalize(objectNormal) * contorno * uContorno;');
+        .replace('#include <common>', '#include <common>\nattribute float contorno;\nuniform float uContorno, uContornoZ;')
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed -= normalize(objectNormal) * contorno * (uContornoZ > 0.0 ? clamp(uContorno, 1.0, 2.0) * uContornoZ * -(modelViewMatrix * vec4(transformed, 1.0)).z : uContorno);');
     },
   });
   return material;

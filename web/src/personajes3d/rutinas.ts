@@ -310,6 +310,11 @@ export class Rutinas {
   private visitas = new Map<Interes, number>();
 
   private actores: Actor[] = [];
+  /** Quienes reaccionaron al último fin de turno (la cámara cinemática los encuadra). */
+  reaccionan: Personaje3D[] = [];
+
+  /** El juego o encuentro de a dos en curso (para la cámara). */
+  get par() { return this.pareja && { quienes: this.pareja.quienes, fase: this.pareja.fase }; }
 
   /** Alguien anda de pie (la escena rehace la sombra más seguido). */
   get dePie() { return this.actores.some(a => a.modelo.levantado); }
@@ -566,6 +571,7 @@ export class Rutinas {
       const quienes = actores.filter(({ modelo: m, estado }) => m !== this.hablaba && m.sentado && estado !== 'habla' && estado !== 'ausente')
         .map(a => a.modelo).filter(m => azar(m.semilla, turno, 30) < 0.5)
         .sort((x, y) => azar(x.semilla, turno, 30) - azar(y.semilla, turno, 30)).slice(0, poco ? 1 : 2);
+      this.reaccionan = quienes;
       for (const m of quienes) {
         const a = porPeso(REACCIONES.map(r => r[0]), r => REACCIONES.find(x => x[0] === r)![1], azar(m.semilla, turno, 31));
         this.reacciones.push({ m, a, en: reloj + 0.3 + azar(m.semilla, turno, 32) * 0.9 });

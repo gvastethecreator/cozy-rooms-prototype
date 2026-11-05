@@ -18,6 +18,8 @@ export type Portada = {
   titulo: string; escena: Escena; estado: 'abierta' | 'finalizada'; borrarEn: number | null;
   guia: Guia;
   personajes: { id: string; personaje: string | null }[];
+  /** La cookie de esta sala ya es de un participante: se puede pedir la vista sin recibir un 401. */
+  entrado: boolean;
 };
 
 export const configuracion = () => llamar<{ turnstileSiteKey: string }>('/api/config');

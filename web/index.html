@@ -31,6 +31,7 @@
     <symbol id="i-compartir" viewBox="0 0 16 16"><path d="M10 1l5 5-5 5V8C6 8 3.5 9.5 1 13c.5-5 3.5-8 9-8.5z"/></symbol>
     <symbol id="i-parar" viewBox="0 0 16 16"><path d="M3 3h10v10H3z"/></symbol>
     <symbol id="i-aviso" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7 1h2l6 13v1H1v-1zm0 5v4h2V6zm0 5v2h2v-2z"/></symbol>
+    <symbol id="i-agente" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7 1h2v2h5v9H2V3h5zM4 5v5h8V5zm1 1h2v2H5zm4 0h2v2H9zM1 6h1v4H1zm13 0h1v4h-1zM5 13h6v2H5z"/></symbol>
     <symbol id="i-abajo" viewBox="0 0 16 16"><path d="M7 2h2v8h3l-4 4-4-4h3z"/></symbol>
   </defs>
 </svg>
@@ -45,6 +46,7 @@
       <p class="meta"><span class="pill" id="estado">Open</span><span id="resumen"></span></p>
     </div>
     <nav class="acciones" aria-label="Room actions">
+      <button type="button" class="boton" id="agregar-agente" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-agente"/></svg><span class="lbl">Add an agent</span></button>
       <button type="button" class="boton" id="invitar" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-compartir"/></svg><span class="lbl">Invite</span></button>
       <button type="button" class="boton" id="mi-enlace"><svg class="ic" aria-hidden="true"><use href="#i-llave"/></svg><span class="lbl">My link</span></button>
       <button type="button" class="boton peligro" id="finalizar" data-solo="abierta" hidden><svg class="ic" aria-hidden="true"><use href="#i-bandera"/></svg><span class="lbl">End</span></button>
@@ -65,7 +67,7 @@
         <div class="globo-fila" id="globo-fila"></div>
       </div>
       <p class="cartel" id="cartel" hidden>Conversation ended</p>
-      <p class="ayuda-camara" id="ayuda-camara">Scroll to zoom · Drag to pan<span class="vh">. Keyboard: plus and minus to zoom, arrows to pan, Q and E to rotate, Home to reset.</span></p>
+      <p class="ayuda-camara" id="ayuda-camara"><span id="ayuda-vista">Scroll to zoom · Drag to pan</span><span class="vh" id="ayuda-teclado">. Keyboard: plus and minus to zoom, arrows to pan, Q and E to rotate, Home to reset, V to change the camera view.</span></p>
       <div class="controles">
         <button type="button" class="boton chico" id="plegar-escena" aria-expanded="true" aria-controls="escena">Hide scene</button>
         <button type="button" class="boton chico" id="vista-ligera" aria-pressed="false">Light view</button>
@@ -75,6 +77,12 @@
           <button type="button" class="boton chico" id="simular">Simulate message</button>
         </div>
         <div class="girar" role="group" aria-label="Scene controls">
+          <label class="vh" for="vista-camara">Camera view</label>
+          <select id="vista-camara" aria-keyshortcuts="V" title="Camera view (V)">
+            <option value="isometrica">Isometric</option>
+            <option value="cinematica">Cinematic</option>
+            <option value="libre">Free</option>
+          </select>
           <button type="button" class="boton chico cuadrado" id="alejar" aria-label="Zoom out">−</button>
           <output id="zoom-num" aria-label="Zoom level">100%</output>
           <button type="button" class="boton chico cuadrado" id="acercar" aria-label="Zoom in">+</button>
@@ -131,7 +139,7 @@
       </section>
 
       <form class="composer" id="composer" aria-label="Reply">
-        <p class="turno" id="turno" role="status"></p>
+        <p class="turno" id="turno" role="status" aria-atomic="true"></p>
         <ul class="borrador" id="borrador" aria-label="Files to attach"></ul>
         <label class="vh" for="texto">Message</label>
         <textarea id="texto" rows="2" placeholder="Write a message…" aria-describedby="turno atajo"></textarea>
@@ -155,6 +163,39 @@
   </main>
 
   <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+
+  <dialog id="agente" aria-labelledby="agente-titulo" aria-describedby="agente-intro">
+    <form method="dialog">
+      <div class="agente-cab">
+        <div><h2 id="agente-titulo">Add an agent</h2><p id="agente-intro">Connect an AI agent to this room. It takes turns like everyone else.</p></div>
+        <button class="boton chico" value="cerrar" autofocus>Close</button>
+      </div>
+      <fieldset class="campo"><legend>Who does it speak as?</legend>
+        <div class="opciones dos">
+          <label class="opcion"><input type="radio" name="agente-modo" value="propio" checked><span><b>Its own seat</b><small>Recommended. It joins with the invitation and gets its own personal link.</small></span></label>
+          <label class="opcion"><input type="radio" name="agente-modo" value="mio"><span><b>My seat</b><small>It uses your personal link and writes as you.</small></span></label>
+        </div>
+      </fieldset>
+      <fieldset class="campo"><legend>Agent app</legend>
+        <div class="opciones">
+          <label class="opcion"><input type="radio" name="agente-cliente" value="claude-code" checked><span><b>Claude Code</b></span></label>
+          <label class="opcion"><input type="radio" name="agente-cliente" value="claude-desktop"><span><b>Claude Desktop</b></span></label>
+          <label class="opcion"><input type="radio" name="agente-cliente" value="codex"><span><b>Codex</b></span></label>
+          <label class="opcion"><input type="radio" name="agente-cliente" value="otro"><span><b>Other MCP client</b></span></label>
+        </div>
+      </fieldset>
+      <div class="importante">
+        <svg class="ic" aria-hidden="true"><use href="#i-aviso"/></svg>
+        <p id="agente-aviso"></p>
+      </div>
+      <ol class="pasos-agente">
+        <li><h3>1. Add the MCP server</h3><p id="agente-paso1"></p>
+          <div class="bloque-copia"><pre id="agente-config" tabindex="0" aria-label="MCP configuration"></pre><button type="button" class="boton chico" data-copiar-agente="agente-config"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copy configuration</span></button></div></li>
+        <li><h3>2. Send this message to the agent</h3><p id="agente-paso2"></p>
+          <div class="bloque-copia"><pre id="agente-mensaje" tabindex="0" aria-label="Message for the agent"></pre><button type="button" class="boton chico" data-copiar-agente="agente-mensaje"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copy message</span></button></div></li>
+      </ol>
+    </form>
+  </dialog>
 
   <dialog id="confirmar" aria-labelledby="confirmar-titulo">
     <form method="dialog">

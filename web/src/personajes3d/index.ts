@@ -2,7 +2,7 @@
 // exporta por defecto su `Descripcion` y se carga aparte, cuando alguien de la sala lo usa.
 import * as THREE from 'three';
 export { calentar } from './armador';
-import { construir, instanciar, liberarModelo, liberarPlantilla, CONTORNO, PIXEL, type Descripcion, type Modelo, type Plantilla } from './armador';
+import { construir, instanciar, liberarModelo, liberarPlantilla, CONTORNO, CONTORNO_Z, PIXEL, type Descripcion, type Modelo, type Plantilla } from './armador';
 import { Animador, type Estado, type Gesto } from './animacion';
 import { ACCIONES, crearObjeto, ubicar, type Accion, type Objeto, type Sentada } from './acciones';
 import type { AccionDePie, Lugar } from '../salas';
@@ -19,8 +19,15 @@ export const conArchivo = () => Object.keys(ARCHIVOS).map(r => r.slice(2, -3));
  * Contorno: un píxel de la imagen final (240 filas en Soft CRT) para que se lea a tamaño de sala, y nunca menos
  * que el trazo de las hojas al acercar o sin CRT. `mundoPorPixel`: unidades de la sala por píxel final. También
  * fija el trazo mínimo de las caras pintadas (3/4 de píxel final), que se aplica al repintarlas.
+ * En perspectiva, `porMetro` es el píxel final por metro de distancia: el shader lo multiplica por la de cada
+ * vértice, y `mundoPorPixel` es el de la distancia del encuadre (ponytail: las caras usan ese valor para todos).
  */
-export const fijarContorno = (mundoPorPixel: number) => { CONTORNO.value = Math.max(0.022, mundoPorPixel); PIXEL.value = mundoPorPixel; };
+export const fijarContorno = (mundoPorPixel: number, porMetro = 0) => {
+  // En perspectiva, en píxeles: el trazo de las hojas (0,022) medido en píxeles a la distancia del encuadre.
+  CONTORNO.value = porMetro ? 0.022 / mundoPorPixel : Math.max(0.022, mundoPorPixel);
+  CONTORNO_Z.value = porMetro;
+  PIXEL.value = mundoPorPixel;
+};
 
 // Armado por partes: a lo sumo ~4 ms por cuadro, para que entrar a una sala con ocho personajes no dé tirones.
 const cola: { it: Generator<void, Plantilla>; listo: (p: Plantilla) => void; fallo: (e: unknown) => void }[] = [];
