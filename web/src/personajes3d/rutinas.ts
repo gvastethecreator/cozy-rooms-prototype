@@ -244,9 +244,10 @@ export class Grilla {
 // ---------------------------------------------------------------- director
 
 const RAPIDO = new URLSearchParams(location.search).get('rutinas') === 'rapido';
-const T = RAPIDO
-  ? { sentada: 4, pSentada: 0.9, salida: 6, pSalida: 0.6, espera: 6, quieto: 3, estar: [3, 5], juego: 6, pJuego: 0.95, jugar: [5, 7] }
-  : { sentada: 10, pSentada: 0.5, salida: 50, pSalida: 0.1, espera: 180, quieto: 20, estar: [4, 8], juego: 70, pJuego: 0.4, jugar: [12, 20] };
+const RITMO = {
+  rapido: { sentada: 4, pSentada: 0.9, salida: 6, pSalida: 0.6, espera: 6, quieto: 3, estar: [3, 5], juego: 6, pJuego: 0.95, jugar: [5, 7] },
+  normal: { sentada: 10, pSentada: 0.5, salida: 50, pSalida: 0.1, espera: 180, quieto: 20, estar: [4, 8], juego: 70, pJuego: 0.4, jugar: [12, 20] },
+};
 /** Largo de un camino. */
 const largo = (c: THREE.Vector2[]) => c.reduce((s, v, i) => s + (i ? v.distanceTo(c[i - 1]) : 0), 0);
 /**
@@ -313,7 +314,11 @@ export class Rutinas {
   /** Alguien anda de pie (la escena rehace la sombra más seguido). */
   get dePie() { return this.actores.some(a => a.modelo.levantado); }
 
-  constructor(private sala: Sala) {
+  private T: typeof RITMO.normal;
+
+  /** `rapido`: todo pasa mucho más seguido (la portada; también `?rutinas=rapido`). */
+  constructor(private sala: Sala, private rapido = RAPIDO) {
+    this.T = RITMO[rapido ? 'rapido' : 'normal'];
     // Para revisar desde afuera (scripts del banco): la grilla, los puntos y dónde está cada uno.
     if (RAPIDO) (globalThis as { __rutinas?: Rutinas }).__rutinas = this;
   }
@@ -366,7 +371,7 @@ export class Rutinas {
       if (fin || !m.sentado || estado === 'habla' || estado === 'ausente') { ag.sentada = null; continue; }
 
       // Sentado: una acción por ventana, la mitad de las veces, sin repetir la de la ventana anterior.
-      const v = Math.floor(reloj / T.sentada);
+      const v = Math.floor(reloj / this.T.sentada);
       if (ag.ventana !== v) {
         ag.ventana = v;
         const opciones = [...SENTADAS, ...(Object.keys(GESTOS) as Gesto[])].filter((a: Reposo) => {
@@ -376,7 +381,7 @@ export class Rutinas {
         const elegir = (n: number, k: number) => porPeso<Reposo>(opciones, a => es(a).peso, azar(m.semilla, n, k));
         let a = elegir(v, 3);
         if (a === elegir(v - 1, 3)) a = elegir(v, 4);
-        ag.sentada = azar(m.semilla, v, 1) < T.pSentada ? { a, inicio: v * T.sentada + azar(m.semilla, v, 2) * T.sentada * 0.5 } : null;
+        ag.sentada = azar(m.semilla, v, 1) < this.T.pSentada ? { a, inicio: v * this.T.sentada + azar(m.semilla, v, 2) * this.T.sentada * 0.5 } : null;
       }
       if (ag.sentada && reloj >= ag.sentada.inicio && m.libre(t)) {
         const a = ag.sentada.a;
@@ -385,10 +390,10 @@ export class Rutinas {
       }
 
       // Salir a caminar: rara vez, de a pocos y con una pausa larga entre salidas de cada uno.
-      const w = Math.floor(reloj / T.salida);
+      const w = Math.floor(reloj / this.T.salida);
       if (ag.ventanaSalida !== w) {
         ag.ventanaSalida = w;
-        ag.salida = azar(m.semilla, w, 5) < T.pSalida * (poco ? 0.5 : 1) ? w * T.salida + azar(m.semilla, w, 6) * T.salida * 0.6 : null;
+        ag.salida = azar(m.semilla, w, 5) < this.T.pSalida * (poco ? 0.5 : 1) ? w * this.T.salida + azar(m.semilla, w, 6) * this.T.salida * 0.6 : null;
       }
       if (ag.salida !== null && reloj >= ag.salida) {
         ag.salida = null;
@@ -402,7 +407,7 @@ export class Rutinas {
 
   /** Descansó lo suficiente desde su última salida y la sala ya se asentó. */
   private puede(m: Personaje3D, reloj: number) {
-    return reloj - (this.agendas.get(m)?.ultima ?? -Infinity) >= T.espera && reloj - this.desde >= T.quieto;
+    return reloj - (this.agendas.get(m)?.ultima ?? -Infinity) >= this.T.espera && reloj - this.desde >= this.T.quieto;
   }
 
   /** Movimiento reducido o fin: se olvidan las parejas, los usos y las reacciones pendientes. */
@@ -440,7 +445,7 @@ export class Rutinas {
     const lista = this.sala.interes.filter(p => !p.par);
     if (!lista.length) return false;
     // Con rutinas rápidas, primero los menos visitados (y, entre ellos, los últimos de la sala): se ven todos enseguida.
-    const orden = RAPIDO ? [...lista].reverse().sort((a, b) => (this.visitas.get(a) ?? 0) - (this.visitas.get(b) ?? 0)) : null;
+    const orden = this.rapido ? [...lista].reverse().sort((a, b) => (this.visitas.get(a) ?? 0) - (this.visitas.get(b) ?? 0)) : null;
     // De tres opciones, va a la que le queda más cerca.
     let mejor: { p: Interes; camino: THREE.Vector2[] } | null = null;
     for (let k = 0; k < 3; k++) {
@@ -451,7 +456,7 @@ export class Rutinas {
       if (camino && (!mejor || largo(camino) < largo(mejor.camino))) mejor = { p, camino };
     }
     if (!mejor) return false;
-    const estar = T.estar[0] + azar(m.semilla, w, 8) * (T.estar[1] - T.estar[0]);
+    const estar = this.T.estar[0] + azar(m.semilla, w, 8) * (this.T.estar[1] - this.T.estar[0]);
     m.salir(mejor.camino, mejor.p.objeto, mejor.p.accion, estar, this.sala.bebida, t);
     this.en.set(m, mejor.p);
     this.visitas.set(mejor.p, (this.visitas.get(mejor.p) ?? 0) + 1);
@@ -464,25 +469,25 @@ export class Rutinas {
    * Una pareja por vez, con nadie más de pie o con un único suelto.
    */
   private juntar(actores: Actor[], dePie: number, reloj: number, t: number) {
-    const w = Math.floor(reloj / T.juego);
+    const w = Math.floor(reloj / this.T.juego);
     this.quiere = false;
     if (this.pareja || this.ventanaJuego === w) return;
     const juegos = this.sala.interes.filter(p => p.par && this.sala.interes.indexOf(p) < this.sala.interes.indexOf(p.par));
     if (!juegos.length) return;
     // Quiénes: los sentados libres, en el orden del sorteo de esta ventana; el momento, un poco después de que empieza.
     const libres = actores.filter(({ modelo: m, estado }) => m.sentado && estado !== 'habla' && estado !== 'ausente' && this.puede(m, reloj)).map(a => a.modelo);
-    if (libres.length < 2 || reloj < (w + 0.3 * azar(w, 1, 20)) * T.juego) return;
+    if (libres.length < 2 || reloj < (w + 0.3 * azar(w, 1, 20)) * this.T.juego) return;
     libres.sort((a, b) => azar(a.semilla, w, 21) - azar(b.semilla, w, 21));
     // Los que acaban de jugar dejan lugar a otros, si hay.
     const nuevos = libres.filter(m => !this.jugaron.has(m));
     if (nuevos.length >= 2) libres.splice(0, libres.length, ...nuevos);
-    if (azar(libres[0].semilla, w, 22) >= T.pJuego) { this.ventanaJuego = w; return; }
+    if (azar(libres[0].semilla, w, 22) >= this.T.pJuego) { this.ventanaJuego = w; return; }
     this.quiere = true;
     if (dePie > 1) return; // espera a que vuelvan los que andan sueltos
     this.ventanaJuego = w;
     const otros = actores.filter(x => x.modelo.levantado).map(x => x.modelo);
     // Con rutinas rápidas, los juegos de la sala se turnan (para verlos todos enseguida).
-    const p = juegos[RAPIDO ? this.parejas % juegos.length : Math.floor(azar(libres[0].semilla, w, 23) * juegos.length)], q = p.par!;
+    const p = juegos[this.rapido ? this.parejas % juegos.length : Math.floor(azar(libres[0].semilla, w, 23) * juegos.length)], q = p.par!;
     // Si alguien suelto anda por ese juego, esta ventana no se juega.
     if (otros.some(o => [p, q].some(x => (o.destino && o.destino.distanceTo(x.objeto) < 1) || o.posicion.distanceTo(x.pie) < 1))) return;
     const cand = libres.slice(0, 4).map(m => ({ m, a: this.ruta(m, p, otros), b: this.ruta(m, q, otros) }));
@@ -494,7 +499,7 @@ export class Rutinas {
     }
     if (!mejor || mejor.total > LARGO_PAR) return;
     const { a, b, ca, cb } = mejor;
-    const estar = T.jugar[0] + azar(a.semilla, w, 24) * (T.jugar[1] - T.jugar[0]);
+    const estar = this.T.jugar[0] + azar(a.semilla, w, 24) * (this.T.jugar[1] - this.T.jugar[0]);
     // Mientras espera al otro, mira el juego; si el otro no llega, se vuelve solo.
     a.salir(ca, p.objeto, 'mirar', esperaPar(ca, cb), this.sala.bebida, t);
     for (const m of [a, b]) this.agendas.get(m)!.ultima = reloj;
