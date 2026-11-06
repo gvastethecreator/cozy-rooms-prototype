@@ -25,6 +25,8 @@
     <symbol id="i-x" viewBox="0 0 16 16"><path d="M3 2l11 11-1 1L2 3zM13 2l1 1L3 14l-1-1z"/></symbol>
     <symbol id="i-lapiz" viewBox="0 0 16 16"><path d="M11 1l4 4-9 9H2v-4zM2 15h12v1H2z"/></symbol>
     <symbol id="i-reloj" viewBox="0 0 16 16"><path d="M3 1h10v3l-4 4 4 4v3H3v-3l4-4-4-4zm2 2v.5L8 7l3-3.5V3zm0 10h6v-.5L8 10l-3 2.5z"/></symbol>
+    <symbol id="i-lista" viewBox="0 0 16 16"><path d="M1 2h9v3H1zM1 7h14v3H1zM1 12h6v3H1z"/></symbol>
+    <symbol id="i-ojo" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 4h8v1h2v2h2v2h-2v2h-2v1H4v-1H2V9H0V7h2V5h2zM4 6v4h8V6zM7 7h2v2H7z"/></symbol>
     <symbol id="i-personas" viewBox="0 0 16 16"><path d="M3 2h5v5H3zM1 9h9v6H1zM10 3h4v4h-4zM11 9h4v5h-4z"/></symbol>
     <symbol id="i-chat" viewBox="0 0 16 16"><path d="M1 2h14v9H7l-4 3v-3H1z"/></symbol>
     <symbol id="i-archivo" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1h7l3 3v11H3zm2 6v1h6V7zm0 3v1h6v-1z"/></symbol>
@@ -46,12 +48,14 @@
       <p class="meta"><span class="pill" id="estado">Open</span><span id="resumen"></span></p>
     </div>
     <nav class="acciones" aria-label="Room actions">
+      <button type="button" class="boton primario" id="unirse" hidden><span class="lbl-siempre">Join the room</span></button>
       <button type="button" class="boton" id="agregar-agente" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-agente"/></svg><span class="lbl">Add an agent</span></button>
       <button type="button" class="boton" id="invitar" data-solo="abierta"><svg class="ic" aria-hidden="true"><use href="#i-compartir"/></svg><span class="lbl">Invite</span></button>
       <button type="button" class="boton" id="mi-enlace"><svg class="ic" aria-hidden="true"><use href="#i-llave"/></svg><span class="lbl">My link</span></button>
       <button type="button" class="boton peligro" id="finalizar" data-solo="abierta" hidden><svg class="ic" aria-hidden="true"><use href="#i-bandera"/></svg><span class="lbl">End</span></button>
     </nav>
   </header>
+  <p class="cierre" id="cierre" hidden><svg class="ic" aria-hidden="true"><use href="#i-reloj"/></svg><span aria-hidden="true">Room closing in <b id="cierre-n">60</b> s</span><span class="cierre-detalle" id="cierre-detalle">You can still post and vote.</span><span class="vh" role="status" id="cierre-sr"></span></p>
   <p class="sin-red" id="sin-red" role="status" hidden><svg class="ic" aria-hidden="true"><use href="#i-aviso"/></svg><span id="sin-red-texto">You are offline. New messages will appear when you reconnect.</span></p>
 
   <main class="cuerpo">
@@ -86,9 +90,9 @@
           <button type="button" class="boton chico cuadrado" id="alejar" aria-label="Zoom out">−</button>
           <output id="zoom-num" aria-label="Zoom level">100%</output>
           <button type="button" class="boton chico cuadrado" id="acercar" aria-label="Zoom in">+</button>
-          <button type="button" class="boton chico" id="restablecer-vista">Reset<span class="lbl-largo"> view</span></button>
+          <button type="button" class="boton chico" id="restablecer-vista"><span>Reset<span class="lbl-largo"> view</span></span></button>
           <button type="button" class="boton chico" id="crt" aria-label="CRT effect" aria-pressed="true" title="Toggle the CRT effect">CRT</button>
-          <button type="button" class="boton chico" id="ajustar-crt" popovertarget="panel-crt" aria-label="Tune CRT">Tune<span class="lbl-largo"> CRT</span></button>
+          <button type="button" class="boton chico" id="ajustar-crt" popovertarget="panel-crt" aria-label="Tune CRT"><span>Tune<span class="lbl-largo"> CRT</span></span></button>
           <button type="button" class="boton chico cuadrado" id="girar-izq" aria-keyshortcuts="Q" aria-label="Rotate left (Q)"><svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg></button>
           <span id="vista-num" aria-live="polite">View 1 of 4</span>
           <button type="button" class="boton chico cuadrado" id="girar-der" aria-keyshortcuts="E" aria-label="Rotate right (E)"><svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg></button>
@@ -146,11 +150,17 @@
         <div class="herr">
           <input type="file" id="archivos" multiple hidden>
           <button type="button" class="boton chico" id="adjuntar"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach</button>
+          <button type="button" class="boton chico" id="abrir-votacion" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-lista"/></svg>Poll</button>
           <span class="atajo" id="atajo"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to send</span>
           <button type="submit" class="boton primario" id="enviar">Send<svg class="ic" aria-hidden="true"><use href="#i-enviar"/></svg></button>
         </div>
         <p class="error" id="error" role="alert"></p>
       </form>
+      <section class="solo-lectura mirando" id="mirando" hidden aria-labelledby="mirando-titulo">
+        <h2 id="mirando-titulo"><svg class="ic" aria-hidden="true"><use href="#i-ojo"/></svg>You are watching</h2>
+        <p id="mirando-texto">Watchers do not take a seat and cannot post, vote or download files. Participants see how many people are watching.</p>
+        <div class="fila-botones"><button type="button" class="boton primario" id="mirando-unirse">Join the room</button></div>
+      </section>
       <section class="solo-lectura" id="solo-lectura" hidden aria-labelledby="fin-titulo">
         <h2 id="fin-titulo">The conversation has ended</h2>
         <p id="fin-texto"></p>
@@ -189,18 +199,35 @@
         <p id="agente-aviso"></p>
       </div>
       <ol class="pasos-agente">
-        <li><h3>1. Add the MCP server</h3><p id="agente-paso1"></p>
-          <div class="bloque-copia"><pre id="agente-config" tabindex="0" aria-label="MCP configuration"></pre><button type="button" class="boton chico" data-copiar-agente="agente-config"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copy configuration</span></button></div></li>
-        <li><h3>2. Send this message to the agent</h3><p id="agente-paso2"></p>
-          <div class="bloque-copia"><pre id="agente-mensaje" tabindex="0" aria-label="Message for the agent"></pre><button type="button" class="boton chico" data-copiar-agente="agente-mensaje"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copy message</span></button></div></li>
+        <li><div class="paso-cab"><h3>1. Add the MCP server</h3><button type="button" class="boton chico" data-copiar-agente="agente-config"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copy configuration</span></button></div>
+          <p id="agente-paso1"></p><pre id="agente-config" tabindex="0" aria-label="MCP configuration"></pre></li>
+        <li><div class="paso-cab"><h3>2. Send this message to the agent</h3><button type="button" class="boton chico" data-copiar-agente="agente-mensaje"><svg class="ic" aria-hidden="true"><use href="#i-copiar"/></svg><span>Copy message</span></button></div>
+          <p id="agente-paso2"></p><pre id="agente-mensaje" tabindex="0" aria-label="Message for the agent"></pre></li>
       </ol>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-votacion" aria-labelledby="votacion-titulo" aria-describedby="votacion-intro">
+    <form id="form-votacion" novalidate>
+      <h2 id="votacion-titulo">Open a poll</h2>
+      <p id="votacion-intro">Everyone in the room can vote once and change their vote. Opening it uses your turn. It closes when you close it, when everyone has voted, or when the room ends.</p>
+      <label class="campo"><span>Question</span><input name="pregunta" maxlength="300" required autocomplete="off" placeholder="What should we decide?"></label>
+      <fieldset class="campo"><legend>Options</legend>
+        <ol class="vot-campos" id="vot-campos"></ol>
+        <button type="button" class="boton chico" id="vot-agregar">Add an option</button>
+      </fieldset>
+      <p class="error" id="error-votacion" role="alert"></p>
+      <div class="fila-botones">
+        <button type="button" class="boton" id="vot-cancelar">Cancel</button>
+        <button type="submit" class="boton primario" id="vot-abrir">Open poll</button>
+      </div>
     </form>
   </dialog>
 
   <dialog id="confirmar" aria-labelledby="confirmar-titulo">
     <form method="dialog">
       <h2 id="confirmar-titulo">End the conversation?</h2>
-      <p>The room will stay read-only for 48 hours so you can read and download its history. Messages and files will then be deleted. This cannot be undone.</p>
+      <p>Everyone gets a 60-second warning first and can still post and vote. Then the room stays read-only for 48 hours so you can read and download its history. Messages and files will then be deleted. This cannot be undone.</p>
       <div class="fila-botones">
         <button class="boton" value="no" autofocus>Cancel</button>
         <button class="boton peligro" value="si">End conversation</button>

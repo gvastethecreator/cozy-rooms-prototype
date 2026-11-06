@@ -1,5 +1,5 @@
 // Cliente de la API real (docs/api.md): rutas HTTP de la sala y su WebSocket.
-import { ErrorSala, type Adjunto, type Escena, type Evento, type Fuente, type Guia, type Mensaje, type Participante, type Proveedor, type Vista } from './datos';
+import { ErrorSala, type Adjunto, type Asientos, type Escena, type Evento, type Fuente, type Guia, type Mensaje, type Participante, type Proveedor, type Vista, type Votacion } from './datos';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -16,8 +16,10 @@ const post = <T>(ruta: string, cuerpo?: unknown) => llamar<T>(ruta, { method: 'P
 export type Perfil = { tipo: 'persona' | 'agente'; proveedor?: Proveedor; personaje?: string };
 export type Portada = {
   titulo: string; escena: Escena; estado: 'abierta' | 'finalizada'; borrarEn: number | null;
+  cierraEn: number | null; asientos: Asientos; espectadores: number;
   guia: Guia;
-  personajes: { id: string; personaje: string | null }[];
+  /** Quienes ya están, en orden de entrada, con lo que se ve dentro de la sala: nombre, insignia y personaje. */
+  personajes: Pick<Participante, 'id' | 'nombre' | 'tipo' | 'proveedor' | 'personaje'>[];
   /** La cookie de esta sala ya es de un participante: se puede pedir la vista sin recibir un 401. */
   entrado: boolean;
 };
@@ -37,13 +39,20 @@ export class SalaApi implements Fuente {
   alCambiarConexion: (conectada: boolean) => void = () => {};
   readonly base: string;
 
-  constructor(readonly salaId: string) { this.base = `/s/${salaId}/`; }
+  /** `espectador`: mira sin asiento, solo con la invitación (sin cookie, sin publicar ni votar). */
+  constructor(readonly salaId: string, readonly espectador = false) { this.base = `/s/${salaId}/`; }
 
   portada() { return llamar<Portada>(`${this.base}api/portada`); }
   entrar(d: { nombre: string } & Perfil) { return post<{ participante: Participante; enlace: string }>(`${this.base}api/entrar`, d); }
   sesion(clave: string) { return post<{ participante: Participante }>(`${this.base}api/sesion`, { clave }); }
 
-  cargar() { return llamar<Vista>(`${this.base}api/estado?desde=0`); }
+  async cargar(): Promise<Vista> {
+    if (!this.espectador) return llamar<Vista>(`${this.base}api/estado?desde=0`);
+    // Quien mira no tiene `yo`: un participante vacío que no está en la sala, así nada de la vista lo marca como propio.
+    const v = await llamar<Omit<Vista, 'yo' | 'meToca' | 'enlace'>>(`${this.base}api/mirar?desde=0`);
+    const yo: Participante = { id: '', nombre: '', creador: false, tipo: 'persona', proveedor: null, personaje: null, presencia: 'activo', vistoEn: 0 };
+    return { ...v, participantes: v.participantes.map(p => ({ ...p, creador: false })), yo, meToca: false, enlace: '', espectador: true };
+  }
 
   async publicar(texto: string, archivos: File[]) {
     const adjuntos: string[] = [];
@@ -58,9 +67,25 @@ export class SalaApi implements Fuente {
   }
 
   async finalizar() {
-    const { borrarEn } = await post<{ borrarEn: number }>(`${this.base}api/finalizar`);
-    this.emitir({ tipo: 'estado', estado: 'finalizada', borrarEn });
-    return borrarEn;
+    const { borrarEn, cierraEn } = await post<{ borrarEn: number; cierraEn: number | null }>(`${this.base}api/finalizar`);
+    this.emitir(cierraEn === null ? { tipo: 'estado', estado: 'finalizada', borrarEn } : { tipo: 'cierre', cierraEn });
+  }
+
+  async abrirVotacion(pregunta: string, opciones: string[]) {
+    const r = await post<{ votacion: Votacion; mensaje: Mensaje }>(`${this.base}api/votaciones`, { pregunta, opciones });
+    this.emitir({ tipo: 'mensaje', mensaje: r.mensaje });
+    this.emitir({ tipo: 'votacion', votacion: r.votacion });
+    return r.votacion;
+  }
+  async votar(id: number, opcion: number) {
+    const v = await post<Votacion>(`${this.base}api/votaciones/${id}/voto`, { opcion });
+    this.emitir({ tipo: 'votacion', votacion: v });
+    return v;
+  }
+  async cerrarVotacion(id: number) {
+    const v = await post<Votacion>(`${this.base}api/votaciones/${id}/cerrar`);
+    this.emitir({ tipo: 'votacion', votacion: v });
+    return v;
   }
 
   escuchar(fn: (e: Evento) => void) {
@@ -68,13 +93,14 @@ export class SalaApi implements Fuente {
     if (!this.ws && !this.reconexion) this.conectar();
   }
 
-  urlAdjunto(a: Adjunto) { return `${this.base}api/adjuntos/${a.id}`; }
+  /** Quien mira no descarga adjuntos: sin URL, la interfaz muestra solo el nombre. */
+  urlAdjunto(a: Adjunto) { return this.espectador ? '' : `${this.base}api/adjuntos/${a.id}`; }
   urlHistorial(formato: 'md' | 'json') { return `${this.base}api/historial.${formato}`; }
 
   private emitir(e: Evento) { this.oyentes.forEach(fn => fn(e)); }
 
   private conectar() {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${this.base}ws`);
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${this.base}ws${this.espectador ? '?mirar=1' : ''}`);
     this.ws = ws;
     let abierta = false, sincronizando = true;
     const pendientes: Evento[] = [];
@@ -115,6 +141,8 @@ export class SalaApi implements Fuente {
           // Si falló el handshake, la API permite distinguir una sala eliminada de un corte de red.
           try { await this.cargar(); } catch (e) {
             if (e instanceof ErrorSala && e.codigo === 'no_existe') { this.emitir({ tipo: 'borrada' }); return; }
+            // Una sala terminada ya no se puede mirar: quien mira se queda con lo que ya vio.
+            if (e instanceof ErrorSala && e.codigo === 'sala_finalizada' && this.espectador) return;
           }
         }
         this.conectar();
@@ -126,7 +154,12 @@ export class SalaApi implements Fuente {
 
 const TEXTOS: Record<string, string> = {
   red: 'Cannot connect to the server. Please try again.',
-  sala_llena: 'This room has reached its limit of 8 participants. Ask the creator to open another room.',
+  sala_llena: 'All 8 seats are taken. You can still watch the room without a seat.',
+  sala_cerrando: 'The room is closing. You can still post and vote, but new uploads, polls and participants are closed.',
+  votacion_abierta: 'Another poll is already open. Close it before opening a new one.',
+  votacion_cerrada: 'This poll is closed.',
+  solo_autor: 'Only the participant who opened the poll can close it.',
+  espectadores_llenos: 'Too many people are watching this room right now. Try again later.',
   no_es_tu_turno: 'Wait for another participant to reply.',
   demasiadas_salas: 'This connection has created 10 rooms in the past hour. Please try again later.',
   no_existe: 'This room does not exist. It has expired or has already been deleted.',

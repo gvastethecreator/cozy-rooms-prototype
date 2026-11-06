@@ -22,6 +22,8 @@ export const CONTORNO = { value: 0.022 };
  * `CONTORNO` pasa a ser cuántos píxeles finales mide el contorno, entre 1 y 2 (más grueso de cerca, como al acercar).
  */
 export const CONTORNO_Z = { value: 0 };
+/** Relleno de noche solo para los personajes (lo fija la escena según la hora): luz plana desde la cámara. */
+export const RELLENO = { value: 0 };
 /** Unidades de la sala por píxel de la imagen final (0: sin mínimo). Fija el trazo mínimo de la cara. */
 export const PIXEL = { value: 0 };
 
@@ -34,7 +36,8 @@ export type Forma =
   | { tipo: 'tubo'; puntos: V3[]; r: number }
   | { tipo: 'toro'; R: number; r: number; arco?: number }
   | { tipo: 'cilindro'; r: [number, number]; h: number; seg?: number }
-  | { tipo: 'extrusion'; contorno: [number, number][]; prof: number; bisel?: number }
+  /** `afina`: grosor de la cara de atrás abajo y arriba (1: entero); de costado se afina hacia la punta. */
+  | { tipo: 'extrusion'; contorno: [number, number][]; prof: number; bisel?: number; afina?: [number, number] }
   | { tipo: 'plano'; t: [number, number] };
 
 export type Pieza = {
@@ -86,6 +89,11 @@ export type Caracter = {
   gestoPropio?: { duracion: number; mover: (u: number, p: Canales) => void };
   /** Manos al hablar, en lugar de las de `manos` (que suponen las manos en las rodillas). */
   gestoHabla?: (t: number, p: Canales) => void;
+  /**
+   * Dónde lleva los objetos de mano, desde la muñeca derecha y en su hueso (por defecto, en la mano). Para una mano
+   * grande que los taparía: la pinza del cangrejo los sostiene con la punta.
+   */
+  agarre?: V3;
 };
 export type Descripcion = {
   talla?: number;                          // 1 = ALTO_OBJETIVO
@@ -161,9 +169,28 @@ function geometria(f: Forma): THREE.BufferGeometry {
       const forma = new THREE.Shape(f.contorno.map(([x, y]) => new THREE.Vector2(x, y)));
       const b = f.bisel ?? 0;
       const g = new THREE.ExtrudeGeometry(forma, { depth: f.prof, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 10 });
-      return g.translate(0, 0, -f.prof / 2);
+      g.translate(0, 0, -f.prof / 2);
+      if (f.afina) afinar(g, f.afina);
+      return g;
     }
     case 'plano': return new THREE.PlaneGeometry(...f.t);
+  }
+}
+/**
+ * La mitad de atrás (z < 0) se aplana de abajo hacia arriba, de `a` a `b` veces su grosor: el frente queda plano. Las
+ * normales siguen la deformación (la inversa transpuesta de su jacobiano).
+ */
+function afinar(g: THREE.BufferGeometry, [a, b]: [number, number]) {
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox!, p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3();
+  const df = (b - a) / (max.y - min.y);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), z = p.getZ(i);
+    if (z >= 0) continue;
+    const f = a + df * (y - min.y);
+    p.setZ(i, z * f);
+    v.set(n.getX(i), n.getY(i) - (z * df / f) * n.getZ(i), n.getZ(i) / f).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
   }
 }
 const SUAVES = new Set(['elipsoide', 'torno', 'tubo', 'toro']);
@@ -420,7 +447,8 @@ function rampaToon() {
  * bajo el sol cálido, como las ilustraciones (que no reciben luz). El contorno negro sigue negro.
  */
 const colorPropio = (s: THREE.WebGLProgramParametersWithUniforms) => {
-  s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.4;');
+  s.uniforms.uRelleno = RELLENO;
+  s.fragmentShader = 'uniform float uRelleno;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.4 + uRelleno * (0.35 + 0.65 * max(normal.z, 0.0)));');
 };
 function materialCuerpo() {
   material ??= Object.assign(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: rampaToon() }), {

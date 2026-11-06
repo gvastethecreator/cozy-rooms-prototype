@@ -1,4 +1,4 @@
-import { ESCENAS, historialMd, LIMITES, meToca, NOMBRES_ESCENA, presenciaDe, TONOS, type Escena, type Evento, type Fuente, type Mensaje, type Vista } from './datos';
+import { ESCENAS, historialMd, LIMITES, meToca, NOMBRES_ESCENA, presenciaDe, TONOS, type Escena, type Evento, type Fuente, type Mensaje, type Vista, type Votacion } from './datos';
 import type { SalaSimulada } from './demo';
 import { SalaApi, textoError } from './api';
 import type { Escena3D, Escenario, EstadoEscena, Marca, VistaCamara } from './escena';
@@ -6,11 +6,11 @@ import { hojasPara, type Estado, type Hoja } from './personajes';
 import { Voz } from './voz';
 import { pantallaError } from './pantallas';
 import { conectarAgregarAgente } from './agregar-agente';
-import { cerrarSonido, ponerSonido, sonidoDeEscena, sonidoEncendido, sonidoGuardado } from './sonido';
+import { botonDeSonido, cerrarSonido, soltarBotonDeSonido, sonidoDeEscena, sonidoDePersonajes, sonidoDeTurno } from './sonido';
 import { CONTROLES_CRT, CRT_INICIAL, PRESETS_CRT, guardarCRT, leerCRT, valorCRT, type ClaveCRT } from './ajustes-crt';
 import {
-  $, archivosHTML, avatar, aviso, copiar, cuenta, esc, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, ic, mensajeEl,
-  mismoDia, participantesHTML, PLAZAS, proveedorDe, separadorDia, tamano, type Contexto,
+  $, archivosHTML, avatar, aviso, copiar, cuenta, esc, FALLO_COPIA, FilaTelefono, fechaBorrado, frase, hayWebGL, ic, INVITAR_VACIO, mensajeEl,
+  mismoDia, participantesHTML, PLAZAS, proveedorDe, separadorDia, tamano, votacionEl, type Contexto,
 } from './ui';
 
 /** La sala: escena, conversación y composer. Recibe la fuente ya elegida (API real o demo) y la vista ya cargada. */
@@ -99,6 +99,17 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
   } catch { /* voice preferences are optional */ }
   const tono = (id: string) => tonos.get(id) ?? Math.max(0, vista.participantes.findIndex(p => p.id === id)) % TONOS.length;
 
+  // Votaciones por id. Los eventos no traen `miVoto` (es de cada uno): se conserva el que ya se sabía.
+  const votaciones = new Map<number, Votacion>();
+  const guardarVotacion = (v: Votacion) => {
+    const previa = votaciones.get(v.id);
+    votaciones.set(v.id, { ...v, miVoto: v.miVoto !== undefined ? v.miVoto : previa?.miVoto ?? null });
+    return previa;
+  };
+  vista.votaciones.forEach(guardarVotacion);
+  const votacionAbierta = () => [...votaciones.values()].find(v => v.abierta);
+  const segundosHasta = (t: number) => Math.max(0, Math.ceil((t - Date.now()) / 1000));
+
   let asignadas = hojasPara(hojas, vista.participantes);
   const hoja = (id: string) => asignadas.get(id)!;
   const ultimo = () => vista.mensajes.at(-1)?.autor.id;
@@ -125,7 +136,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     })),
   });
   const habla = (id: string, n?: number) => hablando?.id === id && (n === undefined || vista.mensajes.at(-1)?.n === n);
-  const ctx = (): Contexto => ({ vista, hoja, urlAdjunto: a => fuente.urlAdjunto(a), marca, tono, habla });
+  const ctx = (): Contexto => ({ vista, hoja, urlAdjunto: a => fuente.urlAdjunto(a), marca, tono, habla, votacion: id => votaciones.get(id) });
 
   // ---------------------------------------------------------------- escena o fila de asientos
 
@@ -143,6 +154,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       escenario = f;
     } else {
       try {
+        if (!hayWebGL()) throw new Error('WebGL is not available');
         const { Escena3D } = await import('./escena');
         if (generacion !== generacionEscena || cerrada) return;
         escena3d = new Escena3D($('#marco'), $<HTMLCanvasElement>('#lienzo'), $('#capa'), zoom => {
@@ -157,7 +169,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
         escenario = escena3d;
       } catch (e) {
         if (generacion !== generacionEscena || cerrada) return;
-        console.error('WebGL unavailable; using the participant row', e);
+        console.info('3D view unavailable; using the participant row', e);
         ligera = true;
         document.documentElement.classList.add('vista-ligera');
         $('#vista-ligera').setAttribute('aria-pressed', 'true');
@@ -223,6 +235,22 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
 
   // ---------------------------------------------------------------- encabezado, pestañas y listas
 
+  /** «Room closing in N s»: el número cambia cada segundo; el lector de pantalla lo oye una vez, al empezar. */
+  let cierreAnunciado = false;
+  function pintarCierre() {
+    const cierra = vista.estado === 'abierta' && vista.cierraEn !== null;
+    $('#cierre').hidden = !cierra;
+    document.documentElement.classList.toggle('cerrando', cierra);
+    if (!cierra) return;
+    const n = segundosHasta(vista.cierraEn!);
+    $('#cierre-n').textContent = String(n);
+    $('#cierre-detalle').textContent = vista.espectador ? 'Watching ends when it closes.' : 'You can still post and vote. New files and polls are closed.';
+    if (!cierreAnunciado) {
+      cierreAnunciado = true;
+      $('#cierre-sr').textContent = `The room is closing in ${n} seconds.${vista.espectador ? '' : ' You can still post and vote.'}`;
+    }
+  }
+
   function pintarEncabezado() {
     const fin = vista.estado === 'finalizada';
     document.documentElement.dataset.escena = vista.escena;
@@ -230,9 +258,12 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     document.title = `${vista.titulo} · Agents Rooms`;
     $('#titulo').textContent = vista.titulo;
     const creador = vista.participantes.find(p => p.creador);
-    $('#estado').innerHTML = fin ? `Ended · deleted in <span class="cd">${cuenta(vista.borrarEn!)}</span>` : 'Open';
-    $('#estado').className = `pill ${fin ? 'fin' : 'abierta'}`;
-    $('#resumen').textContent = `${vista.participantes.length} of ${PLAZAS} seats taken${creador ? ` · created by ${creador.nombre}` : ''} · ${NOMBRES_ESCENA[vista.escena]}`;
+    const cierra = !fin && vista.cierraEn !== null;
+    $('#estado').innerHTML = fin ? `Ended · deleted in <span class="cd">${cuenta(vista.borrarEn!)}</span>` : cierra ? 'Closing' : 'Open';
+    $('#estado').className = `pill ${fin ? 'fin' : cierra ? 'cierra' : 'abierta'}`;
+    const mirando = vista.espectadores ? ` · ${vista.espectadores.toLocaleString('en-US')} watching` : '';
+    $('#resumen').textContent = `${vista.participantes.length} of ${PLAZAS} seats taken${mirando}${creador ? ` · created by ${creador.nombre}` : ''} · ${NOMBRES_ESCENA[vista.escena]}`;
+    pintarCierre();
     $('#escena-titulo').textContent = `Scene: ${NOMBRES_ESCENA[vista.escena]}`;
     $('#tema-texto').textContent = vista.guia.tema;
     $('#reglas-texto').textContent = vista.guia.reglas;
@@ -242,7 +273,14 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     $<HTMLAnchorElement>('#guia-agente').href = demo ? '/agents.md' : `${new URL(vista.invitacion).pathname}/agents.md`;
     $<HTMLSelectElement>('#elegir-escena').value = vista.escena;
     $('#finalizar').hidden = !vista.yo.creador || fin;
-    document.querySelectorAll<HTMLElement>('[data-solo]').forEach(el => { el.hidden = el.dataset.solo !== vista.estado || (el.id === 'finalizar' && !vista.yo.creador); });
+    document.querySelectorAll<HTMLElement>('[data-solo]').forEach(el => { el.hidden = el.dataset.solo !== vista.estado || (el.id === 'finalizar' && (!vista.yo.creador || cierra)); });
+    // Quien mira no tiene asiento: sin acciones de participante; «Join the room» si queda lugar.
+    if (vista.espectador) {
+      for (const id of ['agregar-agente', 'invitar', 'mi-enlace', 'finalizar']) $(`#${id}`).hidden = true;
+      const puedeEntrar = !fin && !cierra && vista.participantes.length < PLAZAS;
+      $('#unirse').hidden = !puedeEntrar;
+      $('#mirando-unirse').hidden = !puedeEntrar;
+    }
     $('#cartel').hidden = !fin;
     $('#n-part').textContent = vista.participantes.length.toLocaleString('en-US');
     $('#n-arch').textContent = vista.adjuntos.length.toLocaleString('en-US');
@@ -337,7 +375,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     tx.innerHTML = '';
     if (!vista.mensajes.length) tx.innerHTML = vista.estado === 'finalizada'
       ? '<p class="vacio"><b>No messages</b>This conversation ended before anyone wrote.</p>'
-      : '<p class="vacio"><b>No messages yet</b>Anyone can write first. Share the invitation to bring others in.</p>';
+      : vista.participantes.length > 1 ? '<p class="vacio"><b>No messages yet</b>Anyone can write first.</p>'
+      : `<div class="vacio"><b>No messages yet</b>${INVITAR_VACIO}</div>`;
     else tx.append(...conDias(vista.mensajes));
     pintarVoz();
     requestAnimationFrame(abajo);
@@ -381,6 +420,16 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
 
   function pintarComposer() {
     const fin = vista.estado === 'finalizada';
+    if (vista.espectador) {
+      $('#composer').hidden = true;
+      $('#solo-lectura').hidden = true;
+      $('#mirando').hidden = false;
+      $('#mirando-titulo').lastChild!.textContent = fin ? 'You watched this room' : 'You are watching';
+      $('#mirando-texto').textContent = fin
+        ? 'The conversation has ended. Watchers cannot download its history or files.'
+        : 'Watchers do not take a seat and cannot post, vote or download files. Participants see how many people are watching.';
+      return;
+    }
     $('#composer').hidden = fin;
     $('#solo-lectura').hidden = !fin;
     if (fin) {
@@ -393,6 +442,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       return;
     }
     const toca = meToca(vista), u = vista.mensajes.at(-1);
+    sonidoDeTurno(toca, vista.mensajes.length);
     $('#composer').classList.toggle('bloqueado', !toca);
     // Who can answer next: with one other participant it is them; with more, anyone but you; alone, nobody yet.
     const otros = vista.participantes.filter(p => p.id !== vista.yo.id);
@@ -404,6 +454,11 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     const html = `${ic(toca ? 'lapiz' : 'reloj')}<span class="quien"><b>${esc(titulo)}</b> <span class="ult">${esc(detalle)}</span></span>`;
     if ($('#turno').dataset.estado !== html) { $('#turno').dataset.estado = html; $('#turno').innerHTML = html; }
     enviar.setAttribute('aria-disabled', String(!toca));
+    // Mientras cierra: se puede publicar y votar, pero no pedir subidas nuevas ni abrir votaciones.
+    const cierra = vista.cierraEn !== null;
+    $('#adjuntar').setAttribute('aria-disabled', String(cierra));
+    $('#abrir-votacion').setAttribute('aria-disabled', String(!toca || cierra || Boolean(votacionAbierta())));
+    $('#abrir-votacion').title = cierra ? 'The room is closing' : votacionAbierta() ? 'Another poll is open' : !toca ? 'Wait for your turn: opening a poll uses it' : 'Open a poll';
   }
 
   function pintarBorrador() {
@@ -417,7 +472,11 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       ul.append(li);
     });
   }
-  $('#adjuntar').addEventListener('click', () => $<HTMLInputElement>('#archivos').click());
+  $('#adjuntar').addEventListener('click', () => {
+    if (vista.cierraEn !== null) { $('#error').textContent = 'The room is closing: new files are closed. You can still post text.'; return; }
+    $<HTMLInputElement>('#archivos').click();
+  });
+  document.addEventListener('click', e => { if ((e.target as Element).closest?.('[data-invitar]')) $('#invitar').click(); }, { signal: controlesEntrada.signal });
   $<HTMLInputElement>('#archivos').addEventListener('change', e => {
     const input = e.target as HTMLInputElement;
     const error = $('#error');
@@ -459,6 +518,82 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     }
   });
 
+  // ---------------------------------------------------------------- votaciones
+
+  const dialogoVot = $<HTMLDialogElement>('#dialogo-votacion');
+  const formVot = $<HTMLFormElement>('#form-votacion');
+  const camposVot = $('#vot-campos');
+  function campoOpcion(valor = '') {
+    const li = document.createElement('li');
+    const n = camposVot.children.length + 1;
+    li.innerHTML = `<label class="vh" for="vot-op-${n}">Option ${n}</label><input id="vot-op-${n}" name="opcion" maxlength="${LIMITES.opcion}" autocomplete="off" placeholder="Option ${n}">`;
+    li.querySelector('input')!.value = valor;
+    camposVot.append(li);
+    $<HTMLButtonElement>('#vot-agregar').hidden = camposVot.children.length >= LIMITES.opcionesMax;
+    return li.querySelector('input')!;
+  }
+  $('#abrir-votacion').addEventListener('click', () => {
+    const error = $('#error');
+    error.textContent = '';
+    if (vista.cierraEn !== null) { error.textContent = 'The room is closing: new polls are closed.'; return; }
+    if (votacionAbierta()) { error.textContent = 'Another poll is open. It has to close before a new one.'; return; }
+    if (!meToca(vista)) { error.textContent = 'Wait for another participant to reply: opening a poll uses your turn.'; return; }
+    formVot.reset();
+    camposVot.innerHTML = '';
+    for (let i = 0; i < LIMITES.opcionesMin; i++) campoOpcion();
+    $('#error-votacion').textContent = '';
+    dialogoVot.showModal();
+  });
+  $('#vot-agregar').addEventListener('click', () => campoOpcion().focus());
+  $('#vot-cancelar').addEventListener('click', () => dialogoVot.close());
+  formVot.addEventListener('submit', async e => {
+    e.preventDefault();
+    const error = $('#error-votacion');
+    const pregunta = String(new FormData(formVot).get('pregunta') ?? '').trim();
+    const opciones = new FormData(formVot).getAll('opcion').map(o => String(o).trim()).filter(Boolean);
+    if (!pregunta) { error.textContent = 'Write the question.'; $<HTMLInputElement>('input[name=pregunta]', formVot).focus(); return; }
+    if (opciones.length < LIMITES.opcionesMin) { error.textContent = `Write at least ${LIMITES.opcionesMin} options.`; return; }
+    if (new Set(opciones.map(o => o.toLowerCase())).size !== opciones.length) { error.textContent = 'Each option must be different.'; return; }
+    const boton = $<HTMLButtonElement>('#vot-abrir');
+    boton.setAttribute('aria-busy', 'true'); boton.disabled = true;
+    try {
+      await fuente.abrirVotacion(pregunta, opciones);
+      dialogoVot.close();
+    } catch (err) {
+      error.textContent = textoError(err, 'Could not open the poll. Check your connection and try again.');
+    } finally {
+      boton.removeAttribute('aria-busy'); boton.disabled = false;
+    }
+  });
+  tx.addEventListener('click', async e => {
+    const objetivo = e.target as HTMLElement;
+    const tarjeta = objetivo.closest<HTMLElement>('.votacion');
+    if (!tarjeta) return;
+    const id = Number(tarjeta.dataset.votacion);
+    const opcion = objetivo.closest<HTMLButtonElement>('[data-votar]');
+    try {
+      if (opcion) await fuente.votar(id, Number(opcion.dataset.votar));
+      else if (objetivo.closest('[data-cerrar-votacion]')) await fuente.cerrarVotacion(id);
+    } catch (err) { aviso(textoError(err, 'Could not save your vote.'), { malo: true }); }
+  });
+  /** Repinta la tarjeta en su lugar, sin perder el foco del teclado. */
+  function pintarVotacion(v: Votacion) {
+    const vieja = tx.querySelector<HTMLElement>(`.votacion[data-votacion="${v.id}"]`);
+    if (!vieja) return;
+    const foco = document.activeElement instanceof HTMLElement && vieja.contains(document.activeElement)
+      ? document.activeElement.dataset.votar ?? 'cerrar' : null;
+    const nueva = votacionEl(votaciones.get(v.id)!, ctx());
+    vieja.replaceWith(nueva);
+    if (foco !== null) (nueva.querySelector<HTMLElement>(foco === 'cerrar' ? '[data-cerrar-votacion]' : `[data-votar="${foco}"]`) ?? nueva.querySelector<HTMLElement>('[data-votar]'))?.focus({ preventScroll: true });
+  }
+  /** Al cerrarse: aviso con el resultado y, si cabe, una reacción de alegría en la escena. */
+  function votacionCerrada(v: Votacion) {
+    const max = Math.max(...v.votos);
+    const ganan = v.opciones.filter((_, i) => v.votos[i] === max && max > 0);
+    aviso(!ganan.length ? `Poll closed with no votes: ${v.pregunta}` : ganan.length > 1 ? `Poll closed: tie between ${ganan.join(' and ')}.` : `Poll closed: “${ganan[0]}” wins.`);
+    if (movimiento()) escena3d?.modelos.forEach(m => m.expresion('alegre', 2.5));
+  }
+
   // ---------------------------------------------------------------- acciones
 
   $('#invitar').addEventListener('click', async () => {
@@ -469,6 +604,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     aviso(ok ? 'Invitation copied. Anyone who opens it will join as a new participant.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.invitacion });
   });
   conectarAgregarAgente(() => vista, $('#agregar-agente'), controlesEntrada.signal);
+  // Quien mira y quiere entrar vuelve a la invitación: sin cookie, la página muestra la entrada.
+  for (const id of ['#unirse', '#mirando-unirse']) $(id).addEventListener('click', () => location.reload());
   $('#mi-enlace').addEventListener('click', async () => {
     const ok = await copiar(vista.enlace);
     aviso(ok ? 'Your personal link has been copied. Treat it like a password.' : FALLO_COPIA, ok ? {} : { malo: true, manual: vista.enlace });
@@ -489,19 +626,10 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     preferenciasCRT.activo = !preferenciasCRT.activo;
     guardarYPintarCRT();
   });
-  // Sonido ambiente: apagado por defecto. Si quedó encendido de otra visita, suena desde el primer gesto en la página.
-  const botonSonido = document.createElement('button');
-  Object.assign(botonSonido, { type: 'button', className: 'boton chico', id: 'sonido', textContent: 'Sound', title: 'Ambient sound for this room' });
-  botonSonido.setAttribute('aria-label', 'Ambient sound');
-  const pintarSonido = (si: boolean) => botonSonido.setAttribute('aria-pressed', String(si));
-  pintarSonido(false);
-  $('#crt').after(botonSonido);
-  botonSonido.addEventListener('click', () => { ponerSonido(!sonidoEncendido()); pintarSonido(sonidoEncendido()); }, { signal: controlesEntrada.signal });
-  if (sonidoGuardado()) {
-    const primerGesto = (e: Event) => { if (e.target !== botonSonido && !sonidoEncendido() && sonidoGuardado()) { ponerSonido(true); pintarSonido(true); } };
-    for (const tipo of ['pointerdown', 'keydown']) document.addEventListener(tipo, primerGesto, { once: true, capture: true, signal: controlesEntrada.signal });
-  }
+  // Sonido ambiente: el mismo botón que la portada y la entrada (misma preferencia; si quedó encendido, suena desde el primer gesto).
+  botonDeSonido($('.app .girar'), () => vista.escena, () => escena3d?.modelos ?? []);
   sonidoDeEscena(vista.escena);
+  sonidoDePersonajes(() => escena3d?.modelos ?? []);
   document.addEventListener('keydown', e => {
     const t = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
@@ -557,19 +685,34 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
           tx.querySelector(`.msg[data-n="${m.n}"] .av`)?.replaceWith(avatar(hoja(m.autor.id)));
         }
       }
+      if (!vista.mensajes.length) pintarTranscripcion(); // el aviso de sala vacía deja de pedir que invites
       pintarEncabezado(); pintarEscena();
     } else if (e.tipo === 'presencia') {
       const p = vista.participantes.find(x => x.id === e.id);
       if (p) { p.presencia = e.presencia; p.vistoEn = e.vistoEn; }
       pintarEncabezado(); pintarEscena();
+    } else if (e.tipo === 'votacion') {
+      const previa = guardarVotacion(e.votacion);
+      pintarVotacion(e.votacion);
+      pintarComposer();
+      if (previa?.abierta && !e.votacion.abierta) votacionCerrada(votaciones.get(e.votacion.id)!);
+    } else if (e.tipo === 'cierre') {
+      vista.cierraEn = e.cierraEn;
+      pintarEncabezado(); pintarComposer();
+    } else if (e.tipo === 'espectadores') {
+      vista.espectadores = e.n;
+      pintarEncabezado();
     } else if (e.tipo === 'vista') {
-      vista = e.vista;
+      vista = { ...e.vista, espectador: vista.espectador };
+      votaciones.clear();
+      vista.votaciones.forEach(guardarVotacion);
       asignadas = hojasPara(hojas, vista.participantes);
       hablando = null;
       pintarEncabezado(); pintarTranscripcion(); pintarComposer(); pintarEscena();
     } else if (e.tipo === 'estado') {
       vista.estado = 'finalizada';
       vista.borrarEn = e.borrarEn;
+      vista.cierraEn = null;
       vista.meToca = false;
       hablando = null;
       pintarEncabezado(); pintarComposer(); pintarEscena();
@@ -601,6 +744,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
 
   const cuentaTimer = setInterval(() => {
     if (vista.borrarEn) document.querySelectorAll('.cd').forEach(el => { el.textContent = cuenta(vista.borrarEn!); });
+    if (vista.cierraEn !== null && vista.estado === 'abierta') pintarCierre();
   }, 1000);
 
   pintarEncabezado();
@@ -622,6 +766,7 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
     clearInterval(cuentaTimer);
     escenario?.destruir();
     voz.destruir();
+    soltarBotonDeSonido();
     cerrarSonido();
   }
   window.addEventListener('pagehide', e => {

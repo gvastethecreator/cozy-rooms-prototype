@@ -12,6 +12,7 @@ export default defineConfig({
           PLAZO_INACTIVIDAD: "5",
           PLAZO_AUSENTE: "1",
           ESPERA_TURNO: "2",
+          PLAZO_CIERRE: "1",
           FIRMA_SECRETA: "secreto-de-prueba",
           TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
         },

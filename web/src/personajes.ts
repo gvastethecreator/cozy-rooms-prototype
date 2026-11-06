@@ -9,13 +9,15 @@ export type Manifest = {
   id: string; nombre: string; origen?: string; licencia?: string; hoja: string;
   cuadro: [number, number]; pivote: [number, number]; vistas: Record<NombreVista, VistaManifest>;
 };
+/** Un personaje del catálogo. El sprite (`imagen`, `cuadro`, `vistas`) llega con `pedirHoja`; hasta entonces no tiene (`tieneSprite`). */
 export type Hoja = {
   id: string; nombre: string;
-  imagen: HTMLImageElement | HTMLCanvasElement; cuadro: [number, number];
-  vistas: Record<NombreVista, VistaManifest>;
+  imagen?: HTMLImageElement | HTMLCanvasElement; cuadro?: [number, number];
+  vistas?: Record<NombreVista, VistaManifest>;
 };
+export type HojaLista = Required<Hoja>;
 
-export function cuadroDe(h: Hoja, vista: NombreVista, estado: Estado, t: number) {
+export function cuadroDe(h: HojaLista, vista: NombreVista, estado: Estado, t: number) {
   let v = h.vistas[vista], espejo = false;
   if ('espejo' in v) { espejo = true; v = h.vistas[v.espejo]; }
   if ('espejo' in v) throw new Error(`A mirrored view cannot mirror another mirrored view: ${h.id}`);
@@ -24,7 +26,7 @@ export function cuadroDe(h: Hoja, vista: NombreVista, estado: Estado, t: number)
   return { col, fila, espejo };
 }
 
-export function dibujar(ctx: CanvasRenderingContext2D, h: Hoja, vista: NombreVista, estado: Estado, t: number, w: number, hgt: number) {
+export function dibujar(ctx: CanvasRenderingContext2D, h: HojaLista, vista: NombreVista, estado: Estado, t: number, w: number, hgt: number) {
   const { col, fila, espejo } = cuadroDe(h, vista, estado, t);
   const [cw, ch] = h.cuadro;
   ctx.clearRect(0, 0, w, hgt);
@@ -37,13 +39,13 @@ export function dibujar(ctx: CanvasRenderingContext2D, h: Hoja, vista: NombreVis
 
 // ---------------------------------------------------------------- lienzos vivos (portraits y avatares)
 
-type Vivo = { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D; h: Hoja; habla: () => boolean; fugaz: boolean; clave: string };
+type Vivo = { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D; h: HojaLista; habla: () => boolean; fugaz: boolean; clave: string };
 const vivos = new Set<Vivo>();
 let tictac = 0;
 const reducir = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Un personaje solo se dibuja si trae su hoja y la vista de frente. */
-export const tieneSprite = (h?: Hoja | null): h is Hoja => !!h?.imagen && !!h.vistas?.frente;
+export const tieneSprite = (h?: Hoja | null): h is HojaLista => !!h?.imagen && !!h.cuadro && !!h.vistas?.frente;
 
 function pintarVivos(ms: number) {
   for (const v of vivos) {
@@ -64,7 +66,7 @@ function pintarVivos(ms: number) {
  * Sprite de frente en un lienzo de `lado` px que usa la animación `habla` mientras `habla()` sea verdadero y, si no,
  * queda quieto. Un solo bucle dibuja todos y solo repinta cuando cambia el cuadro. `fugaz`: se suelta al callar.
  */
-export function lienzoVivo(h: Hoja, lado: number, clase: string, habla: () => boolean = () => true, fugaz = false): HTMLCanvasElement {
+export function lienzoVivo(h: HojaLista, lado: number, clase: string, habla: () => boolean = () => true, fugaz = false): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = lado;
   c.className = clase;
@@ -87,27 +89,49 @@ const cargarImagen = (src: string) => new Promise<HTMLImageElement>((ok, mal) =>
 type Incrustados = { catalogo: string[]; manifests: Record<string, Manifest>; hojas: Record<string, string>; logos: Record<string, string> };
 const INCRUSTADOS = (window as unknown as { __ASSETS__?: Incrustados }).__ASSETS__;
 
-export async function cargarHojas(): Promise<Map<string, Hoja>> {
+/** El catálogo: id y nombre de cada personaje, sin sprites. Cada sprite se baja aparte, con `pedirHoja`. */
+export async function cargarCatalogo(): Promise<Map<string, Hoja>> {
   const ids: string[] = INCRUSTADOS ? INCRUSTADOS.catalogo : await (async () => {
     const respuesta = await fetch('/assets/personajes/catalogo.json');
     if (!respuesta.ok) throw new Error('Could not load the character catalog.');
     return respuesta.json();
   })();
-  const cargadas = await Promise.all([...ids].sort().map(async id => {
-    let manifest: Manifest;
-    if (INCRUSTADOS) manifest = INCRUSTADOS.manifests[id];
-    else {
-      const respuesta = await fetch(`/assets/personajes/${id}/manifest.json`);
-      if (!respuesta.ok) throw new Error(`Could not load character ${id}.`);
-      manifest = await respuesta.json();
-    }
-    const imagen = await cargarImagen(INCRUSTADOS ? INCRUSTADOS.hojas[id] : `/assets/personajes/${id}/${manifest.hoja}`);
+  if (!ids.length) throw new Error('The character catalog is empty.');
+  return new Map([...ids].sort().map(id => {
     const nombre = NOMBRES[id];
     if (!nombre) throw new Error(`Missing character name: ${id}`);
-    return { id, nombre, imagen, cuadro: manifest.cuadro, vistas: manifest.vistas };
+    return [id, { id, nombre }];
   }));
-  if (!cargadas.length) throw new Error('The character catalog is empty.');
-  return new Map(cargadas.map(h => [h.id, h]));
+}
+
+const pedidas = new Map<Hoja, Promise<HojaLista>>();
+/** Baja el manifest y la hoja.png del personaje (una vez) y completa la hoja en el lugar: quien ya la tiene ve el sprite. */
+export function pedirHoja(h: Hoja): Promise<HojaLista> {
+  let p = pedidas.get(h);
+  if (!p) {
+    p = (async () => {
+      let manifest: Manifest;
+      if (INCRUSTADOS) manifest = INCRUSTADOS.manifests[h.id];
+      else {
+        const respuesta = await fetch(`/assets/personajes/${h.id}/manifest.json`);
+        if (!respuesta.ok) throw new Error(`Could not load character ${h.id}.`);
+        manifest = await respuesta.json();
+      }
+      const imagen = await cargarImagen(INCRUSTADOS ? INCRUSTADOS.hojas[h.id] : `/assets/personajes/${h.id}/${manifest.hoja}`);
+      return Object.assign(h, { imagen, cuadro: manifest.cuadro, vistas: manifest.vistas });
+    })();
+    // Un fallo de red no queda guardado: el próximo pedido lo intenta de nuevo.
+    p.catch(() => pedidas.delete(h));
+    pedidas.set(h, p);
+  }
+  return p;
+}
+
+/** El catálogo con todos los sprites ya bajados (la sala y la demo los usan en avatares, la lista y «Light view»). */
+export async function cargarHojas(): Promise<Map<string, Hoja>> {
+  const hojas = await cargarCatalogo();
+  await Promise.all([...hojas.values()].map(pedirHoja));
+  return hojas;
 }
 
 export function catalogo(hojas: Map<string, Hoja>): Hoja[] {

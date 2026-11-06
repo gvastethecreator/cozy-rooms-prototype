@@ -267,6 +267,9 @@ function base(estado: Estado, t: number, d: Descripcion, semilla: number, estilo
         p.brazo[1] = { alza: 0.8 + 0.15 * Math.sin(t * 1.7), adelante: 0.7 + 0.2 * Math.sin(t * 1.1), codo: 1.5 + 0.25 * Math.sin(t * 2.3), muneca: 0.3 * Math.sin(t * 3.1) };
         p.brazo[0].adelante = 0.08 * Math.sin(t * 1.9);
       }
+      // Con los brazos colgados de la cabeza, la cara queda a la altura de las manos (Clanky, la tostadora, el cubo):
+      // el gesto se abre hacia el costado en vez de ir por delante, que la tapa.
+      if (d.articulaciones.brazoI?.padre === 'cabeza') for (const b of p.brazo) if (b.alza > 0.1) { b.adelante = Math.min(b.adelante, 0.15) - 0.1; b.alza = 0.95 + b.alza * 0.35; b.codo = Math.min(b.codo * 0.5, 0.8); }
     }
   } else if (estado === 'escucha') {
     p.parpado = c.escucha.parpado; p.ceja = c.escucha.ceja;
@@ -305,6 +308,9 @@ function emocionar(tipo: Emocion, f: number, p: Canales, t: number) {
 }
 /** Las reacciones de las rutinas ya mueven el cuerpo; acá solo ponen su cara. */
 const CARA_DE: Partial<Record<Accion, [Emocion, number, number]>> = { reir: ['alegre', 0.1, 0.78], aplaudir: ['alegre', 0.12, 0.8], festejar: ['alegre', 0.1, 0.85], chocar: ['alegre', 0.2, 0.8], sorpresa: ['sorpresa', 0.06, 0.7] };
+
+/** Lo que tarda en desvanecerse una acción cortada a mitad (ver `Animador.saliente`). */
+const SALE = 0.4;
 
 const DURACION: Record<Exclude<Gesto, 'propio'>, number> = { saludar: 1.8, asentir: 1.0, mirar: 2.2 };
 
@@ -377,12 +383,30 @@ export class Animador {
    */
   alcance: { punto: THREE.Vector3; peso: number } | null = null;
   falta = 0;
+  /**
+   * Sin otro alcance: con la mano derecha en la pose del cuadro (antes de moverla), adónde correrla para que no
+   * atraviese la cara, o null. Lo pone `Personaje3D`, que conoce la cara.
+   */
+  apartar: ((mano: THREE.Bone) => { punto: THREE.Vector3; peso: number } | null) | null = null;
+  /** El alcance aplicado, con el peso suavizado: si se corta de golpe (vuelve, se para), la mano baja sin saltar. */
+  private alcanceHecho = { punto: new THREE.Vector3(), peso: 0 };
   /** Brazos de este cuadro, suavizados: una acción que empieza o se corta (de pie, colgar o no) no salta. */
   private brazos: [Lado, Lado] = [lado(), lado()];
   /** Posición de reposo de los huesos sueltos (sin padre), para subir el cuerpo entero (`sube`). */
   private sueltos: { b: THREE.Bone; y: number }[];
   /** La acción en curso (una a la vez), con su duración. */
   accion: { a: Accion; inicio: number; dur: number } | null = null;
+  /**
+   * La acción del cuadro anterior y la que se fue (terminó, se cortó a mitad, la reemplazó otra): se sigue moviendo y
+   * se desvanece en `SALE` s. Sin esto la pose cambia de golpe y el brazo arranca a toda velocidad: en Clanky, de brazos
+   * largos, la mano saltaba al levantarse o al irse de un juego.
+   */
+  private aplicada: { a: Accion; inicio: number; dur: number } | null = null;
+  private saliente: { a: Accion; inicio: number; dur: number; corte: number } | null = null;
+  private saleW = 0;
+  /** Desde cuándo está la acción de ahora y cuánto entró (0 a 1, en `SALE` s). */
+  private entra = 0;
+  private entraW = 1;
   /** De pie: el giro que deja los brazos colgando (hombro y codo) y la rodilla de reposo de cada pierna. */
   private colgar: { brazo: number; alza: number; codo: number; muneca: number }[];
   private rodillas: THREE.Vector3[];
@@ -467,13 +491,33 @@ export class Animador {
     }
     this.gestos = this.gestos.filter(x => t - x.inicio < this.duracion(x.g));
     if (mov) for (const x of this.gestos) gesto(x.g, (t - x.inicio) / this.duracion(x.g), p, this.d);
-    const ac = this.accion;
+    const ac = this.accion, previa = this.aplicada;
+    if (previa !== ac) {
+      if (previa && t >= previa.inicio) this.saliente = { ...previa, corte: t };
+      this.entra = t;
+    }
+    const adapta = FAMILIAS[this.familia].accion;
+    const mover = (x: { a: Accion; inicio: number; dur: number }, q: Canales) => {
+      const antes = adapta && q.brazo.map(b => ({ ...b }));
+      ACCIONES[x.a].mover(Math.min(1, (t - x.inicio) / x.dur), q, t - x.inicio);
+      if (antes) adapta(q, antes);
+    };
+    this.entraW = 1;
     if (ac && t - ac.inicio >= ac.dur) this.accion = null;
     else if (ac && mov && t >= ac.inicio) {
-      const adapta = FAMILIAS[this.familia].accion, antes = adapta && p.brazo.map(b => ({ ...b }));
-      ACCIONES[ac.a].mover((t - ac.inicio) / ac.dur, p, t - ac.inicio);
-      if (antes) adapta(p, antes);
+      // La que empieza también entra de a poco (algunas no tienen su propia entrada suave).
+      this.entraW = suave((t - this.entra) / SALE);
+      if (this.entraW >= 1) mover(ac, p);
+      else { const q = vacios(); sumar(q, p, 1); mover(ac, q); sumar(q, p, -1); sumar(p, q, this.entraW); }
     }
+    this.aplicada = this.accion;
+    const sal = this.saliente;
+    this.saleW = sal && mov && t - sal.corte < SALE ? 1 - suave((t - sal.corte) / SALE) : 0;
+    if (sal && this.saleW > 0) {
+      // p + (con la que sale − p) · peso
+      const q = vacios();
+      sumar(q, p, 1); mover(sal, q); sumar(q, p, -1); sumar(p, q, this.saleW);
+    } else this.saliente = null;
     // La emoción: la pedida con `expresion` o la cara de la reacción en curso.
     this.emocion = null;
     const em = this.emo, u = em ? (t - em.inicio) / em.dur : 2;
@@ -539,7 +583,9 @@ export class Animador {
     const s = this.pie, m = this.marcha, f = Math.sin(this.paso);
     if (s > 0) {
       // Las pinzas del cangrejo no cuelgan: van en alto también de pie.
-      const c = this.familia === 'cangrejo' ? [0, 0] : this.accion ? ACCIONES[this.accion.a].cuelga ?? [1, 1] : [1, 1];
+      const cuelga = (x: { a: Accion } | null) => (x ? ACCIONES[x.a].cuelga ?? [1, 1] : [1, 1]);
+      const ahora = cuelga(this.accion).map(x => 1 + (x - 1) * this.entraW), sale = cuelga(this.saliente);
+      const c = this.familia === 'cangrejo' ? [0, 0] : ahora.map((x, i) => x + (sale[i] - x) * this.saleW);
       p.brazo.forEach((b, i) => { const k = this.colgar[i], w = s * c[i]; b.adelante += k.brazo * w; b.alza += k.alza * w; b.codo += k.codo * w; b.muneca += k.muneca * w; });
     }
     // Su forma de andar, y de levantarse y sentarse (k: 0 sentado y parado, 1 a mitad de camino).
@@ -579,14 +625,15 @@ export class Animador {
     this.brazos.forEach((b, i) => { for (const c of Object.keys(b) as (keyof Lado)[]) b[c] += (p.brazo[i][c] - b[c]) * kb; });
     p.brazo = this.brazos;
     // Brazos colgados de la cabeza (la caja de Clanky): se contragiran para que las manos sigan en las rodillas.
-    const contra = this.d.articulaciones.brazoI?.padre === 'cabeza' ? p.giroCabeza * 0.85 : 0;
+    // Al señalar, esa mano abierta al costado apenas gira: de lleno pasaría por delante de la cara.
+    const enCabeza = this.d.articulaciones.brazoI?.padre === 'cabeza', contra = enCabeza ? p.giroCabeza * 0.85 : 0;
     ([['brazoI', 'antebrazoI', 1, 0], ['brazoD', 'antebrazoD', -1, 1]] as const).forEach(([b, a, s, i]) => {
       const l = p.brazo[i];
-      j[b]?.rotation.set(-l.adelante, -contra + (i ? p.apunta : 0), s * l.alza, 'YXZ');
+      j[b]?.rotation.set(-l.adelante, -contra + (i ? p.apunta * (enCabeza ? 0.3 : 1) : 0), s * l.alza, 'YXZ');
       j[a]?.rotation.set(-l.codo, 0, s * l.muneca, 'YXZ');
     });
     if (p.saludo > 0.001) this.saludar(p.saludo, p.agita);
-    this.alcanzar();
+    this.alcanzar(dt);
     // Juntas que siguen un canal: efectos que se prenden, labios que se fruncen, una mandíbula que se desliza.
     this.pl.sigue.forEach(({ hueso, s }, i) => {
       const b = j[hueso], k = s.canal === 'boca' ? p.boca : s.canal === 'parpado' ? p.parpado : s.canal === 'propio' ? p.propio : this.pesos[s.canal];
@@ -626,17 +673,24 @@ export class Animador {
 
   /**
    * La mano derecha a `alcance.punto` con dos huesos (hombro y codo), el codo hacia abajo y afuera, mezclado con la
-   * pose según el peso. Como `saludar`, toma las direcciones de reposo de los huesos.
+   * pose según el peso. Como `saludar`, toma las direcciones de reposo de los huesos. El peso sube como lo pide quien
+   * lo fija, pero baja suave: si la acción se corta (vuelve, se para, la reemplaza otra), la mano no salta.
    */
-  private alcanzar() {
-    const j = this.m.juntas, b = j.brazoD, a = j.antebrazoD, m = j.manoD, x = this.alcance;
+  private alcanzar(dt: number) {
+    const j = this.m.juntas, b = j.brazoD, a = j.antebrazoD, m = j.manoD, h = this.alcanceHecho;
+    let x = this.alcance;
     this.falta = 0;
-    if (!x || !b || !a || !m || !b.parent) return;
+    // Sin otro alcance, la mano no pasa por la cara (ver `apartar`): se mira con la pose ya puesta.
+    if ((!x || x.peso <= 0.001) && this.apartar && m && b?.parent) { b.parent.updateWorldMatrix(true, false); b.updateWorldMatrix(false, true); x = this.apartar(m) ?? x; }
+    const pide = x ? x.peso : 0;
+    if (x) h.punto.copy(x.punto);
+    h.peso = pide >= h.peso || dt <= 0 ? pide : h.peso + (pide - h.peso) * Math.min(1, dt * 12); // dt 0: movimiento reducido
+    if (!b || !a || !m || !b.parent || (!x && h.peso <= 0.001)) return;
     b.parent.updateWorldMatrix(true, false);
-    const meta = b.parent.worldToLocal(T.r.copy(x.punto)), l1 = a.position.length(), l2 = m.position.length();
+    const meta = b.parent.worldToLocal(T.r.copy(h.punto)), l1 = a.position.length(), l2 = m.position.length();
     const D = T.dir.subVectors(meta, b.position), d = D.length();
-    this.falta = (d - (l1 + l2) * 0.96) * b.parent.getWorldScale(T.s).x;
-    if (x.peso <= 0.001 || d < 1e-5) return;
+    if (x && x === this.alcance) this.falta = (d - (l1 + l2) * 0.96) * b.parent.getWorldScale(T.s).x;
+    if (h.peso <= 0.001 || d < 1e-5) return;
     D.divideScalar(d);
     const dd = THREE.MathUtils.clamp(d, Math.abs(l1 - l2) + 1e-4, (l1 + l2) * 0.999);
     const cos = THREE.MathUtils.clamp((l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd), -1, 1);
@@ -644,9 +698,9 @@ export class Animador {
     polo.addScaledVector(D, -polo.dot(D)).normalize();
     const brazo = T.u.copy(D).multiplyScalar(cos).addScaledVector(polo, Math.sqrt(1 - cos * cos));
     const antebrazo = T.f.copy(b.position).addScaledVector(brazo, l1).sub(meta).negate().normalize();
-    b.quaternion.slerp(T.q.setFromUnitVectors(T.e1.copy(a.position).normalize(), brazo), x.peso);
+    b.quaternion.slerp(T.q.setFromUnitVectors(T.e1.copy(a.position).normalize(), brazo), h.peso);
     antebrazo.applyQuaternion(T.qi.copy(b.quaternion).invert());
-    a.quaternion.slerp(T.q.setFromUnitVectors(T.e1.copy(m.position).normalize(), antebrazo), x.peso);
+    a.quaternion.slerp(T.q.setFromUnitVectors(T.e1.copy(m.position).normalize(), antebrazo), h.peso);
   }
 
   /** Movimiento secundario: cada hueso de la cadena se dobla un poco más que el anterior. */

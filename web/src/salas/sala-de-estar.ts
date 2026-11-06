@@ -8,7 +8,7 @@ import {
   ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, particulas, pecera, reloj, textura, vapor, ventana,
   type Sala,
 } from './comun';
-import { GIROS, marcoDe, pantalla } from './piezas';
+import { GIROS, detallesEnAsientos, marcoDe, pantalla } from './piezas';
 
 const MADERA = '#8e5a3a', MADERA_OSC = '#6b3f2c', MADERA_CLARA = '#b07a4c', CREMA = '#f0d9b5', VINO = '#8f3340', MOSTAZA = '#c9932f';
 const VERDE = '#3f6b55', VERDE_OSC = '#2f4a3f', VERDE_CLARO = '#6c9a72', AZUL = '#46608a', ROJO = '#c4584f', NOCHE = '#2a1c26';
@@ -88,7 +88,7 @@ export function salaDeEstar(): Sala {
   const asa = fino(k.caja(tetera, 0.04, 0.13, 0.03, '#fff3d6', -0.16, 0.04, 0));
   asa.rotation.z = 0.15;
   fino(k.cil(tetera, 0.141, 0.121, 0.035, ROJO, 0, 0.07, 0, 12));
-  vapor(k, k.grupo, -0.25, 0.62, 0.12, 7);
+  vapor(k, k.grupo, -0.25, 0.62, 0.12, 5);
   for (const [x, z, c] of [[0.1, 0.3, AZUL], [-0.15, -0.3, VERDE_CLARO]] as const) {
     fino(k.cil(k.grupo, 0.1, 0.1, 0.015, '#fff3d6', x, y0, z, 10));
     fino(k.cil(k.grupo, 0.055, 0.045, 0.09, c, x, y0 + 0.015, z, 10));
@@ -129,22 +129,47 @@ export function salaDeEstar(): Sala {
   k.caja(k.grupo, 0.4, 0.05, 1.0, manta, 3.57, 0.84, -3.3);
   k.caja(k.grupo, 0.05, 0.5, 0.9, manta, 3.76, 0.36, -3.3);
 
-  // Sillones al este y al oeste con cojín y almohadón.
+  // Sillones al este y al oeste con cojín y almohadón. Respaldo y brazos bajos y redondeados (un rollo arriba): desde
+  // la vista de atrás, uno alto tapaba a quien estaba sentado y solo se le veía la cabeza.
+  const rollo = (largo: number, radio: number, x: number, y: number, z: number, eje: 'x' | 'z') => {
+    const c = k.cil(k.grupo, radio, radio, largo, '#5c1f2b', 0, 0, 0, 10);
+    c.rotation[eje === 'x' ? 'z' : 'x'] = Math.PI / 2; c.position.set(x, y, z);
+  };
   for (const lado of [-1, 1]) {
     const x = lado * 3.2;
     k.caja(k.grupo, 1.05, 0.38, 1.05, VINO, x, 0.1, 0);
-    k.caja(k.grupo, 0.2, 0.84, 1.05, '#5c1f2b', x + lado * 0.45, 0.28, 0);
-    k.caja(k.grupo, 1.05, 0.66, 0.22, '#5c1f2b', x, 0.1, -0.55);
-    k.caja(k.grupo, 1.05, 0.66, 0.22, '#5c1f2b', x, 0.1, 0.55);
+    k.caja(k.grupo, 0.2, 0.52, 1.05, '#5c1f2b', x + lado * 0.45, 0.28, 0);
+    rollo(1.05, 0.1, x + lado * 0.45, 0.8, 0, 'z');
+    for (const z of [-0.55, 0.55]) {
+      k.caja(k.grupo, 1.05, 0.48, 0.22, '#5c1f2b', x, 0.1, z);
+      rollo(1.05, 0.11, x, 0.58, z, 'x');
+    }
     for (const z of [-0.45, 0.45]) for (const dx of [-0.42, 0.42]) k.caja(k.grupo, 0.08, 0.1, 0.08, NOCHE, x + dx, 0, z);
     k.caja(k.grupo, 0.8, 0.12, 0.86, ROJO, x, 0.48, 0);
     fino(k.caja(k.grupo, 0.12, 0.3, 0.32, lado < 0 ? MOSTAZA : CREMA, x + lado * 0.3, 0.6, lado * 0.26, 0.2)).rotation.z = lado * 0.25;
   }
-  // Pufs al sur, capitoneados.
+  // Pufs al sur, capitoneados: cuerpo de tela con trama, cordón en los dos bordes, tapa abombada y botones hundidos
+  // (lisos parecían tachos).
+  const tela = (base: string, hilo: string) => new THREE.MeshLambertMaterial({ map: textura(8, 8, g => {
+    g.fillStyle = base; g.fillRect(0, 0, 8, 8);
+    g.fillStyle = hilo; for (let i = 0; i < 8; i += 2) g.fillRect(i, 0, 1, 8);
+    g.fillStyle = 'rgba(60,30,10,0.06)'; for (let j = 1; j < 8; j += 4) g.fillRect(0, j, 8, 1);
+  }, [8, 3]) });
+  const telaPuf = tela(MOSTAZA, '#cf9a38'), tapaPuf = tela('#e0aa40', '#e6b44e');
+  const cordon = k.mat('#9a6a22'), boton = k.mat('#7a4e18');
+  const domo = new THREE.SphereGeometry(0.4, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2);
   for (const x of [-2.3, 0, 2.3]) {
-    k.cil(k.grupo, 0.42, 0.44, 0.42, MOSTAZA, x, 0.02, 3.2, 12);
-    k.cil(k.grupo, 0.36, 0.42, 0.04, '#ffd36b', x, 0.44, 3.2, 12);
-    for (let i = 0; i < 6; i++) fino(k.cil(k.grupo, 0.035, 0.035, 0.02, '#a8782a', x + Math.sin(i) * 0.3, 0.4, 3.2 + Math.cos(i) * 0.3, 5)).rotation.x = Math.cos(i) * 0.2;
+    k.cil(k.grupo, 0.4, 0.42, 0.37, telaPuf, x, 0.02, 3.2, 16);
+    for (const [r, y] of [[0.42, 0.05], [0.402, 0.39]] as const) {
+      const c = new THREE.Mesh(new THREE.TorusGeometry(r, 0.022, 5, 20), cordon);
+      c.rotation.x = Math.PI / 2; c.position.set(x, y, 3.2); k.grupo.add(fino(c));
+    }
+    const tapa = new THREE.Mesh(domo, tapaPuf); tapa.scale.y = 0.22; tapa.position.set(x, 0.39, 3.2); tapa.receiveShadow = true; k.grupo.add(tapa);
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI / 2 + 0.4, d = i < 4 ? 0.21 : 0;
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 4), boton);
+      b.scale.y = 0.6; b.position.set(x + Math.sin(a) * d, 0.39 + 0.088 * Math.sqrt(1 - (d / 0.4) ** 2) - 0.004, 3.2 + Math.cos(a) * d); k.grupo.add(fino(b));
+    }
   }
   // Mesas auxiliares a los lados del sofá: lámpara al oeste, libros y taza al este.
   for (const lado of [-1, 1]) {
@@ -528,9 +553,13 @@ export function salaDeEstar(): Sala {
   halo(k, k.grupo, 0.55, 0.62, -0.25, 0.14, '#ffb050', 0.6, () => vela.f);
   for (const [x, z] of [[-1.05, -4.5], [-0.8, -4.5], [0.95, -4.5]] as const) halo(k, o, x, 1.86, z, 0.1, '#ffb050', 0.5, () => vela.f);
 
-  return k.sala('sala-de-estar', '#170f17', [
+  const asientos = [
     lugar(-2.3, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43), lugar(0, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43), lugar(2.3, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43),
     lugar(-3.2, 0.6, 0, new THREE.Vector2(1, 0), 0.4), lugar(3.2, 0.6, 0, new THREE.Vector2(-1, 0), 0.4),
     lugar(-2.3, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36), lugar(0, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36), lugar(2.3, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36),
-  ]);
+  ];
+  // Asientos vacíos con un detalle (un libro, un abrigo, una taza): se esconde cuando alguien tiene ese asiento.
+  // En el sofá y los pufs, sobre el asiento; en los sillones, también colgado del respaldo.
+  detallesEnAsientos(k, 'sala-de-estar', asientos.map((l, i) => ({ l, respaldo: i === 3 || i === 4 ? [0.45, 0.3] as [number, number] : undefined })));
+  return k.sala('sala-de-estar', '#170f17', asientos);
 }

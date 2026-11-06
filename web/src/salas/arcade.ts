@@ -9,7 +9,7 @@ import {
   ALTO, Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, ventana,
   type Interes, type Sala,
 } from './comun';
-import { GIROS, letrero, marcoDe } from './piezas';
+import { GIROS, detallesEnAsientos, letrero, marcoDe } from './piezas';
 
 const NOCHE = '#1c1a30', PANEL = '#3a3670', ROSA = '#ff5aa0', CIAN = '#5ee8f0', AMBAR = '#ffc050', CREMA = '#f4ecd8';
 const METAL = '#b8bcc8';
@@ -135,6 +135,9 @@ export function arcade(): Sala {
   }), '#20203a', 8);
   const m = k.muros('#5a4a8a', '#2a2850');
   const paredes = { n: marcoDe(m.n, GIROS.n), e: marcoDe(m.e, GIROS.e), s: marcoDe(m.s, GIROS.s), o: marcoDe(m.o, GIROS.o) };
+  // Los mismos marcos en el piso: la base de cada máquina (gabinete, panel con joystick y botones), el mostrador y
+  // los carritos no bajan con su pared; lo alto (pantallas, marquesinas, vitrinas, estantes) sí.
+  const suelo = { n: marcoDe(k.grupo, GIROS.n), e: marcoDe(k.grupo, GIROS.e), s: marcoDe(k.grupo, GIROS.s), o: marcoDe(k.grupo, GIROS.o) };
   // Pintura violeta con textura de rodillo, friso de paneles, franja ochentosa de tres colores y neón arriba.
   const pintura = new THREE.MeshLambertMaterial({ map: textura(16, 16, g => {
     const rr = azar(3);
@@ -209,21 +212,25 @@ export function arcade(): Sala {
   pantallas.push({ g: lienzoMesa.getContext('2d')!, tex: texMesa, juego: MESA, w: 48, h: 36, fase: 0 });
 
   const COLORES = ['#c0507a', '#3b8ab0', '#d89a40', '#6a5ac0', '#3a9a7a', '#c06040'];
-  const frentes: { x: number; color: string; pared: THREE.Group }[] = [];
+  const frentes: { x: number; color: string; pared: THREE.Group; piso: THREE.Group }[] = [];
   const botonesVivos: THREE.MeshLambertMaterial[] = [];
   const maquinas: Interes[] = [];
   let n = 0;
-  for (const pared of [paredes.n, paredes.o]) for (const x of [-2.8, 0, 2.8]) {
+  for (const [pared, piso] of [[paredes.n, suelo.n], [paredes.o, suelo.o]]) for (const x of [-2.8, 0, 2.8]) {
     const i = n++, color = COLORES[i], W = 0.92;
     const c = new THREE.Group(); c.position.set(x, 0, -4.52); pared.add(c);
+    const cb = new THREE.Group(); cb.position.set(x, 0, -4.52); piso.add(cb);
     maquinas.push(k.punto(pared, x, -4.52, 'manos'));
     // Gabinete: base, panel de control inclinado, cuerpo con pantalla y marquesina iluminada.
-    k.caja(c, W, 0.92, 0.76, color, 0, 0, 0);
-    k.caja(c, W - 0.1, 0.5, 0.02, NOCHE, 0, 0.18, 0.38);
-    for (const dx of [-0.1, 0.1]) fino(k.caja(c, 0.06, 0.1, 0.02, k.mat('#ff9040', 0.9), dx, 0.55, 0.39));
-    const panel = k.caja(c, W + 0.04, 0.1, 0.42, NOCHE, 0, 0.88, 0.2); panel.rotation.x = 0.22;
+    k.caja(cb, W, 0.92, 0.76, color, 0, 0, 0);
+    k.caja(cb, W - 0.1, 0.5, 0.02, NOCHE, 0, 0.18, 0.38);
+    for (const dx of [-0.1, 0.1]) fino(k.caja(cb, 0.06, 0.1, 0.02, k.mat('#ff9040', 0.9), dx, 0.55, 0.39));
+    const panel = k.caja(cb, W + 0.04, 0.1, 0.42, NOCHE, 0, 0.88, 0.2); panel.rotation.x = 0.22;
     k.caja(c, W, 1.08, 0.5, color, 0, 0.92, -0.13);
-    for (const s of [-1, 1]) fino(k.caja(c, 0.02, 1.9, 0.6, COLORES[(i + 2) % 6], s * (W / 2 + 0.005), 0.1, -0.05)).rotation.x = 0.04;
+    for (const s of [-1, 1]) {
+      fino(k.caja(cb, 0.02, 0.9, 0.6, COLORES[(i + 2) % 6], s * (W / 2 + 0.005), 0.1, -0.05));
+      fino(k.caja(c, 0.02, 1.0, 0.6, COLORES[(i + 2) % 6], s * (W / 2 + 0.005), 1.0, -0.05));
+    }
     k.caja(c, W - 0.08, 0.72, 0.04, '#121424', 0, 1.1, 0.12);
     const pantalla = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.5), crearPantalla(32, 24, JUEGOS[i], i * 1.7));
     pantalla.position.set(0, 1.47, 0.145); pantalla.rotation.x = -0.08; c.add(k.vivo(pantalla));
@@ -237,12 +244,12 @@ export function arcade(): Sala {
     const frenteMarquesina = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.06, 0.26), marquesina);
     frenteMarquesina.position.set(0, 2.17, 0.185); c.add(frenteMarquesina);
     // Joystick y botones sobre el panel.
-    fino(k.cil(c, 0.014, 0.014, 0.12, '#2a2a3a', -0.22, 0.95, 0.24, 5));
-    fino(k.cil(c, 0.04, 0.04, 0.04, '#ef7d57', -0.22, 1.07, 0.24, 8));
+    fino(k.cil(cb, 0.014, 0.014, 0.12, '#2a2a3a', -0.22, 0.95, 0.24, 5));
+    fino(k.cil(cb, 0.04, 0.04, 0.04, '#ef7d57', -0.22, 1.07, 0.24, 8));
     const luzBotones = k.mat(['#41a6f6', '#ffcd75', '#a7f070'][i % 3], 0.5);
     botonesVivos.push(luzBotones);
-    for (const [bx, bz] of [[0.05, 0.27], [0.15, 0.25], [0.25, 0.23], [0.1, 0.17], [0.2, 0.15]] as const) fino(k.cil(c, 0.025, 0.025, 0.02, luzBotones, bx, 0.96, bz, 8));
-    frentes.push({ x, color: ['#ff8ac0', '#7ad8ff', '#ffd080', '#c0a0ff', '#80f0c0', '#ffa080'][i], pared });
+    for (const [bx, bz] of [[0.05, 0.27], [0.15, 0.25], [0.25, 0.23], [0.1, 0.17], [0.2, 0.15]] as const) fino(k.cil(cb, 0.025, 0.025, 0.02, luzBotones, bx, 0.96, bz, 8));
+    frentes.push({ x, color: ['#ff8ac0', '#7ad8ff', '#ffd080', '#c0a0ff', '#80f0c0', '#ffa080'][i], pared, piso });
   }
 
   // ---------------------------------------------------------------- norte y oeste: letreros sobre las máquinas
@@ -259,16 +266,16 @@ export function arcade(): Sala {
 
   // ---------------------------------------------------------------- este: peluches, fichas y pochoclo
 
-  const e = paredes.e;
+  const e = paredes.e, eb = suelo.e;
   // Máquina de peluches: base rosa, vitrina de vidrio con la pila de premios y una garra que busca.
   const XG = -2.6, ZG = -4.45;
   const peluchera = k.punto(e, XG, ZG, 'manos', 0.75); // al frente de la vitrina
   k.bebida = 'vaso';
-  k.caja(e, 1.0, 0.9, 0.9, '#d05a90', XG, 0, ZG);
-  fino(k.caja(e, 0.3, 0.3, 0.02, NOCHE, XG + 0.25, 0.3, ZG + 0.46));
-  fino(k.caja(e, 0.24, 0.06, 0.12, '#2a2a3a', XG - 0.2, 0.9, ZG + 0.4));
-  fino(k.cil(e, 0.03, 0.03, 0.04, '#ef7d57', XG - 0.25, 0.96, ZG + 0.4, 8));
-  fino(k.cil(e, 0.025, 0.025, 0.02, k.mat('#a7f070', 0.8), XG - 0.12, 0.96, ZG + 0.4, 8));
+  k.caja(eb, 1.0, 0.9, 0.9, '#d05a90', XG, 0, ZG);
+  fino(k.caja(eb, 0.3, 0.3, 0.02, NOCHE, XG + 0.25, 0.3, ZG + 0.46));
+  fino(k.caja(eb, 0.24, 0.06, 0.12, '#2a2a3a', XG - 0.2, 0.9, ZG + 0.4));
+  fino(k.cil(eb, 0.03, 0.03, 0.04, '#ef7d57', XG - 0.25, 0.96, ZG + 0.4, 8));
+  fino(k.cil(eb, 0.025, 0.025, 0.02, k.mat('#a7f070', 0.8), XG - 0.12, 0.96, ZG + 0.4, 8));
   for (const dx of [-0.48, 0.48]) for (const dz of [-0.43, 0.43]) k.caja(e, 0.05, 1.12, 0.05, METAL, XG + dx, 0.9, ZG + dz);
   const vidrio = new THREE.MeshBasicMaterial({ color: '#d8f0ff', transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
   for (const [w, x, z, ry] of [[0.92, 0, 0.44, 0], [0.82, 0.47, 0, Math.PI / 2], [0.82, -0.47, 0, Math.PI / 2]] as const) {
@@ -281,8 +288,8 @@ export function arcade(): Sala {
   const rp = azar(17);
   for (let i = 0; i < 16; i++) {
     const x = XG + (rp() - 0.5) * 0.7, z = ZG + (rp() - 0.5) * 0.6, y = 0.9 + (i > 9 ? 0.12 : 0), c = PELUCHE[i % PELUCHE.length];
-    fino(k.caja(e, 0.15, 0.13, 0.13, c, x, y, z, rp() * 3));
-    fino(k.caja(e, 0.04, 0.04, 0.03, c, x - 0.04, y + 0.13, z, 0)); fino(k.caja(e, 0.04, 0.04, 0.03, c, x + 0.04, y + 0.13, z, 0));
+    fino(k.caja(eb, 0.15, 0.13, 0.13, c, x, y, z, rp() * 3));
+    fino(k.caja(eb, 0.04, 0.04, 0.03, c, x - 0.04, y + 0.13, z, 0)); fino(k.caja(eb, 0.04, 0.04, 0.03, c, x + 0.04, y + 0.13, z, 0));
   }
   fino(k.caja(e, 0.26, 0.4, 0.26, '#e8e0f0', XG + 0.3, 0.9, ZG + 0.25));
   const garra = k.vivo(new THREE.Group()); e.add(garra);
@@ -296,7 +303,8 @@ export function arcade(): Sala {
   });
   // Cambiador de fichas con visor y bandeja, y un rayo de neón arriba.
   const XF = 0.4;
-  k.caja(e, 0.62, 1.55, 0.45, '#3b8ab0', XF, 0, -4.76);
+  k.caja(eb, 0.62, 0.95, 0.45, '#3b8ab0', XF, 0, -4.76);
+  k.caja(e, 0.62, 0.6, 0.45, '#3b8ab0', XF, 0.95, -4.76);
   k.caja(e, 0.66, 0.08, 0.49, '#2a5a80', XF, 1.55, -4.76);
   const visorFichas = new THREE.MeshBasicMaterial({ map: textura(24, 10, g => {
     g.fillStyle = '#1a1c2c'; g.fillRect(0, 0, 24, 10);
@@ -305,25 +313,25 @@ export function arcade(): Sala {
     g.fillStyle = '#a7f070'; for (let i = 0; i < 4; i++) g.fillRect(10 + i * 3, 3, 2, 4);
   }) });
   const visor = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.21), visorFichas); visor.position.set(XF, 1.25, -4.53); e.add(visor);
-  fino(k.caja(e, 0.3, 0.12, 0.04, k.mat('#ffd890', 0.5), XF, 0.8, -4.52));
-  k.caja(e, 0.4, 0.06, 0.16, METAL, XF, 0.32, -4.47);
-  for (let i = 0; i < 5; i++) fino(k.cil(e, 0.025, 0.025, 0.008, ficha, XF - 0.1 + i * 0.05, 0.38, -4.46 + Math.sin(i) * 0.03, 8));
+  fino(k.caja(eb, 0.3, 0.12, 0.04, k.mat('#ffd890', 0.5), XF, 0.8, -4.52));
+  k.caja(eb, 0.4, 0.06, 0.16, METAL, XF, 0.32, -4.47);
+  for (let i = 0; i < 5; i++) fino(k.cil(eb, 0.025, 0.025, 0.008, ficha, XF - 0.1 + i * 0.05, 0.38, -4.46 + Math.sin(i) * 0.03, 8));
   k.caja(e, 0.6, 0.6, 0.03, NOCHE, XF, 2.05, -4.98);
   for (const [dx, dy, w, h, rz] of [[0.04, 0.42, 0.06, 0.3, -0.35], [-0.03, 0.27, 0.22, 0.05, 0], [-0.05, 0.08, 0.06, 0.3, -0.35]] as const)
     fino(k.caja(e, w, h, 0.03, neonAmbar, XF + dx, 2.05 + dy, -4.95)).rotation.z = rz;
   // Carrito de pochoclo: ruedas, vitrina con la olla y el pochoclo que salta.
   const XC = 4.0, ZC = -4.55;
-  for (const dx of [-0.3, 0.3]) { const rueda = k.cil(e, 0.14, 0.14, 0.04, NOCHE, 0, 0, 0, 12); rueda.rotation.x = Math.PI / 2; rueda.position.set(XC + dx, 0.14, ZC + 0.32); }
-  k.caja(e, 0.86, 0.78, 0.6, '#c4473f', XC, 0.12, ZC);
-  for (let i = 0; i < 4; i++) fino(k.caja(e, 0.08, 0.6, 0.02, CREMA, XC - 0.3 + i * 0.2, 0.2, ZC + 0.31));
-  k.caja(e, 0.86, 0.04, 0.6, '#d8dce4', XC, 0.9, ZC);
+  for (const dx of [-0.3, 0.3]) { const rueda = k.cil(eb, 0.14, 0.14, 0.04, NOCHE, 0, 0, 0, 12); rueda.rotation.x = Math.PI / 2; rueda.position.set(XC + dx, 0.14, ZC + 0.32); }
+  k.caja(eb, 0.86, 0.78, 0.6, '#c4473f', XC, 0.12, ZC);
+  for (let i = 0; i < 4; i++) fino(k.caja(eb, 0.08, 0.6, 0.02, CREMA, XC - 0.3 + i * 0.2, 0.2, ZC + 0.31));
+  k.caja(eb, 0.86, 0.04, 0.6, '#d8dce4', XC, 0.9, ZC);
   for (const dx of [-0.41, 0.41]) for (const dz of [-0.28, 0.28]) fino(k.caja(e, 0.03, 0.62, 0.03, '#d8dce4', XC + dx, 0.94, ZC + dz));
   const vitrina = new THREE.MeshBasicMaterial({ color: '#fff4d8', transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
   for (const [w, x, z, ry] of [[0.8, 0, 0.29, 0], [0.56, 0.42, 0, Math.PI / 2], [0.56, -0.42, 0, Math.PI / 2]] as const) {
     const v = k.efecto(new THREE.Mesh(new THREE.PlaneGeometry(w, 0.6), vitrina)); v.position.set(XC + x, 1.24, ZC + z); v.rotation.y = ry; e.add(v);
   }
   const pochoclo = k.mat('#fff0c0', 0.25);
-  for (let i = 0; i < 14; i++) fino(k.caja(e, 0.07, 0.06, 0.07, i % 4 ? pochoclo : '#ffd870', XC - 0.3 + (i % 7) * 0.1, 0.94 + Math.floor(i / 7) * 0.05, ZC - 0.1 + (i % 3) * 0.08, i));
+  for (let i = 0; i < 14; i++) fino(k.caja(eb, 0.07, 0.06, 0.07, i % 4 ? pochoclo : '#ffd870', XC - 0.3 + (i % 7) * 0.1, 0.94 + Math.floor(i / 7) * 0.05, ZC - 0.1 + (i % 3) * 0.08, i));
   k.cil(e, 0.13, 0.11, 0.12, METAL, XC + 0.1, 1.36, ZC, 10);
   fino(k.caja(e, 0.02, 0.18, 0.02, METAL, XC + 0.1, 1.48, ZC));
   k.caja(e, 0.92, 0.06, 0.66, '#c4473f', XC, 1.56, ZC);
@@ -335,11 +343,11 @@ export function arcade(): Sala {
   // tubos de luz al ritmo y la plataforma en el piso (en la sala: se ve aunque la pared baje) con cuatro flechas.
   const XB = -1.0;
   const baile = k.punto(e, XB, -4.53, 'bailar', 0.5);
-  k.caja(e, 0.92, 0.95, 0.46, PANEL, XB, 0, -4.75);
+  k.caja(eb, 0.92, 0.95, 0.46, PANEL, XB, 0, -4.75);
   k.caja(e, 0.92, 1.15, 0.36, '#2a2650', XB, 0.95, -4.8);
   k.caja(e, 0.98, 0.26, 0.5, PANEL, XB, 2.1, -4.76);
   for (const dx of [-0.24, 0.24]) for (const [r, c, z] of [[0.14, NOCHE, -4.51], [0.07, '#5a5680', -4.49]] as const) {
-    const parlante = k.cil(e, r, r, 0.03, c, 0, 0, 0, 12);
+    const parlante = k.cil(eb, r, r, 0.03, c, 0, 0, 0, 12);
     parlante.rotation.x = Math.PI / 2; parlante.position.set(XB + dx, 0.55, z); parlante.castShadow = false;
   }
   let bailando = false;
@@ -388,7 +396,7 @@ export function arcade(): Sala {
 
   // ---------------------------------------------------------------- sur: vidriera, puerta, reloj y premios
 
-  const s = paredes.s;
+  const s = paredes.s, sb = suelo.s;
   ventana(k, s, { x: -2.6, z: -4.99, giro: 0, base: 0.9, ancho: 2.4, alto: 1.6, marco: '#2a2850', paisaje: 'ciudad', haz: 1.2, hojas: [4, 2] });
   // Puerta vidriada con barra antipánico; afuera se ve la hora.
   const XP = -0.4;
@@ -403,10 +411,10 @@ export function arcade(): Sala {
   reloj(k, s, XP, 2.62, -4.99, 0, 0.18, '#f4f4f4', '#2a2850');
   // Mostrador de premios: vitrina con juguetes, estantes de peluches, contador de tickets y letrero.
   const XM = 2.7;
-  k.caja(s, 2.0, 0.85, 0.5, '#3a3670', XM, 0, -4.4);
-  k.caja(s, 2.04, 0.04, 0.54, '#d8dce4', XM, 0.85, -4.4);
-  fino(k.caja(s, 1.9, 0.5, 0.02, k.mat('#fff4e0', 0.5), XM, 0.25, -4.14));
-  for (let i = 0; i < 8; i++) fino(k.caja(s, 0.12, 0.12, 0.1, PELUCHE[i % 6], XM - 0.8 + i * 0.23, 0.38, -4.25, i * 0.4));
+  k.caja(sb, 2.0, 0.85, 0.5, '#3a3670', XM, 0, -4.4);
+  k.caja(sb, 2.04, 0.04, 0.54, '#d8dce4', XM, 0.85, -4.4);
+  fino(k.caja(sb, 1.9, 0.5, 0.02, k.mat('#fff4e0', 0.5), XM, 0.25, -4.14));
+  for (let i = 0; i < 8; i++) fino(k.caja(sb, 0.12, 0.12, 0.1, PELUCHE[i % 6], XM - 0.8 + i * 0.23, 0.38, -4.25, i * 0.4));
   for (let f = 0; f < 3; f++) {
     const y = 1.2 + f * 0.42;
     k.caja(s, 2.0, 0.04, 0.3, '#d8dce4', XM, y, -4.85);
@@ -431,11 +439,11 @@ export function arcade(): Sala {
     });
     texTickets.needsUpdate = true;
   };
-  k.caja(s, 0.42, 0.34, 0.32, '#c4473f', XM + 0.6, 0.89, -4.42);
+  k.caja(sb, 0.42, 0.34, 0.32, '#c4473f', XM + 0.6, 0.89, -4.42);
   const visorTickets = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.12), new THREE.MeshBasicMaterial({ map: texTickets }));
-  visorTickets.position.set(XM + 0.6, 1.12, -4.255); s.add(visorTickets);
-  const tira = k.vivo(fino(k.caja(s, 0.08, 0.004, 0.2, papel, XM + 0.6, 0.95, -4.16)));
-  for (let i = 0; i < 4; i++) fino(k.caja(s, 0.09, 0.006, 0.16, papel, XM - 0.3 + i * 0.03, 0.89 + i * 0.006, -4.3, i * 0.3));
+  visorTickets.position.set(XM + 0.6, 1.12, -4.255); sb.add(visorTickets);
+  const tira = k.vivo(fino(k.caja(sb, 0.08, 0.004, 0.2, papel, XM + 0.6, 0.95, -4.16)));
+  for (let i = 0; i < 4; i++) fino(k.caja(sb, 0.09, 0.006, 0.16, papel, XM - 0.3 + i * 0.03, 0.89 + i * 0.006, -4.3, i * 0.3));
 
   // Hockey de aire bajo la vidriera, para dos: superficie con agujeritos, arcos en las puntas, baranda de neón,
   // disco y dos mazos. Está en la sala (no en la pared): se ve en las cuatro vistas, con o sin la pared baja.
@@ -534,7 +542,7 @@ export function arcade(): Sala {
   const peluches = luz.practica('#ffd0e8', 1, 0, 2, 0, { deDia: 1, emisivos: [marquesinaPeluches, luzPochoclo], falsa: true });
   frentes.forEach((f, i) => {
     const fila = i < 3 ? filaN : filaO;
-    charco(k, f.pared, f.x, 0.012, -3.4, 1.4, 1.5, f.color, 0.3, () => fila.f);
+    charco(k, f.piso, f.x, 0.012, -3.4, 1.4, 1.5, f.color, 0.3, () => fila.f);
     halo(k, f.pared, f.x, 1.47, -4.2, 0.5, f.color, 0.18, () => fila.f);
   });
   charco(k, k.grupo, 0, 0.775, 0, 3.0, 2.6, '#7ab8ff', 0.18, () => mesa.f);
@@ -542,14 +550,14 @@ export function arcade(): Sala {
   // Luz de la mesa en las caras: un halo frío entre cada silla y la pantalla. Solo tiñe a quien la mira
   // de frente a la cámara; a quien está de espaldas lo tapa su propio cuerpo.
   for (const { pos } of asientos) halo(k, k.grupo, pos.x * 0.86, 1.08, pos.z * 0.86, 0.32, '#8ad0ff', 0.16, () => mesa.f);
-  charco(k, e, XG, 0.012, -3.7, 1.4, 1.2, '#ff9ad0', 0.26, () => peluches.f);
+  charco(k, eb, XG, 0.012, -3.7, 1.4, 1.2, '#ff9ad0', 0.26, () => peluches.f);
   halo(k, e, XG, 1.5, -4.3, 0.55, '#ffc0e0', 0.2, () => peluches.f);
-  charco(k, e, XC, 0.012, -3.9, 1.1, 1.0, '#fff0b0', 0.22, () => peluches.f);
+  charco(k, eb, XC, 0.012, -3.9, 1.1, 1.0, '#fff0b0', 0.22, () => peluches.f);
   halo(k, e, XC, 1.3, -4.4, 0.4, '#fff0b0', 0.25, () => peluches.f);
   halo(k, paredes.n, -1.4, 2.6, -4.85, 0.7, ROSA, 0.22, () => neones.f);
   halo(k, paredes.o, 1.4, 2.6, -4.85, 0.6, CIAN, 0.22, () => neones.f);
   halo(k, s, XM, 2.75, -4.85, 0.55, CIAN, 0.2, () => neones.f);
-  charco(k, s, XM, 0.012, -3.7, 2.2, 1.0, '#fff4e0', 0.18, () => peluches.f);
+  charco(k, sb, XM, 0.012, -3.7, 2.2, 1.0, '#fff4e0', 0.18, () => peluches.f);
 
   // ---------------------------------------------------------------- partículas
 
@@ -627,5 +635,7 @@ export function arcade(): Sala {
     dedos.forEach(d => { d.rotation.z = cierra; });
   });
 
+  // Asientos vacíos con un detalle (un libro, un abrigo, una taza): se esconde cuando alguien tiene ese asiento.
+  detallesEnAsientos(k, 'arcade', asientos.map(l => ({ l, respaldo: [0.4, 0.26], mesa: [1.4, 0.76] })));
   return k.sala('arcade', '#141428', asientos);
 }

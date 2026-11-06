@@ -246,10 +246,21 @@ export class Grilla {
 // ---------------------------------------------------------------- director
 
 const RAPIDO = new URLSearchParams(location.search).get('rutinas') === 'rapido';
+/**
+ * `aviva`: siempre algo en marcha. A los [0] s sin nadie de pie ni nada que se vea, uno sentado hace algo vistoso; a
+ * los [1] s sin que se levante nadie, sale uno (ver `avivar`).
+ */
 const RITMO = {
-  rapido: { sentada: 4, pSentada: 0.9, salida: 6, pSalida: 0.6, espera: 6, quieto: 3, estar: [3, 5], juego: 4, pJuego: 0.95, jugar: [4, 6], visita: 8, pVisita: 0.95, visitar: [6, 8], pTercero: 1 },
-  normal: { sentada: 10, pSentada: 0.5, salida: 50, pSalida: 0.1, espera: 180, quieto: 20, estar: [4, 8], juego: 70, pJuego: 0.4, jugar: [12, 20], visita: 90, pVisita: 0.3, visitar: [10, 16], pTercero: 0.4 },
+  rapido: { sentada: 4, pSentada: 0.9, salida: 6, pSalida: 0.6, espera: 6, quieto: 3, estar: [3, 5], juego: 4, pJuego: 0.95, jugar: [4, 6], visita: 8, pVisita: 0.95, visitar: [6, 8], pTercero: 1, aviva: [2, 5] },
+  normal: { sentada: 10, pSentada: 0.5, salida: 50, pSalida: 0.1, espera: 180, quieto: 20, estar: [4, 8], juego: 70, pJuego: 0.4, jugar: [12, 20], visita: 90, pVisita: 0.3, visitar: [10, 16], pTercero: 0.4, aviva: [6, 30] },
 };
+/**
+ * Con menos de cuatro en la sala (el que la creó, esperando a los demás), cada uno hace más cosas: con el ritmo de
+ * siempre, uno solo se queda sentado minutos enteros.
+ */
+const POCOS: Partial<typeof RITMO.normal> = { sentada: 6, pSentada: 0.8, salida: 20, pSalida: 0.5, espera: 25, quieto: 6, juego: 30, pJuego: 0.6, visita: 40, pVisita: 0.5, aviva: [5, 20] };
+/** Lo que se ve desde lejos: para que la sala no quede quieta (ver `avivar`). */
+const VISTOSAS: Sentada[] = ['estirarse', 'celular', 'beber', 'comer', 'leer', 'jugar', 'consolita', 'cubo', 'bostezar'];
 /** Largo de un camino. */
 const largo = (c: THREE.Vector2[]) => c.reduce((s, v, i) => s + (i ? v.distanceTo(c[i - 1]) : 0), 0);
 /**
@@ -325,6 +336,8 @@ export class Rutinas {
   private hablaba: Personaje3D | null = null;
   /** Desde cuándo habla quien tiene el turno (reloj). */
   private turnoDesde = 0;
+  /** A quién le habla quien tiene el turno: el mismo durante toda la frase (la cámara toma por encima de su hombro). */
+  private oyenteTurno: { de: Personaje3D; desde: number; a: Personaje3D } | null = null;
   private reacciones: { m: Personaje3D; a: Reaccion | 'asentir'; en: number }[] = [];
   private saludos = new Map<string, number>();
   /** Desde cuándo espera cada uno que anda frenado (para destrabar a dos que se esperan en un pasillo). */
@@ -362,10 +375,16 @@ export class Rutinas {
   get dePie() { return this.actores.some(a => a.modelo.levantado); }
 
   private T: typeof RITMO.normal;
+  /** El ritmo con muchos y con pocos (ver `POCOS`; con rutinas rápidas, el mismo). */
+  private ritmos: [typeof RITMO.normal, typeof RITMO.normal];
+  /** Desde cuándo nadie anda de pie y desde cuándo nadie hace nada que se vea (reloj; ver `avivar`). */
+  private quietos = { pie: Date.now() / 1000, vistoso: Date.now() / 1000 };
 
   /** `rapido`: todo pasa mucho más seguido (la portada; también `?rutinas=rapido`). */
   constructor(private sala: Sala, private rapido = RAPIDO) {
-    this.T = RITMO[rapido ? 'rapido' : 'normal'];
+    const base = RITMO[rapido ? 'rapido' : 'normal'];
+    this.ritmos = [base, rapido ? base : { ...base, ...POCOS }];
+    this.T = base;
     // Para revisar desde afuera (scripts del banco): la grilla, los puntos y dónde está cada uno.
     if (RAPIDO) (globalThis as { __rutinas?: Rutinas }).__rutinas = this;
   }
@@ -392,6 +411,10 @@ export class Rutinas {
   cuadro(actores: Actor[], t: number, mov: boolean, poco: boolean, fin: boolean) {
     const reloj = Date.now() / 1000;
     this.actores = actores;
+    // Los asientos con dueño (aunque ande de pie): la sala esconde el detalle que deja en los vacíos.
+    this.sala.ocupados.clear();
+    for (const { modelo } of actores) if (modelo.lugar) this.sala.ocupados.add(modelo.lugar);
+    this.T = this.ritmos[actores.length < 4 ? 1 : 0];
     for (const m of this.agendas.keys()) if (!actores.some(a => a.modelo === m)) this.agendas.delete(m);
     for (const { modelo: m } of actores) if (!this.agendas.has(m)) this.agendas.set(m, { ventana: -1, sentada: null, ventanaSalida: -1, salida: null, ultima: -Infinity });
     for (const { modelo } of actores) { modelo.dirigido = true; modelo.pausa = false; modelo.con = []; modelo.oyente = null; }
@@ -410,19 +433,19 @@ export class Rutinas {
     const g = this.grilla ??= new Grilla(this.sala), lista = g.avanzar(3);
     this.seguirPareja(actores, t);
     this.seguirVisita(actores, t);
-    this.miradas(actores, reloj);
+    this.miradas(actores);
     this.caras = this.caras.filter(c => { if (t < c.en) return true; expresar(c.m, c.e, c.s); return false; });
     for (const m of this.en.keys()) if (m.sentado) this.en.delete(m);
     for (const p of this.sala.interes) if (!p.par) p.uso = 0;
     for (const [m, p] of this.en) if (!p.par && m.etapa === 'hacer') p.uso++;
-    if (lista && !fin && !poco && actores.length >= 4) this.juntar(actores, fuera.length, reloj, t);
+    if (lista && !fin && !poco && actores.length >= 2) this.juntar(actores, fuera.length, reloj, t);
     // La pareja cuenta entera como de pie desde que sale el primero (el segundo sale un poco después).
     if (this.pareja) for (const m of this.pareja.quienes) if (!fuera.some(x => x.modelo === m)) fuera.push({ modelo: m, estado: 'quieto' });
     // Quien está sentado en el sofá al lado de otro no cuenta como de pie.
-    if (lista && !fin && !poco && actores.length >= 5) this.sumarTercero(actores, fuera.filter(a => !a.modelo.enPrestado).length, reloj, t);
+    if (lista && !fin && !poco && actores.length >= 3) this.sumarTercero(actores, fuera.filter(a => !a.modelo.enPrestado).length, reloj, t);
     // Un juego con público que todavía no tiene su tercero le guarda el lugar: nadie más sale solo ni de visita.
     const par = this.pareja, guarda = !!par && !!par.puestos[0].publico && !par.tercero && par.fase !== 'cierre';
-    if (lista && !fin && !poco && actores.length >= 3 && fuera.length < (this.pareja ? 3 : max) && !guarda) {
+    if (lista && !fin && !poco && actores.length >= 2 && fuera.length < (this.pareja ? 3 : max) && !guarda) {
       const v = this.visitar(actores, fuera.map(a => a.modelo), reloj, t);
       if (v) fuera.push({ modelo: v, estado: 'quieto' });
     }
@@ -464,6 +487,30 @@ export class Rutinas {
         }
       }
     }
+    if (!fin) this.avivar(actores, fuera.length > 0, reloj, t, lista && !guarda);
+  }
+
+  /**
+   * Siempre algo en marcha (ver `RITMO.aviva`): si nadie anda de pie y nadie hace nada que se vea (hablar cuenta), uno
+   * de los sentados hace algo vistoso; si sigue sin levantarse nadie, sale el que lleva más tiempo sentado.
+   */
+  private avivar(actores: Actor[], alguienDePie: boolean, reloj: number, t: number, puedeSalir: boolean) {
+    const q = this.quietos;
+    if (alguienDePie || this.pareja || this.visita) { q.pie = q.vistoso = reloj; return; }
+    if (actores.some(a => a.estado === 'habla' || VISTOSAS.includes(a.modelo.accionActual as Sentada))) q.vistoso = reloj;
+    const sentados = actores.filter(({ modelo: m, estado }) => m.sentado && estado !== 'habla' && estado !== 'ausente' && m.libre(t)).map(a => a.modelo)
+      .sort((a, b) => (this.agendas.get(a)?.ultima ?? -Infinity) - (this.agendas.get(b)?.ultima ?? -Infinity) || a.semilla - b.semilla);
+    if (!sentados.length) return;
+    if (puedeSalir && reloj - q.pie >= this.T.aviva[1] && reloj - this.desde >= this.T.quieto) {
+      const w = Math.floor(reloj / this.T.salida);
+      for (const m of sentados.slice(0, 3)) if (this.salir(m, w, [], t)) { this.agendas.get(m)!.ultima = reloj; q.pie = q.vistoso = reloj; return; }
+    }
+    if (reloj - q.vistoso < this.T.aviva[0]) return;
+    const m = sentados[Math.floor(azar(Math.floor(reloj), 7, 61) * sentados.length)];
+    const hay = VISTOSAS.filter(a => !ACCIONES[a].objeto || m.tieneMano);
+    const a = hay[Math.floor(azar(m.semilla, Math.floor(reloj), 62) * hay.length)];
+    m.hacer(a, t, null, this.sala.bebida);
+    q.vistoso = reloj;
   }
 
   /** Descansó lo suficiente desde su última salida y la sala ya se asentó. */
@@ -700,10 +747,10 @@ export class Rutinas {
 
   /**
    * Quién mira a quién: los de un encuentro, entre ellos (`Personaje3D.con`); en un juego, solo el que ganó, al otro,
-   * mientras festeja. Quien habla en la ronda le habla a uno de los que escuchan (`oyente`): primero al que tiene más de
-   * frente y después, cada 2,6 s, a otro de los que le quedan a la vista.
+   * mientras festeja. Quien habla en la ronda le habla a uno de los que escuchan (`oyente`): al que tiene más de frente
+   * al empezar la frase, y a ese mismo hasta que termina (salvo que se vaya).
    */
-  private miradas(actores: Actor[], reloj: number) {
+  private miradas(actores: Actor[]) {
     const par = this.pareja;
     if (par && par.fase !== 'ir') {
       if (SIN_CIERRE.includes(par.puestos[0].accion) && par.puestos[0].accion !== 'pizarra') {
@@ -722,8 +769,9 @@ export class Rutinas {
     const oyen = actores.filter(a => a.modelo !== h && a.estado !== 'ausente').map(a => a.modelo).sort((a, b) => frente(a) - frente(b));
     const vista = oyen.filter(m => frente(m) < 1.1);
     const lista = vista.length ? vista : oyen.slice(0, 1);
-    const k = Math.floor((reloj - this.turnoDesde) / 2.6);
-    h.oyente = lista.length ? lista[k ? Math.floor(azar(h.semilla, k, 50) * lista.length) : 0] : null;
+    const t = this.oyenteTurno;
+    if (!t || t.de !== h || t.desde !== this.turnoDesde || !oyen.includes(t.a)) this.oyenteTurno = lista.length ? { de: h, desde: this.turnoDesde, a: lista[0] } : null;
+    h.oyente = this.oyenteTurno?.a ?? null;
   }
 
   /**

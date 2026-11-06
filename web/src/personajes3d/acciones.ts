@@ -43,6 +43,11 @@ type Def = {
    * da un paso hacia el otro lo que le falte al brazo, mientras `cerca` > 0.
    */
   alcanza?: { peso: (u: number, seg: number) => number; cerca: (u: number, seg: number) => number; alto: number; hueco: number };
+  /**
+   * La mano derecha lleva el objeto a la boca (`Personaje3D.aLaBoca`): [peso de 0 a 1, cuánto toca la boca (0: lo
+   * sostiene abajo; 1: el sorbo o el mordisco)].
+   */
+  boca?: (u: number, seg: number) => [number, number];
   /** Los momentos fuertes, en segundos desde que empieza (`dur`: lo que dura esta vez). Para la cámara. */
   picos?: (dur: number) => number[];
   mover: (u: number, p: Canales, seg: number) => void;
@@ -138,7 +143,7 @@ export const ACCIONES: Record<Accion, Def> = {
     const e = env(u, 0, 0.12, 0.9, 1), caida = u < 0.6 ? suave(u / 0.6) : 0.25 + 0.75 * suave((u - 0.68) / 0.3);
     p.parpado = Math.max(p.parpado, e * (u > 0.6 && u < 0.68 ? 0.3 : 1)); p.cabeceo += 0.38 * caida * e; p.ceja -= 0.2 * e; p.respira *= 1 + e;
   } },
-  beber: { dur: 3.4, peso: 3, sutil: true, objeto: 'bebida', cuelga: [1, 0], mover: (u, p, s) => {
+  beber: { dur: 3.4, peso: 3, sutil: true, objeto: 'bebida', cuelga: [1, 0], boca: (u, s) => [env(u, 0, 0.18, 0.82, 1), sorbo(s)], mover: (u, p, s) => {
     const e = env(u, 0, 0.18, 0.82, 1), b = p.brazo[1], k = sorbo(s) * e;
     b.adelante += 0.75 * e; b.codo += 1.0 * e;
     p.cabeceo -= 0.22 * k; p.parpado = Math.max(p.parpado, 0.6 * k);
@@ -158,7 +163,7 @@ export const ACCIONES: Record<Accion, Def> = {
     p.cabeceo -= 0.14 * Math.sin(Math.PI * ((s * 1.5) % 1)) * e;
   } },
   // Muerde una galleta cada 1,8 s y mastica con la boca.
-  comer: { dur: 4.4, peso: 2, objeto: 'galleta', mover: (u, p, s) => {
+  comer: { dur: 4.4, peso: 2, objeto: 'galleta', boca: (u, s) => [env(u, 0, 0.12, 0.88, 1), env((s % 1.8) / 1.8, 0.1, 0.3, 0.45, 0.6)], mover: (u, p, s) => {
     const e = env(u, 0, 0.12, 0.88, 1), b = p.brazo[1], k = env((s % 1.8) / 1.8, 0.1, 0.3, 0.45, 0.6) * e;
     b.adelante += (0.6 + 0.35 * k) * e; b.codo += (0.9 + 0.5 * k) * e;
     p.boca = Math.max(p.boca, k * 0.7 + 0.3 * Math.max(0, Math.sin(s * 11)) * e * (1 - k)); p.cabeceo -= 0.08 * k;
@@ -212,6 +217,9 @@ export const ACCIONES: Record<Accion, Def> = {
     p.brazo.forEach((b, i) => { b.adelante += 0.35 * e; b.muneca += 0.25 * Math.sin(s * 9 + i * 2) * e; b.codo += 0.15 * Math.max(0, Math.sin(s * 4.5 + i * 3)) * e; });
     p.cabeceo += 0.1 * e; p.rebote += 0.006 * Math.abs(Math.sin(s * 4.5)) * e;
   } },
+  // Gramófono: las manos como en `manos` (le da cuerda, acomoda el brazo); cada vez que la púa cae en el disco, un
+  // momento fuerte, y ahí suena (`sonido.ts`).
+  gramofono: { dur: 5, peso: 0, cuelga: [0, 0], picos: cada(2.4, 0.7), mover: (u, p, s) => ACCIONES.manos.mover(u, p, s) },
   alcanzar: { dur: 6, peso: 0, objeto: 'libro', cuelga: [1, 0], ve: [0.4, 0.92], mover: (u, p, s) => {
     const r = env(u, 0, 0.12, 0.32, 0.42); // estira el brazo al estante
     p.brazo[1].adelante += 2.6 * r; p.cabeceo -= 0.3 * r; p.rebote += 0.03 * r;
@@ -307,6 +315,7 @@ export const ACCIONES: Record<Accion, Def> = {
     dur: 5, peso: 0, objeto: 'bebida', cuelga: [1, 0],
     alcanza: { peso: (_u, s) => env(s / 2.4, 0.12, 0.4, 0.58, 0.78), cerca: (_u, s) => env(s / 2.4, 0, 0.3, 0.7, 0.95), alto: 0.08, hueco: 0.075 },
     picos: () => [1.25],
+    boca: (u, s) => [env(u, 0, 0.08, 0.92, 1) * env(s / 2.4, 0.78, 0.95, 9, 10), s > 2.2 ? sorbo(s) : 0],
     mover: (u, p, s) => {
       const e = env(u, 0, 0.08, 0.92, 1), arriba = env(s / 2.4, 0.1, 0.35, 0.6, 0.8), b = p.brazo[1], k = s > 2.2 ? sorbo(s) * e : 0;
       const clin = env(s, 1.1, 1.15, 1.2, 1.35);
@@ -381,6 +390,7 @@ export const ACCIONES: Record<Accion, Def> = {
   // Lo recibe a la mitad (la mano va al vaso) y toma un sorbo.
   recibir: {
     dur: 3, peso: 0, objeto: 'bebida', cuelga: [1, 0], ve: [0.48, 0.92],
+    boca: u => [env(u, 0.68, 0.76, 0.86, 0.98), env(u, 0.7, 0.76, 0.84, 0.9)], // empieza cuando la mano suelta el encuentro
     alcanza: { peso: u => env(u, 0.25, 0.42, 0.52, 0.68), cerca: u => env(u, 0.02, 0.25, 0.62, 0.9), alto: -0.04, hueco: 0.035 },
     picos: d => [0.47 * d],
     mover: (u, p) => {

@@ -9,7 +9,7 @@ import {
   Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
-import { GIROS, bola, hoja, maceta, marcoDe, segmento, type Lado } from './piezas';
+import { GIROS, bola, detallesEnAsientos, hoja, maceta, marcoDe, segmento, type Lado } from './piezas';
 
 const HIERRO = '#3f6a5c', HIERRO_OSC = '#2c4d43', MADERA = '#9a6a42', MADERA_OSC = '#6a4630', MADERA_CLARA = '#c08a58';
 const TERRACOTA = '#c0683f', TIERRA = '#4a3226', PIEDRA = '#b4b09c', PIEDRA_OSC = '#848676', LATON = '#d0a048', CABLE = '#2a2a2a';
@@ -742,5 +742,7 @@ export function invernadero(): Sala {
     hamaca.balanceo = th;
   });
 
+  // Asientos vacíos con un detalle (un libro, un abrigo, una taza): se esconde cuando alguien tiene ese asiento.
+  detallesEnAsientos(k, 'invernadero', asientos.map(l => ({ l, respaldo: [0.4, 0.26] })));
   return k.sala('invernadero', '#172b24', asientos);
 }

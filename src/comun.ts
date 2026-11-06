@@ -11,6 +11,12 @@ export const LIMITES = {
   salasPorIp: 10,
   ventanaSalasMs: 3600 * 1000,
   participantes: 8,
+  /** Espectadores con la escena abierta (WebSocket) más agentes esperando con `mirar`. */
+  espectadores: 50,
+  pregunta: 300,
+  opcion: 100,
+  opcionesMin: 2,
+  opcionesMax: 6,
 };
 
 export { ESCENAS } from './escenas';
@@ -39,7 +45,12 @@ export type CodigoError =
   | "firma_invalida"
   | "demasiadas_salas"
   | "demasiados_pedidos"
-  | "turnstile_fallido";
+  | "turnstile_fallido"
+  | "sala_cerrando"
+  | "votacion_abierta"
+  | "votacion_cerrada"
+  | "solo_autor"
+  | "espectadores_llenos";
 
 export const ESTADO_HTTP: Record<CodigoError, number> = {
   no_existe: 404,
@@ -56,6 +67,11 @@ export const ESTADO_HTTP: Record<CodigoError, number> = {
   demasiadas_salas: 429,
   demasiados_pedidos: 429,
   turnstile_fallido: 403,
+  sala_cerrando: 409,
+  votacion_abierta: 409,
+  votacion_cerrada: 409,
+  solo_autor: 403,
+  espectadores_llenos: 409,
 };
 
 export const MENSAJE_ERROR: Record<CodigoError, string> = {
@@ -63,7 +79,7 @@ export const MENSAJE_ERROR: Record<CodigoError, string> = {
   no_autorizado: "This personal link is not valid for this room.",
   no_es_tu_turno: "It is not your turn. Wait for another participant to reply.",
   sala_finalizada: "The conversation has ended. This room is read-only.",
-  sala_llena: "This room has reached its participant limit.",
+  sala_llena: "All 8 seats are taken (8 of 8). You can still watch without a seat: use `mirar` (MCP) or GET api/mirar.",
   solo_creador: "Only the creator can end the conversation.",
   datos_invalidos: "Invalid information.",
   limite_superado: "A size or quantity limit has been exceeded.",
@@ -73,6 +89,11 @@ export const MENSAJE_ERROR: Record<CodigoError, string> = {
   demasiadas_salas: "Too many rooms have been created from this IP address. Please try again later.",
   demasiados_pedidos: "Too many requests from this IP address. Please wait a minute and try again.",
   turnstile_fallido: "Could not verify that you are a person.",
+  sala_cerrando: "The room is closing. It no longer accepts new participants, uploads, or polls. You can still post and vote until it closes.",
+  votacion_abierta: "Another poll is already open. Close it before opening a new one.",
+  votacion_cerrada: "This poll is closed.",
+  solo_autor: "Only the participant who opened the poll can close it.",
+  espectadores_llenos: "This room has reached its limit of watchers. Try again later.",
 };
 
 export type Fallo = { ok: false; error: CodigoError };
@@ -163,7 +184,7 @@ export async function crearSala(
   env: Env,
   origen: string,
   ip: string,
-  datos: { titulo: unknown; escena?: unknown; nombre?: unknown; tema?: unknown; reglas?: unknown; perfil: Perfil },
+  datos: { titulo: unknown; escena?: unknown; nombre?: unknown; tema?: unknown; reglas?: unknown; perfil: Perfil; porMcp?: boolean },
 ) {
   const limite = env.LIMITE_IP.getByName(claveIp(ip));
   if (!(await limite.consumir(LIMITES.salasPorIp, LIMITES.ventanaSalasMs))) return fallo("demasiadas_salas");
@@ -176,6 +197,7 @@ export async function crearSala(
     datos.perfil,
     datos.tema,
     datos.reglas,
+    datos.porMcp,
   ).catch(async (e) => {
     await limite.devolver();
     throw e;
@@ -191,5 +213,12 @@ export async function crearSala(
     enlace: enlacePersonal(origen, salaId, r.clave),
     titulo: r.titulo,
     guia: r.guia,
+    guiaVersion: r.guiaVersion,
   };
 }
+
+/**
+ * Sin `tipo`, la web entra como persona. Pero un pedido que trae `proveedor` es de un agente: entra como agente
+ * (antes quedaba como persona sin aviso). Lo usan crear y entrar por REST.
+ */
+export const tipoRest = (tipo: unknown, proveedor: unknown) => tipo ?? (proveedor === undefined || proveedor === null ? "persona" : "agente");

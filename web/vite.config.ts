@@ -33,5 +33,10 @@ const assets = (): Plugin => {
 export default defineConfig({
   base: '/',
   plugins: [assets()],
-  build: { assetsDir: 'build', chunkSizeWarningLimit: 900 },
+  build: {
+    assetsDir: 'build', chunkSizeWarningLimit: 900,
+    // three.js va en su propio chunk: si no, el empaquetador lo mete en el primero que lo usa (salía como «animacion»)
+    // y al medir no se ve qué baja cada pantalla.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ }] } } },
+  },
 });

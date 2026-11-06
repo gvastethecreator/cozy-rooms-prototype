@@ -9,7 +9,7 @@ import {
   ALTO, Kit, Luces, azar, charco, fino, halo, lugar, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
-import { GIROS, marcoDe, pantalla } from './piezas';
+import { GIROS, detallesEnAsientos, dorso, marcoDe, pantalla } from './piezas';
 import { PINGPONG } from '../personajes3d/acciones';
 
 const BLANCO = '#eef1f3', PAPEL = '#fbfaf5', GRIS = '#a7b4c4', GRIS_OSC = '#7a8ba2', PIZARRA = '#55667d', TINTA = '#3a4a5e';
@@ -35,6 +35,9 @@ export function oficina(): Sala {
   }), '#3a4552', 28);
   const m = k.muros('#d6dade', '#4a5a6e');
   const n = marcoDe(m.n, GIROS.n), e = marcoDe(m.e, GIROS.e), s = marcoDe(m.s, GIROS.s), o = marcoDe(m.o, GIROS.o);
+  // Los mismos marcos en el piso: lo bajo (la cocina, el escritorio, los muebles de la tele y la impresora, la jardinera)
+  // no baja con su pared; lo alto (alacenas, lockers, pizarra, corcho) sí. Así el frente de la vista no queda vacío.
+  const nb = marcoDe(k.grupo, GIROS.n), eb = marcoDe(k.grupo, GIROS.e), sb = marcoDe(k.grupo, GIROS.s), ob = marcoDe(k.grupo, GIROS.o);
 
   // Norte: ladrillo a la vista. Las otras tres: pintura cálida sobre un friso petróleo con moldura.
   const ladrillo = new THREE.MeshLambertMaterial({ map: textura(32, 32, g => {
@@ -53,7 +56,8 @@ export function oficina(): Sala {
     fino(k.caja(lado, 10, 0.05, 0.04, BLANCO, 0, 0.93, -4.97));
   }
 
-  // Alfombra de placas modulares bajo la mesa y las sillas, con el pelo en direcciones cruzadas.
+  // Alfombra de placas modulares bajo la mesa y las sillas, con el pelo en direcciones cruzadas. Termina antes del ping
+  // pong (z = 3,05): la mesa no queda mitad sobre la alfombra y mitad sobre el cemento.
   const alfombra = new THREE.MeshLambertMaterial({ map: textura(96, 96, g => {
     const r = azar(13);
     for (let ty = 0; ty < 12; ty++) for (let tx = 0; tx < 12; tx++) {
@@ -64,7 +68,7 @@ export function oficina(): Sala {
     }
     g.fillStyle = '#44587a'; g.fillRect(0, 0, 96, 2); g.fillRect(0, 94, 96, 2); g.fillRect(0, 0, 2, 96); g.fillRect(94, 0, 2, 96);
   }) });
-  k.caja(k.grupo, 7.9, 0.022, 7.9, alfombra, 0, 0, 0).castShadow = false;
+  k.caja(k.grupo, 7.9, 0.022, 7.0, alfombra, 0, 0, -0.45).castShadow = false;
 
   // ---------------------------------------------------------------- mesa de reuniones y sillas
 
@@ -241,20 +245,22 @@ export function oficina(): Sala {
   fino(k.caja(n, 1.26, 0.7, 0.01, matTele, 1.0, 1.35, -4.917));
   k.caja(n, 0.34, 0.05, 0.07, NEGRO, 1.0, 2.1, -4.93);
   const ledCamara = fino(k.caja(n, 0.02, 0.02, 0.01, k.mat('#e05a5b', 2), 1.12, 2.115, -4.893));
-  k.caja(n, 1.3, 0.5, 0.42, MADERA, 1.0, 0, -4.76);
-  k.caja(n, 1.34, 0.03, 0.46, k.pulido(MADERA_CLARA, 40), 1.0, 0.5, -4.76);
-  for (const x of [0.68, 1.32]) fino(k.caja(n, 0.6, 0.4, 0.01, MADERA_CLARA, x, 0.05, -4.545));
-  k.caja(n, 0.16, 0.24, 0.16, NEGRO, 0.5, 0.53, -4.78);
-  fino(k.cil(n, 0.05, 0.05, 0.01, GRIS_OSC, 0.5, 0.66, -4.7, 8)).rotation.x = Math.PI / 2;
-  k.cil(n, 0.09, 0.08, 0.14, BLANCO, 1.5, 0.53, -4.75, 8);
-  const hojasConsola = [0, 1, 2].map(i => fino(k.caja(n, 0.04, 0.22 + i * 0.05, 0.02, i === 1 ? VERDE_OSC : VERDE, 1.5 + (i - 1) * 0.04, 0.64, -4.75, i * 0.6)));
+  k.caja(nb, 1.3, 0.5, 0.42, MADERA, 1.0, 0, -4.76);
+  dorso(k, nb, 0.35, 1.65, 0.5, -4.97, MADERA_CLARA, MADERA_CLARA);
+  k.caja(nb, 1.34, 0.03, 0.46, k.pulido(MADERA_CLARA, 40), 1.0, 0.5, -4.76);
+  for (const x of [0.68, 1.32]) fino(k.caja(nb, 0.6, 0.4, 0.01, MADERA_CLARA, x, 0.05, -4.545));
+  k.caja(nb, 0.16, 0.24, 0.16, NEGRO, 0.5, 0.53, -4.78);
+  fino(k.cil(nb, 0.05, 0.05, 0.01, GRIS_OSC, 0.5, 0.66, -4.7, 8)).rotation.x = Math.PI / 2;
+  k.cil(nb, 0.09, 0.08, 0.14, BLANCO, 1.5, 0.53, -4.75, 8);
+  const hojasConsola = [0, 1, 2].map(i => fino(k.caja(nb, 0.04, 0.22 + i * 0.05, 0.02, i === 1 ? VERDE_OSC : VERDE, 1.5 + (i - 1) * 0.04, 0.64, -4.75, i * 0.6)));
   mecer(k, hojasConsola, 0.05, 0.8);
 
   // Impresora multifunción sobre un mueble, con resmas, papelera y estante de carpetas.
-  k.caja(n, 1.5, 0.72, 0.55, BLANCO, 3.05, 0, -4.72);
-  const fotocopia = k.punto(n, 3.05, -4.72, 'manos'); // con alguien usándola, saca hojas una tras otra
-  for (const x of [2.68, 3.42]) { fino(k.caja(n, 0.7, 0.62, 0.01, '#dfe4e8', x, 0.05, -4.44)); fino(k.caja(n, 0.12, 0.02, 0.02, GRIS_OSC, x + (x < 3 ? 0.25 : -0.25), 0.55, -4.43)); }
-  const imp = new THREE.Group(); imp.position.set(2.85, 0.72, -4.72); n.add(imp);
+  k.caja(nb, 1.5, 0.72, 0.55, BLANCO, 3.05, 0, -4.72);
+  dorso(k, nb, 2.3, 3.8, 0.72, -4.995, GRIS, '#dfe4e8');
+  const fotocopia = k.punto(nb, 3.05, -4.72, 'manos'); // con alguien usándola, saca hojas una tras otra
+  for (const x of [2.68, 3.42]) { fino(k.caja(nb, 0.7, 0.62, 0.01, '#dfe4e8', x, 0.05, -4.44)); fino(k.caja(nb, 0.12, 0.02, 0.02, GRIS_OSC, x + (x < 3 ? 0.25 : -0.25), 0.55, -4.43)); }
+  const imp = new THREE.Group(); imp.position.set(2.85, 0.72, -4.72); nb.add(imp);
   k.caja(imp, 0.66, 0.36, 0.5, '#dfe3e6', 0, 0, 0);
   k.caja(imp, 0.66, 0.06, 0.5, GRIS, 0, 0.36, 0);
   fino(k.caja(imp, 0.6, 0.02, 0.42, NEGRO, 0, 0.42, 0));
@@ -266,9 +272,9 @@ export function oficina(): Sala {
   fino(k.caja(imp, 0.1, 0.035, 0.01, pantallita, 0.18, 0.31, 0.28)).rotation.x = -0.5;
   const ledImp = fino(k.caja(imp, 0.02, 0.02, 0.01, k.mat('#86c46e', 2), 0.27, 0.31, 0.275));
   const hoja = k.vivo(fino(k.caja(imp, 0.34, 0.004, 0.3, PAPEL, 0, 0.27, 0.1)));
-  for (let i = 0; i < 3; i++) k.caja(n, 0.42, 0.1, 0.3, i === 1 ? PAPEL : '#e9e3d4', 3.55, 0.72 + i * 0.1, -4.75, i * 0.05);
-  k.cil(n, 0.2, 0.17, 0.5, AZUL, 4.35, 0, -4.6, 10);
-  for (const [dx, dz] of [[-0.05, 0.03], [0.06, -0.04], [0, 0.07]] as const) fino(k.cil(n, 0.06, 0.06, 0.08, PAPEL, 4.35 + dx, 0.47, -4.6 + dz, 5));
+  for (let i = 0; i < 3; i++) k.caja(nb, 0.42, 0.1, 0.3, i === 1 ? PAPEL : '#e9e3d4', 3.55, 0.72 + i * 0.1, -4.75, i * 0.05);
+  k.cil(nb, 0.2, 0.17, 0.5, AZUL, 4.35, 0, -4.6, 10);
+  for (const [dx, dz] of [[-0.05, 0.03], [0.06, -0.04], [0, 0.07]] as const) fino(k.cil(nb, 0.06, 0.06, 0.08, PAPEL, 4.35 + dx, 0.47, -4.6 + dz, 5));
   k.caja(n, 1.5, 0.04, 0.28, MADERA, 3.05, 1.72, -4.86);
   for (const x of [2.45, 3.65]) fino(k.caja(n, 0.03, 0.12, 0.2, NEGRO, x, 1.6, -4.88));
   for (let i = 0; i < 6; i++) {
@@ -305,13 +311,13 @@ export function oficina(): Sala {
   fino(k.cil(cordon, 0.022, 0.016, 0.06, BLANCO, 0, -1.0, 0, 6));
   mecer(k, [cordon], 0.05, 0.7, 'x');
   // Jardinera baja bajo el ventanal: lenguas de suegra, helechos y un cactus.
-  k.caja(o, 4.6, 0.42, 0.38, MADERA, 0, 0, -4.77);
-  k.caja(o, 4.66, 0.03, 0.42, MADERA_CLARA, 0, 0.42, -4.77);
-  fino(k.caja(o, 4.5, 0.02, 0.3, '#3a2a20', 0, 0.43, -4.77));
+  k.caja(ob, 4.6, 0.42, 0.38, MADERA, 0, 0, -4.77);
+  k.caja(ob, 4.66, 0.03, 0.42, MADERA_CLARA, 0, 0.42, -4.77);
+  fino(k.caja(ob, 4.5, 0.02, 0.3, '#3a2a20', 0, 0.43, -4.77));
   const plantas: THREE.Object3D[] = [];
   const r = azar(97);
   for (let x = -2.05; x <= 2.1; x += 0.54) {
-    const p = new THREE.Group(); p.position.set(x + (r() - 0.5) * 0.08, 0.44, -4.77 + (r() - 0.5) * 0.1); o.add(p);
+    const p = new THREE.Group(); p.position.set(x + (r() - 0.5) * 0.08, 0.44, -4.77 + (r() - 0.5) * 0.1); ob.add(p);
     const tipo = Math.floor(r() * 3);
     if (tipo === 0) for (let j = 0; j < 4; j++) k.caja(p, 0.05, 0.32 + r() * 0.2, 0.02, VERDE_OSC, (j - 1.5) * 0.04, 0, (r() - 0.5) * 0.06, j * 0.8);
     else if (tipo === 1) for (let j = 0; j < 5; j++) fino(k.caja(p, 0.2, 0.04, 0.06, VERDE_CLARO, 0, 0.1 + j * 0.035, 0, j * 1.25)).rotation.z = 0.35;
@@ -321,8 +327,8 @@ export function oficina(): Sala {
   mecer(k, plantas, 0.035, 0.5);
   // Regadera sobre la jardinera: quien riega se la lleva, caen gotas y la tierra se moja.
   const RX = 1.0;
-  const riego = k.punto(o, RX, -4.77, 'regar', 0.8);
-  const rincon = new THREE.Group(); o.add(rincon);
+  const riego = k.punto(ob, RX, -4.77, 'regar', 0.8);
+  const rincon = new THREE.Group(); ob.add(rincon);
   const regadera = k.vivo(new THREE.Group()); regadera.position.set(RX + 0.35, 0.45, -4.74); rincon.add(regadera);
   k.cil(regadera, 0.07, 0.08, 0.14, '#4a9a6a', 0, 0, 0, 10);
   fino(k.caja(regadera, 0.02, 0.02, 0.16, '#4a9a6a', 0, 0.1, 0.1)).rotation.x = -0.9;
@@ -361,48 +367,49 @@ export function oficina(): Sala {
     for (let y = 0; y < 16; y += 4) for (let x = (y / 4) % 2 ? -4 : 0; x < 16; x += 8) { g.fillStyle = '#f2f4f2'; g.fillRect(x + 1, y + 1, 7, 3); g.fillStyle = '#ffffff'; g.fillRect(x + 1, y + 1, 3, 1); }
   }, [6, 3]) });
   fino(k.caja(e, 3.5, 0.72, 0.012, azulejos, -3.0, 0.92, -4.975));
-  k.caja(e, 3.4, 0.86, 0.58, PETROLEO, -3.0, 0.02, -4.7);
-  k.caja(e, 3.4, 0.08, 0.5, NEGRO, -3.0, 0, -4.74);
+  k.caja(eb, 3.4, 0.86, 0.58, PETROLEO, -3.0, 0.02, -4.7);
+  dorso(k, eb, -4.7, -1.3, 0.88, -4.99, NEGRO, '#5d8987'); // con la pared baja se ven de atrás: paneles, no una caja lisa
+  k.caja(eb, 3.4, 0.08, 0.5, NEGRO, -3.0, 0, -4.74);
   for (let i = 0; i < 4; i++) {
     const x = -4.28 + i * 0.85;
-    fino(k.caja(e, 0.8, 0.78, 0.01, '#5d8987', x, 0.08, -4.405));
-    fino(k.caja(e, 0.14, 0.02, 0.025, ALU, x, 0.76, -4.39));
+    fino(k.caja(eb, 0.8, 0.78, 0.01, '#5d8987', x, 0.08, -4.405));
+    fino(k.caja(eb, 0.14, 0.02, 0.025, ALU, x, 0.76, -4.39));
   }
-  k.caja(e, 3.46, 0.05, 0.64, k.pulido(MADERA_CLARA, 35), -3.0, 0.88, -4.69);
+  k.caja(eb, 3.46, 0.05, 0.64, k.pulido(MADERA_CLARA, 35), -3.0, 0.88, -4.69);
   const MESADA = 0.93;
   // Pileta con canilla y escurridor con platos.
-  fino(k.caja(e, 0.55, 0.012, 0.38, '#8d98a4', -4.15, MESADA, -4.7));
-  fino(k.caja(e, 0.48, 0.006, 0.32, NEGRO, -4.15, MESADA + 0.008, -4.7));
-  k.cil(e, 0.025, 0.03, 0.3, ALU, -4.15, MESADA, -4.92, 6);
-  fino(k.caja(e, 0.035, 0.03, 0.2, ALU, -4.15, MESADA + 0.28, -4.84));
-  fino(k.caja(e, 0.06, 0.03, 0.04, ALU, -4.05, MESADA + 0.04, -4.92));
-  fino(k.caja(e, 0.36, 0.02, 0.26, GRIS, -3.6, MESADA, -4.72));
-  for (let i = 0; i < 4; i++) fino(k.cil(e, 0.11, 0.11, 0.012, [PAPEL, CIELO, PAPEL, CREMA][i], -3.72 + i * 0.07, MESADA + 0.14, -4.72, 12)).rotation.z = Math.PI / 2 - 0.15;
+  fino(k.caja(eb, 0.55, 0.012, 0.38, '#8d98a4', -4.15, MESADA, -4.7));
+  fino(k.caja(eb, 0.48, 0.006, 0.32, NEGRO, -4.15, MESADA + 0.008, -4.7));
+  k.cil(eb, 0.025, 0.03, 0.3, ALU, -4.15, MESADA, -4.92, 6);
+  fino(k.caja(eb, 0.035, 0.03, 0.2, ALU, -4.15, MESADA + 0.28, -4.84));
+  fino(k.caja(eb, 0.06, 0.03, 0.04, ALU, -4.05, MESADA + 0.04, -4.92));
+  fino(k.caja(eb, 0.36, 0.02, 0.26, GRIS, -3.6, MESADA, -4.72));
+  for (let i = 0; i < 4; i++) fino(k.cil(eb, 0.11, 0.11, 0.012, [PAPEL, CIELO, PAPEL, CREMA][i], -3.72 + i * 0.07, MESADA + 0.14, -4.72, 12)).rotation.z = Math.PI / 2 - 0.15;
   // Máquina de espresso con molinillo, manómetro, taza humeante y luz de lista.
   const cromo = k.pulido('#c0c6cc', 80, '#ffffff');
-  k.caja(e, 0.5, 0.42, 0.4, cromo, -2.5, MESADA, -4.75);
-  k.caja(e, 0.52, 0.06, 0.42, NEGRO, -2.5, MESADA + 0.42, -4.75);
-  for (let i = 0; i < 3; i++) fino(k.cil(e, 0.03, 0.03, 0.03, PAPEL, -2.66 + i * 0.16, MESADA + 0.48, -4.75, 8));
-  fino(k.caja(e, 0.4, 0.02, 0.12, NEGRO, -2.5, MESADA, -4.52));
-  fino(k.cil(e, 0.05, 0.05, 0.06, NEGRO, -2.5, MESADA + 0.22, -4.53, 8));
-  fino(k.caja(e, 0.035, 0.03, 0.2, NEGRO, -2.5, MESADA + 0.21, -4.42));
-  fino(k.cil(e, 0.06, 0.06, 0.02, PAPEL, -2.3, MESADA + 0.3, -4.54, 10)).rotation.x = Math.PI / 2;
-  fino(k.caja(e, 0.004, 0.04, 0.004, ROJO, -2.3, MESADA + 0.29, -4.525)).rotation.z = 0.7;
-  k.cil(e, 0.045, 0.04, 0.07, PAPEL, -2.5, MESADA + 0.02, -4.52, 8);
-  vapor(k, e, -2.5, MESADA + 0.14, -4.52, 4);
+  k.caja(eb, 0.5, 0.42, 0.4, cromo, -2.5, MESADA, -4.75);
+  k.caja(eb, 0.52, 0.06, 0.42, NEGRO, -2.5, MESADA + 0.42, -4.75);
+  for (let i = 0; i < 3; i++) fino(k.cil(eb, 0.03, 0.03, 0.03, PAPEL, -2.66 + i * 0.16, MESADA + 0.48, -4.75, 8));
+  fino(k.caja(eb, 0.4, 0.02, 0.12, NEGRO, -2.5, MESADA, -4.52));
+  fino(k.cil(eb, 0.05, 0.05, 0.06, NEGRO, -2.5, MESADA + 0.22, -4.53, 8));
+  fino(k.caja(eb, 0.035, 0.03, 0.2, NEGRO, -2.5, MESADA + 0.21, -4.42));
+  fino(k.cil(eb, 0.06, 0.06, 0.02, PAPEL, -2.3, MESADA + 0.3, -4.54, 10)).rotation.x = Math.PI / 2;
+  fino(k.caja(eb, 0.004, 0.04, 0.004, ROJO, -2.3, MESADA + 0.29, -4.525)).rotation.z = 0.7;
+  k.cil(eb, 0.045, 0.04, 0.07, PAPEL, -2.5, MESADA + 0.02, -4.52, 8);
+  vapor(k, eb, -2.5, MESADA + 0.14, -4.52, 4);
   // Quien pasa a buscar un café: la máquina larga un chorro de vapor y la luz parpadea mientras sirve.
-  const cafe = k.punto(e, -2.5, -4.52, 'beber', 0.45);
-  const chorroVapor = new THREE.Group(); e.add(chorroVapor);
+  const cafe = k.punto(eb, -2.5, -4.52, 'beber', 0.45);
+  const chorroVapor = new THREE.Group(); eb.add(chorroVapor);
   const vaporFuerte = vapor(k, chorroVapor, -2.5, MESADA + 0.5, -4.6, 8);
-  const ledCafe = fino(k.caja(e, 0.035, 0.035, 0.01, k.mat('#86c46f', 2), -2.68, MESADA + 0.34, -4.545));
-  k.caja(e, 0.18, 0.28, 0.18, NEGRO, -1.98, MESADA, -4.78);
-  fino(k.cil(e, 0.09, 0.05, 0.2, k.mat('#6b4a36'), -1.98, MESADA + 0.28, -4.78, 8));
+  const ledCafe = fino(k.caja(eb, 0.035, 0.035, 0.01, k.mat('#86c46f', 2), -2.68, MESADA + 0.34, -4.545));
+  k.caja(eb, 0.18, 0.28, 0.18, NEGRO, -1.98, MESADA, -4.78);
+  fino(k.cil(eb, 0.09, 0.05, 0.2, k.mat('#6b4a36'), -1.98, MESADA + 0.28, -4.78, 8));
   // Pava eléctrica, frutera, rollo de cocina y frascos.
-  k.cil(e, 0.1, 0.12, 0.22, PAPEL, -3.15, MESADA, -4.8, 10);
-  fino(k.caja(e, 0.03, 0.14, 0.12, NEGRO, -3.03, MESADA + 0.06, -4.8));
-  k.cil(e, 0.18, 0.12, 0.08, MADERA, -1.55, MESADA, -4.62, 12);
+  k.cil(eb, 0.1, 0.12, 0.22, PAPEL, -3.15, MESADA, -4.8, 10);
+  fino(k.caja(eb, 0.03, 0.14, 0.12, NEGRO, -3.03, MESADA + 0.06, -4.8));
+  k.cil(eb, 0.18, 0.12, 0.08, MADERA, -1.55, MESADA, -4.62, 12);
   for (const [dx, dz, c] of [[-0.06, 0.02, NARANJA], [0.06, -0.02, '#ffcd75'], [0, 0.07, ROJO], [0.02, -0.07, VERDE_CLARO]] as const) {
-    const fruta = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), k.mat(c)); fruta.position.set(-1.55 + dx, MESADA + 0.11, -4.62 + dz); e.add(fruta);
+    const fruta = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), k.mat(c)); fruta.position.set(-1.55 + dx, MESADA + 0.11, -4.62 + dz); eb.add(fruta);
   }
   k.cil(e, 0.06, 0.06, 0.26, PAPEL, -4.6, 1.15, -4.92, 8).rotation.z = Math.PI / 2;
   fino(k.caja(e, 0.3, 0.02, 0.06, ALU, -4.6, 1.27, -4.96));
@@ -428,19 +435,19 @@ export function oficina(): Sala {
   }
   // Bebedero con bidón; cada tanto sube un borbotón de burbujas.
   const bx = 0.95;
-  k.punto(e, bx, -4.72, 'beber');
-  k.caja(e, 0.38, 1.0, 0.36, BLANCO, bx, 0, -4.72);
-  fino(k.caja(e, 0.3, 0.3, 0.01, '#dfe4e8', bx, 0.12, -4.535));
-  fino(k.caja(e, 0.26, 0.12, 0.08, GRIS, bx, 0.62, -4.52));
-  fino(k.caja(e, 0.24, 0.02, 0.12, GRIS_OSC, bx, 0.58, -4.5));
-  for (const [dx, c] of [[-0.07, CIELO], [0.07, ROJO]] as const) fino(k.caja(e, 0.035, 0.05, 0.04, c, bx + dx, 0.68, -4.5));
+  k.punto(eb, bx, -4.72, 'beber');
+  k.caja(eb, 0.38, 1.0, 0.36, BLANCO, bx, 0, -4.72);
+  fino(k.caja(eb, 0.3, 0.3, 0.01, '#dfe4e8', bx, 0.12, -4.535));
+  fino(k.caja(eb, 0.26, 0.12, 0.08, GRIS, bx, 0.62, -4.52));
+  fino(k.caja(eb, 0.24, 0.02, 0.12, GRIS_OSC, bx, 0.58, -4.5));
+  for (const [dx, c] of [[-0.07, CIELO], [0.07, ROJO]] as const) fino(k.caja(eb, 0.035, 0.05, 0.04, c, bx + dx, 0.68, -4.5));
   const bidon = new THREE.MeshPhongMaterial({ color: '#8fd4f0', shininess: 90, specular: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false });
-  fino(k.cil(e, 0.16, 0.16, 0.42, bidon, bx, 1.04, -4.72, 12));
-  fino(k.cil(e, 0.08, 0.16, 0.06, bidon, bx, 1.0, -4.72, 12));
-  fino(k.cil(e, 0.155, 0.155, 0.3, k.mat('#5ab8e0'), bx, 1.06, -4.72, 12));
-  k.cil(e, 0.05, 0.05, 0.3, PAPEL, bx + 0.24, 0.55, -4.75, 8);
+  fino(k.cil(eb, 0.16, 0.16, 0.42, bidon, bx, 1.04, -4.72, 12));
+  fino(k.cil(eb, 0.08, 0.16, 0.06, bidon, bx, 1.0, -4.72, 12));
+  fino(k.cil(eb, 0.155, 0.155, 0.3, k.mat('#5ab8e0'), bx, 1.06, -4.72, 12));
+  k.cil(eb, 0.05, 0.05, 0.3, PAPEL, bx + 0.24, 0.55, -4.75, 8);
   const subida = { t: 0 };
-  particulas(k, e, 6, {
+  particulas(k, eb, 6, {
     color: '#e8f8ff', tam: 0.03, vida: 0.9, brillo: true,
     pos: (q, u, _t, out) => {
       const activo = subida.t % 9 < 1.6;
@@ -476,10 +483,11 @@ export function oficina(): Sala {
 
   // Escritorio en la esquina suroeste, dos monitores con gráficos en vivo, lámpara y ventilador.
   const dx0 = 3.2;
-  k.caja(s, 1.7, 0.05, 0.75, k.pulido(MADERA_CLARA, 40), dx0, 0.72, -4.6);
-  for (const x of [dx0 - 0.8, dx0 + 0.8]) k.caja(s, 0.05, 0.72, 0.7, NEGRO, x, 0, -4.6);
-  k.caja(s, 0.42, 0.6, 0.6, BLANCO, dx0 + 0.5, 0, -4.62);
-  for (let i = 0; i < 3; i++) fino(k.caja(s, 0.38, 0.17, 0.01, '#dfe4e8', dx0 + 0.5, 0.03 + i * 0.19, -4.315));
+  k.caja(sb, 1.7, 0.05, 0.75, k.pulido(MADERA_CLARA, 40), dx0, 0.72, -4.6);
+  for (const x of [dx0 - 0.8, dx0 + 0.8]) k.caja(sb, 0.05, 0.72, 0.7, NEGRO, x, 0, -4.6);
+  fino(k.caja(sb, 1.55, 0.4, 0.02, GRIS, dx0, 0.3, -4.93)); // faldón: de atrás, el escritorio no queda hueco
+  k.caja(sb, 0.42, 0.6, 0.6, BLANCO, dx0 + 0.5, 0, -4.62);
+  for (let i = 0; i < 3; i++) fino(k.caja(sb, 0.38, 0.17, 0.01, '#dfe4e8', dx0 + 0.5, 0.03 + i * 0.19, -4.315));
   const texGrafico = textura(64, 32, g => {
     g.fillStyle = '#16233a'; g.fillRect(0, 0, 64, 32);
     g.fillStyle = '#29366f'; for (let x = 0; x < 64; x += 8) g.fillRect(x, 0, 1, 32); for (let y = 0; y < 32; y += 8) g.fillRect(0, y, 64, 1);
@@ -491,36 +499,36 @@ export function oficina(): Sala {
   const texTabla = codigo(21);
   const matTabla = pantalla(texTabla);
   for (const [x, ry, mat] of [[dx0 - 0.32, 0.18, matGrafico], [dx0 + 0.3, -0.18, matTabla]] as const) {
-    const mon = new THREE.Group(); mon.position.set(x, 0.77, -4.78); mon.rotation.y = ry; s.add(mon);
+    const mon = new THREE.Group(); mon.position.set(x, 0.77, -4.78); mon.rotation.y = ry; sb.add(mon);
     k.caja(mon, 0.24, 0.015, 0.16, NEGRO, 0, 0, 0);
     k.caja(mon, 0.05, 0.25, 0.04, NEGRO, 0, 0, -0.03);
     k.caja(mon, 0.6, 0.38, 0.04, NEGRO2, 0, 0.22, 0);
     fino(k.caja(mon, 0.56, 0.33, 0.004, mat, 0, 0.245, 0.022));
   }
-  fino(k.caja(s, 0.5, 0.02, 0.16, NEGRO, dx0 - 0.05, 0.77, -4.38));
-  fino(k.caja(s, 0.08, 0.025, 0.12, GRIS, dx0 + 0.36, 0.77, -4.38));
-  k.cil(s, 0.045, 0.04, 0.1, NARANJA, dx0 - 0.55, 0.77, -4.35, 8);
+  fino(k.caja(sb, 0.5, 0.02, 0.16, NEGRO, dx0 - 0.05, 0.77, -4.38));
+  fino(k.caja(sb, 0.08, 0.025, 0.12, GRIS, dx0 + 0.36, 0.77, -4.38));
+  k.cil(sb, 0.045, 0.04, 0.1, NARANJA, dx0 - 0.55, 0.77, -4.35, 8);
   // Lámpara de escritorio articulada.
-  k.cil(s, 0.08, 0.09, 0.03, NEGRO, dx0 - 0.7, 0.77, -4.8, 10);
-  const brazoA = fino(k.caja(s, 0.025, 0.42, 0.025, NEGRO, dx0 - 0.7, 0.78, -4.75)); brazoA.rotation.x = 0.35;
-  const brazoB = fino(k.caja(s, 0.025, 0.025, 0.36, NEGRO, dx0 - 0.7, 1.16, -4.5)); brazoB.rotation.x = -0.4;
+  k.cil(sb, 0.08, 0.09, 0.03, NEGRO, dx0 - 0.7, 0.77, -4.8, 10);
+  const brazoA = fino(k.caja(sb, 0.025, 0.42, 0.025, NEGRO, dx0 - 0.7, 0.78, -4.75)); brazoA.rotation.x = 0.35;
+  const brazoB = fino(k.caja(sb, 0.025, 0.025, 0.36, NEGRO, dx0 - 0.7, 1.16, -4.5)); brazoB.rotation.x = -0.4;
   const focoMesa = k.mat('#ffe4a8', 1.5);
-  k.cil(s, 0.04, 0.11, 0.13, NARANJA, dx0 - 0.7, 1.0, -4.34, 10);
-  fino(k.cil(s, 0.09, 0.09, 0.01, focoMesa, dx0 - 0.7, 0.995, -4.34, 10));
+  k.cil(sb, 0.04, 0.11, 0.13, NARANJA, dx0 - 0.7, 1.0, -4.34, 10);
+  fino(k.cil(sb, 0.09, 0.09, 0.01, focoMesa, dx0 - 0.7, 0.995, -4.34, 10));
   // Ventilador de escritorio que gira de verdad.
   const vx = dx0 + 0.62;
-  fino(k.cil(s, 0.08, 0.09, 0.03, GRIS_OSC, vx, 0.77, -4.5, 10));
-  fino(k.cil(s, 0.02, 0.02, 0.16, GRIS_OSC, vx, 0.8, -4.5, 6));
-  const aro = fino(k.cil(s, 0.15, 0.15, 0.06, GRIS, vx, 0, -4.5, 12)); aro.rotation.x = Math.PI / 2; aro.position.set(vx, 1.08, -4.46);
-  const aspas = k.vivo(new THREE.Group()); aspas.position.set(vx, 1.08, -4.42); s.add(aspas);
+  fino(k.cil(sb, 0.08, 0.09, 0.03, GRIS_OSC, vx, 0.77, -4.5, 10));
+  fino(k.cil(sb, 0.02, 0.02, 0.16, GRIS_OSC, vx, 0.8, -4.5, 6));
+  const aro = fino(k.cil(sb, 0.15, 0.15, 0.06, GRIS, vx, 0, -4.5, 12)); aro.rotation.x = Math.PI / 2; aro.position.set(vx, 1.08, -4.46);
+  const aspas = k.vivo(new THREE.Group()); aspas.position.set(vx, 1.08, -4.42); sb.add(aspas);
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
     const aspa = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.012), k.mat(CIELO)); aspa.rotation.z = a; aspa.position.set(Math.sin(-a) * 0.065, Math.cos(a) * 0.065, 0);
     aspas.add(aspa);
   }
-  fino(k.cil(s, 0.03, 0.03, 0.05, NEGRO, vx, 0, -4.5, 8)).rotation.x = Math.PI / 2;
+  fino(k.cil(sb, 0.03, 0.03, 0.05, NEGRO, vx, 0, -4.5, 8)).rotation.x = Math.PI / 2;
   // Silla de escritorio libre, girada como si alguien acabara de levantarse.
-  const libre = new THREE.Group(); libre.position.set(dx0 - 0.1, 0, -3.95); libre.rotation.y = Math.PI + 0.5; s.add(libre);
+  const libre = new THREE.Group(); libre.position.set(dx0 - 0.1, 0, -3.95); libre.rotation.y = Math.PI + 0.5; sb.add(libre);
   for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; fino(k.caja(libre, 0.05, 0.04, 0.28, NEGRO, Math.sin(a) * 0.14, 0.04, Math.cos(a) * 0.14, a)); }
   k.cil(libre, 0.03, 0.03, 0.3, ALU, 0, 0.06, 0, 6);
   k.caja(libre, 0.5, 0.09, 0.5, NARANJA, 0, 0.38, 0);
@@ -540,25 +548,26 @@ export function oficina(): Sala {
     }
     g.fillStyle = '#3b5dc9'; g.fillRect(27, 6, 6, 3); g.fillStyle = '#38b764'; g.fillRect(43, 17, 6, 5);
   }) }), 0.4, 1.2, -4.95));
-  k.caja(s, 2.0, 0.78, 0.4, BLANCO, 0.4, 0, -4.78);
-  for (const y of [0.08, 0.42]) k.caja(s, 1.9, 0.03, 0.36, '#dfe4e8', 0.4, y, -4.76);
+  k.caja(sb, 2.0, 0.78, 0.4, BLANCO, 0.4, 0, -4.78);
+  dorso(k, sb, -0.6, 1.4, 0.78, -4.98, GRIS, '#dfe4e8');
+  for (const y of [0.08, 0.42]) k.caja(sb, 1.9, 0.03, 0.36, '#dfe4e8', 0.4, y, -4.76);
   for (let f = 0; f < 2; f++) {
     let x = -0.5;
     const r3 = azar(53 + f);
     while (x < 1.25) {
       const w = 0.06 + r3() * 0.06, h = 0.22 + r3() * 0.08;
-      if (r3() < 0.12) { k.caja(s, 0.3, 0.06, 0.24, [AZUL, NARANJA][f], x + 0.15, 0.11 + f * 0.34, -4.76, 0.1); x += 0.34; continue; }
-      fino(k.caja(s, w, h, 0.26, [AZUL, NARANJA, VERDE, PAPEL, PIZARRA, ROJO, '#ffcd75'][Math.floor(r3() * 7)], x + w / 2, 0.11 + f * 0.34, -4.76));
+      if (r3() < 0.12) { k.caja(sb, 0.3, 0.06, 0.24, [AZUL, NARANJA][f], x + 0.15, 0.11 + f * 0.34, -4.76, 0.1); x += 0.34; continue; }
+      fino(k.caja(sb, w, h, 0.26, [AZUL, NARANJA, VERDE, PAPEL, PIZARRA, ROJO, '#ffcd75'][Math.floor(r3() * 7)], x + w / 2, 0.11 + f * 0.34, -4.76));
       x += w + 0.01;
     }
   }
-  k.cil(s, 0.07, 0.09, 0.08, NEGRO, 1.1, 0.78, -4.78, 8);
+  k.cil(sb, 0.07, 0.09, 0.08, NEGRO, 1.1, 0.78, -4.78, 8);
   const lava = k.mat('#ef7d58', 1.4);
-  fino(k.cil(s, 0.045, 0.07, 0.24, k.mat('#b13e53', 0.6), 1.1, 0.86, -4.78, 8));
-  const burbujasLava = [0, 1].map(i => k.vivo(fino(k.caja(s, 0.04, 0.05, 0.04, lava, 1.1, 0.9 + i * 0.08, -4.78))));
-  fino(k.cil(s, 0.035, 0.045, 0.05, NEGRO, 1.1, 1.1, -4.78, 8));
-  k.cil(s, 0.09, 0.08, 0.13, '#c46a3e', -0.3, 0.78, -4.78, 8);
-  const cactus = [0, 1].map(i => fino(k.caja(s, 0.05, 0.18 - i * 0.06, 0.05, '#3f7a52', -0.3 + i * 0.06, 0.88, -4.78)));
+  fino(k.cil(sb, 0.045, 0.07, 0.24, k.mat('#b13e53', 0.6), 1.1, 0.86, -4.78, 8));
+  const burbujasLava = [0, 1].map(i => k.vivo(fino(k.caja(sb, 0.04, 0.05, 0.04, lava, 1.1, 0.9 + i * 0.08, -4.78))));
+  fino(k.cil(sb, 0.035, 0.045, 0.05, NEGRO, 1.1, 1.1, -4.78, 8));
+  k.cil(sb, 0.09, 0.08, 0.13, '#c46a3e', -0.3, 0.78, -4.78, 8);
+  const cactus = [0, 1].map(i => fino(k.caja(sb, 0.05, 0.18 - i * 0.06, 0.05, '#3f7a52', -0.3 + i * 0.06, 0.88, -4.78)));
   mecer(k, cactus, 0.02, 0.6);
   // Puerta con ventanita, cartel de salida que brilla, interruptor y felpudo.
   const px = -2.55;
@@ -577,7 +586,7 @@ export function oficina(): Sala {
   k.caja(s, 0.5, 0.22, 0.08, BLANCO, px, 2.4, -4.94);
   fino(k.caja(s, 0.46, 0.18, 0.01, salida, px, 2.42, -4.895));
   fino(k.caja(s, 0.08, 0.12, 0.02, BLANCO, px + 0.8, 1.05, -4.97));
-  k.caja(s, 0.95, 0.025, 0.55, '#5a4a3a', px, 0, -4.4).castShadow = false;
+  k.caja(sb, 0.95, 0.025, 0.55, '#5a4a3a', px, 0, -4.4).castShadow = false;
   // Perchero en la esquina sureste con abrigo, bufanda, paraguas y una mochila.
   const cx = -4.25;
   k.cil(s, 0.22, 0.24, 0.04, NEGRO, cx, 0, -4.4, 10);
@@ -587,9 +596,9 @@ export function oficina(): Sala {
   k.caja(abrigo, 0.34, 0.75, 0.14, '#7a5a3a', 0.1, -0.85, 0);
   fino(k.caja(abrigo, 0.08, 0.6, 0.15, '#c9584f', -0.05, -0.65, 0.02));
   mecer(k, [abrigo], 0.03, 0.45, 'x');
-  k.caja(s, 0.32, 0.4, 0.18, VERDE_OSC, cx - 0.12, 0, -4.05, 0.4);
-  fino(k.caja(s, 0.24, 0.12, 0.03, VERDE, cx - 0.12, 0.2, -3.96, 0.4));
-  const paraguas = fino(k.cil(s, 0.02, 0.08, 0.85, AZUL_OSC, cx + 0.32, 0.02, -4.6, 6)); paraguas.rotation.z = 0.12;
+  k.caja(sb, 0.32, 0.4, 0.18, VERDE_OSC, cx - 0.12, 0, -4.05, 0.4);
+  fino(k.caja(sb, 0.24, 0.12, 0.03, VERDE, cx - 0.12, 0.2, -3.96, 0.4));
+  const paraguas = fino(k.cil(sb, 0.02, 0.08, 0.85, AZUL_OSC, cx + 0.32, 0.02, -4.6, 6)); paraguas.rotation.z = 0.12;
   // Ficus en la esquina suroeste, detrás del escritorio.
   ficus(k, s, 4.4, -4.4, 2);
 
@@ -604,18 +613,18 @@ export function oficina(): Sala {
   const lavaLuz = luz.practica('#ef7d57', 1, 0, 1, 0, { deDia: 0.3, emisivos: [lava], falsa: true });
   // Charcos y halos: el tubo sobre la mesa, la lámpara, la tira de la cocina, las pantallas y el cartel.
   charco(k, k.grupo, 0, MESA + 0.01, MZ0, 4.6, 3.8, '#eef4ff', 0.12, () => techo.f);
-  charco(k, s, dx0 - 0.55, 0.775, -4.45, 1.0, 0.7, '#ffd7a0', 0.4, () => lampara.f);
-  charco(k, s, dx0 - 0.4, 0.03, -3.9, 2.0, 1.6, '#ffd7a0', 0.22, () => lampara.f);
-  halo(k, s, dx0 - 0.7, 0.98, -4.34, 0.2, '#ffe4a8', 0.45, () => lampara.f);
-  charco(k, e, -2.45, MESADA + 0.005, -4.68, 2.4, 0.6, '#fff0d0', 0.38, () => cocina.f);
+  charco(k, sb, dx0 - 0.55, 0.775, -4.45, 1.0, 0.7, '#ffd7a0', 0.4, () => lampara.f);
+  charco(k, sb, dx0 - 0.4, 0.03, -3.9, 2.0, 1.6, '#ffd7a0', 0.22, () => lampara.f);
+  halo(k, sb, dx0 - 0.7, 0.98, -4.34, 0.2, '#ffe4a8', 0.45, () => lampara.f);
+  charco(k, eb, -2.45, MESADA + 0.005, -4.68, 2.4, 0.6, '#fff0d0', 0.38, () => cocina.f);
   charco(k, k.grupo, 4.2, 0.03, -2.45, 1.4, 2.6, '#fff0d0', 0.16, () => cocina.f);
   for (const [x, z, ry] of [[-2.3, -2.2, 0], [2.3, -2.15, 0], [0, 1.55, 0], [-2.2, 0.1, Math.PI / 2]] as const) {
     charco(k, k.grupo, x, MESA + 0.012, z, 0.6, 0.4, '#6fd0ff', 0.22, () => pantallas.f).rotation.z = ry;
   }
   halo(k, n, 1.0, 1.7, -4.8, 0.7, '#7aa8ff', 0.22, () => pantallas.f);
-  halo(k, s, dx0, 1.0, -4.6, 0.45, '#6fd0ff', 0.22, () => pantallas.f);
+  halo(k, sb, dx0, 1.0, -4.6, 0.45, '#6fd0ff', 0.22, () => pantallas.f);
   halo(k, s, px, 2.5, -4.85, 0.3, '#38c76a', 0.45, () => cartel.f);
-  halo(k, s, 1.1, 0.98, -4.7, 0.16, '#ef7d57', 0.4, () => lavaLuz.f);
+  halo(k, sb, 1.1, 0.98, -4.7, 0.16, '#ef7d57', 0.4, () => lavaLuz.f);
 
   // ---------------------------------------------------------------- golf y charla
 
@@ -641,17 +650,18 @@ export function oficina(): Sala {
   const cafePar = k.pareja(e, 'servir', [-2.5 + 0.42, -3.92], [-2.5 - 0.42, -3.92]);
 
   // Ping pong delante del corcho, para dos: tablero azul con líneas blancas, red, patas en A y la pelota, que va y
-  // viene con los golpes (`PINGPONG`: el de la punta este saca). Está en la sala (no en la pared).
-  const TX = 0, TZ = 3.95, TL = 1.8, TW = 0.95, TY = 0.72;
+  // viene con los golpes (`PINGPONG`: el de la punta este saca). Está en la sala (no en la pared). Casi de medida real
+  // (2,3 × 1,3; la reglamentaria es 2,74 × 1,53): una más chica, al lado de los personajes, se leía como mesa ratona.
+  const TX = 0, TZ = 3.85, TL = 2.3, TW = 1.3, TY = 0.74;
   const ping = k.pareja(k.grupo, 'pingpong', [TX - TL / 2 - 0.45, TZ], [TX + TL / 2 + 0.45, TZ], [TX, TZ]);
   k.caja(k.grupo, TL, 0.03, TW, '#2f5d8a', TX, TY - 0.03, TZ);
   for (const sz of [-1, 1]) fino(k.caja(k.grupo, TL, 0.004, 0.02, BLANCO, TX, TY, TZ + sz * (TW / 2 - 0.01)));
   for (const sx of [-1, 1]) fino(k.caja(k.grupo, 0.02, 0.004, TW, BLANCO, TX + sx * (TL / 2 - 0.01), TY, TZ));
   fino(k.caja(k.grupo, TL, 0.004, 0.01, BLANCO, TX, TY, TZ));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const pata = k.caja(k.grupo, 0.05, TY - 0.03, 0.05, NEGRO, TX + sx * (TL / 2 - 0.25), 0, TZ + sz * (TW / 2 - 0.12)); pata.rotation.z = sx * 0.12;
+    const pata = k.caja(k.grupo, 0.05, TY - 0.03, 0.05, NEGRO, TX + sx * (TL / 2 - 0.3), 0, TZ + sz * (TW / 2 - 0.14)); pata.rotation.z = sx * 0.12;
   }
-  k.caja(k.grupo, TL - 0.6, 0.05, 0.05, NEGRO, TX, 0.25, TZ);
+  k.caja(k.grupo, TL - 0.7, 0.05, 0.05, NEGRO, TX, 0.25, TZ);
   for (const sz of [-1, 1]) fino(k.caja(k.grupo, 0.03, 0.17, 0.03, NEGRO, TX, TY, TZ + sz * (TW / 2 + 0.02)));
   fino(k.caja(k.grupo, 0.012, 0.12, TW + 0.04, k.mat('#f4f4f0'), TX, TY + 0.03, TZ));
   fino(k.caja(k.grupo, 0.016, 0.018, TW + 0.04, BLANCO, TX, TY + 0.15, TZ));
@@ -703,6 +713,8 @@ export function oficina(): Sala {
     burbujasLava.forEach((b, i) => { b.position.y = 0.92 + (vivo ? ((t * 0.08 + i * 0.5) % 1) * 0.16 : i * 0.08); b.scale.x = vivo ? 1 + Math.sin(t * 0.9 + i) * 0.25 : 1; });
   });
 
+  // Asientos vacíos con un detalle (un libro, un abrigo, una taza): se esconde cuando alguien tiene ese asiento.
+  detallesEnAsientos(k, 'oficina', ordenadas.map(l => ({ l, respaldo: [0.31, 0.3], mesa: [1.0, MESA] })));
   return k.sala('oficina', '#141b26', ordenadas);
 }
 

@@ -81,9 +81,9 @@ export default {
     { en: 'cabeza', forma: { tipo: 'caja', t: [0.012, 0.2, 0.026], radio: 0 }, pos: [0.281, 0.31, -0.05], color: RANURA, contorno: 0 },
     { en: 'cabeza', forma: { tipo: 'caja', t: [0.05, 0.026, 0.07], radio: 0.008 }, pos: [0.298, 0.37, -0.05], color: '#55575e', contorno: 0.6 },
 
-    // Boina negra ladeada, con su cabito.
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.2, 0.065, 0.18] }, pos: [0.02, 0.655, -0.04], rot: [-8, 0, -8], color: NEGRO },
-    { en: 'cabeza', forma: { tipo: 'capsula', de: [0.03, 0.715, -0.05], a: [0.04, 0.75, -0.06], r: 0.014 }, color: NEGRO, contorno: 0.6 },
+    // Boina negra ladeada, con su cabito. Va con las tostadas: al saltar la levantan en vez de atravesarla.
+    { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.2, 0.065, 0.18] }, pos: [0.02, 0.655, -0.04], rot: [-8, 0, -8], color: NEGRO },
+    { en: 'mandibula', forma: { tipo: 'capsula', de: [0.03, 0.715, -0.05], a: [0.04, 0.75, -0.06], r: 0.014 }, color: NEGRO, contorno: 0.6 },
 
     // Las dos tostadas, asomando de la ranura.
     tostada(0.072, -8), tostada(-0.072, 8),

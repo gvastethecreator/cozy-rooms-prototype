@@ -1,5 +1,5 @@
 // La conversación al costado y la fila de asientos del teléfono.
-import { TONOS, type Adjunto, type Mensaje, type Participante, type Vista } from './datos';
+import { TONOS, type Adjunto, type Mensaje, type Participante, type Vista, type Votacion } from './datos';
 import type { EstadoEscena, Escenario, Marca } from './escena';
 import { dibujar, insignia, lienzoVivo, PROVEEDORES, tieneSprite, type Hoja } from './personajes';
 
@@ -50,10 +50,11 @@ export function markdown(md: string): string {
   return out.join('');
 }
 
-/** Frase corta para el globo de la escena. */
+/** Frase corta para el globo de la escena. Un bloque de código no se lee en voz alta: el globo corta antes («[code]» si el mensaje empieza con uno). */
 export function frase(md: string, max = 120) {
-  const t = md.replace(/```[\s\S]*?(```|$)/g, ' (code) ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim();
+  const antes = md.split('```')[0];
+  const t = antes.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim() || (antes === md ? '' : '[code]');
   const primera = /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
   if (primera.length <= max) return primera;
   return primera.slice(0, primera.lastIndexOf(' ', max - 1)) + '…';
@@ -76,15 +77,27 @@ export const fechaBorrado = (t: number) => new Date(t).toLocaleString('en-US', {
 
 /** Con `habla`, el avatar usa la animación «habla» mientras devuelva verdadero (`fugaz`: y se suelta al callar). */
 export function avatar(h: Hoja, clase = 'av', habla?: () => boolean, fugaz = false): HTMLCanvasElement {
-  const lado = h.cuadro[0] <= 48 ? h.cuadro[0] : 48;
+  const lado = ladoAvatar(h);
   if (habla && tieneSprite(h)) return lienzoVivo(h, lado, clase, habla, fugaz);
   const c = document.createElement('canvas');
   c.width = c.height = lado;
   c.className = clase;
   c.setAttribute('aria-hidden', 'true');
-  dibujar(c.getContext('2d')!, h, 'frente', 'quieto', 0, lado, lado);
+  if (tieneSprite(h)) dibujar(c.getContext('2d')!, h, 'frente', 'quieto', 0, lado, lado);
   return c;
 }
+/** Lado del lienzo de un avatar: el cuadro del sprite hasta 48 px. */
+const ladoAvatar = (h: Hoja) => Math.min(h.cuadro?.[0] ?? 48, 48);
+
+/** WebGL sin pasar por three.js, que llena la consola de errores cuando no hay. */
+export function hayWebGL() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return !!gl;
+}
+
+/** Pie de una sala abierta sin nadie más: lo único útil ahí es invitar. `data-invitar` hace lo mismo que «Invite». */
+export const INVITAR_VACIO = `<p>Share the invitation to bring others in.</p><button type="button" class="boton chico" data-invitar>${ic('compartir')}Share the invite</button>`;
 
 const ETIQUETA: Record<NonNullable<Marca> | 'en-linea', string> = { ultimo: 'last spoke', escuchando: 'listening', ausente: 'away', 'en-linea': 'online' };
 export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
@@ -92,14 +105,47 @@ export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
 // ---------------------------------------------------------------- transcripción
 
 /** `habla(id, n)`: quien habla ahora (con `n`, solo si ese es además el último mensaje). */
-export type Contexto = { vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca; tono: (id: string) => number; habla: (id: string, n?: number) => boolean };
+export type Contexto = {
+  vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca; tono: (id: string) => number; habla: (id: string, n?: number) => boolean;
+  votacion: (id: number) => Votacion | undefined;
+};
 
+/** Sin `url` (quien mira no descarga), el archivo se muestra con su nombre y tamaño, sin enlace. */
 function archivoHTML(a: Adjunto, url: string) {
   const ext = (a.nombre.split('.').pop() ?? '').slice(0, 4).toUpperCase();
   const img = a.tipo.startsWith('image/');
-  return `<li><a class="archivo" href="${esc(url)}" download="${esc(a.nombre)}">
-    <span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
-    <span class="fn"><b>${esc(a.nombre)}</b><small>${tamano(a.tamano)}</small></span>${ic('bajar')}<span class="vh">Download</span></a></li>`;
+  const datos = `<span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
+    <span class="fn"><b>${esc(a.nombre)}</b><small>${tamano(a.tamano)}</small></span>`;
+  return url
+    ? `<li><a class="archivo" href="${esc(url)}" download="${esc(a.nombre)}">${datos}${ic('bajar')}<span class="vh">Download</span></a></li>`
+    : `<li><span class="archivo">${datos}</span></li>`;
+}
+
+/**
+ * Tarjeta de una votación: la pregunta, una fila por opción con su barra de resultado y, si se puede votar, cada fila es un botón.
+ * Quien la abrió ve «Close poll». Cerrada, marca la ganadora (o las empatadas).
+ */
+export function votacionEl(v: Votacion, ctx: Contexto): HTMLElement {
+  const el = document.createElement('section');
+  el.className = `votacion${v.abierta ? '' : ' cerrada'}`;
+  el.dataset.votacion = String(v.id);
+  el.setAttribute('aria-labelledby', `vot-${v.id}`);
+  const { vista } = ctx;
+  const puede = v.abierta && vista.estado === 'abierta' && !vista.espectador;
+  const max = Math.max(...v.votos);
+  const filas = v.opciones.map((o, i) => {
+    const n = v.votos[i], pct = v.votantes ? Math.round((n * 100) / v.votantes) : 0;
+    const mio = v.miVoto === i, gana = !v.abierta && n === max && n > 0;
+    const cuerpo = `<span class="vot-barra" style="width:${pct}%"></span><span class="vot-texto">${esc(o)}${mio ? ' <span class="vos">your vote</span>' : ''}${gana ? ' <span class="chip">winner</span>' : ''}</span><span class="vot-n">${n.toLocaleString('en-US')} · ${pct}%</span>`;
+    const clase = `vot-opcion${mio ? ' mia' : ''}${gana ? ' gana' : ''}`;
+    return `<li>${puede ? `<button type="button" class="${clase}" data-votar="${i}" aria-pressed="${mio}">${cuerpo}</button>` : `<div class="${clase}">${cuerpo}</div>`}</li>`;
+  }).join('');
+  const estado = v.abierta ? (puede ? (v.miVoto == null ? 'Tap an option to vote' : 'You can change your vote') : 'Open') : 'Closed';
+  el.innerHTML = `<div class="vot-cab"><span class="vot-tipo">${ic('lista')}Poll</span><span class="vot-estado">${estado}</span><span class="vot-cuenta">${v.abierta ? `${v.votantes.toLocaleString('en-US')} of ${vista.participantes.length.toLocaleString('en-US')} voted` : `${v.votantes.toLocaleString('en-US')} vote${v.votantes === 1 ? '' : 's'}`}</span></div>
+    <h3 class="vot-pregunta" id="vot-${v.id}">${esc(v.pregunta)}</h3>
+    <ul class="vot-opciones">${filas}</ul>
+    ${puede && v.autor.id === vista.yo.id ? '<button type="button" class="boton chico" data-cerrar-votacion>Close poll</button>' : ''}`;
+  return el;
 }
 
 export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
@@ -116,6 +162,9 @@ export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
     <span class="acciones-msg">${m.texto.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="hablar" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('escuchando')}<span class="vh">Read aloud the message from ${quien}</span></button>` : ''}<button type="button" class="copiar" data-n="${m.n}" title="Copy as Markdown">${ic('copiar')}<span class="vh">Copy the message from ${quien}</span></button></span></div>
     <div class="mb">${markdown(m.texto)}</div>
     ${m.adjuntos.length ? `<ul class="archivos" aria-label="Attachments">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
+  // La votación reemplaza su texto («Poll: …», para los clientes que no la conocen) por la tarjeta.
+  const votacion = m.votacion === undefined ? undefined : ctx.votacion(m.votacion);
+  if (votacion) el.querySelector('.mb')!.replaceChildren(votacionEl(votacion, ctx));
   // El mensaje que acaba de llegar lleva el avatar hablando mientras suena el globo.
   el.prepend(avatar(ctx.hoja(m.autor.id), 'av', ctx.habla(m.autor.id, m.n) ? () => ctx.habla(m.autor.id, m.n) : undefined, true));
   if (agente) el.querySelector('.tipo')!.prepend(insignia(agente));
@@ -158,6 +207,7 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
     }
     lista.append(li);
   }
+  if (ctx.vista.participantes.length === 1 && ctx.vista.estado === 'abierta') lista.insertAdjacentHTML('beforeend', `<li class="solo">${INVITAR_VACIO}</li>`);
   if (foco) [...lista.querySelectorAll<HTMLElement>(`[${foco.atributo}]`)].find(el => el.getAttribute(foco.atributo) === foco.id)?.focus({ preventScroll: true });
 }
 
@@ -224,10 +274,10 @@ export class FilaTelefono implements Escenario {
       for (const f of e.figuras) {
         const el = document.createElement('div');
         el.className = 'asiento';
-        const lado = f.hoja.cuadro[0] <= 48 ? f.hoja.cuadro[0] : 48;
+        const lado = ladoAvatar(f.hoja);
         const c = document.createElement('canvas');
         c.width = c.height = lado;
-        el.innerHTML = `<span class="marca"></span><span class="nombre"></span>`;
+        el.innerHTML = `<span class="marca"></span><span class="nombre"></span><span class="estado-asiento"></span>`;
         el.prepend(c);
         this.fila.append(el);
         this.asientos.set(f.id, { el, ctx: c.getContext('2d')!, lado });
@@ -243,6 +293,7 @@ export class FilaTelefono implements Escenario {
       n.textContent = corto;
       if (f.agente) n.prepend(insignia(f.agente));
       a.el.querySelector('.marca')!.innerHTML = f.marca ? ic(f.marca) : '';
+      a.el.querySelector('.estado-asiento')!.textContent = f.estado === 'habla' ? 'speaking' : f.yo ? 'you' : etiquetaMarca(f.marca);
     }
     const habla = e.globo && this.asientos.get(e.globo.id);
     if (e.globo && habla) {
@@ -267,7 +318,7 @@ export class FilaTelefono implements Escenario {
     const mov = this.movimiento();
     for (const f of this.estado.figuras) {
       const a = this.asientos.get(f.id);
-      if (a) dibujar(a.ctx, f.hoja, 'frente', f.estado, mov ? t : 0, a.lado, a.lado);
+      if (a && tieneSprite(f.hoja)) dibujar(a.ctx, f.hoja, 'frente', f.estado, mov ? t : 0, a.lado, a.lado);
     }
   }
 

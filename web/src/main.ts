@@ -6,8 +6,8 @@
 import './estilo.css';
 import { ErrorSala, ESCENAS } from './datos';
 import { idDeSala, SalaApi, textoError } from './api';
-import { cargarHojas } from './personajes';
-import { ocultarPantalla, pantallaEnlaces, pantallaEntrada, pantallaError, pantallaInicio } from './pantallas';
+import { cargarCatalogo, cargarHojas } from './personajes';
+import { ocultarPantalla, pantallaEntrada, pantallaError, pantallaInicio } from './pantallas';
 
 const params = new URLSearchParams(location.search);
 
@@ -45,11 +45,25 @@ async function sala(id: string) {
   }
 
   // Sin cookie válida: solo se puede ver la portada y entrar.
-  if (portada.estado !== 'abierta') return pantallaError('The conversation has ended', 'This room is read-only and no longer accepts new participants. If you already joined, open your personal link.');
-  const hojas = await cargarHojas();
-  pantallaEntrada(fuente, portada, hojas, aviso, enlace => {
-    pantallaEnlaces({ titulo: 'You have joined', invitacion: `${location.origin}/s/${id}`, enlace, boton: 'Open the room', escena: portada.escena }, () => void sala(id));
-  });
+  if (portada.estado !== 'abierta') return pantallaError('The conversation has ended', 'This room is read-only and no longer accepts new participants. If you already joined, open your personal link.', undefined, portada.escena);
+  // Solo el catálogo: los sprites se piden cuando se ven (la escena) o al abrir la galería.
+  pantallaEntrada(fuente, portada, await cargarCatalogo(), aviso, () => void sala(id), () => void mirar(id));
+}
+
+/** Mirar sin asiento: la misma sala, sin cookie, sin publicar ni votar (spec §4, espectadores). */
+async function mirar(id: string) {
+  const fuente = new SalaApi(id, true);
+  try {
+    const vista = await fuente.cargar();
+    const [hojas, { montarSala }] = await Promise.all([cargarHojas(), import('./vista-sala')]);
+    ocultarPantalla();
+    await montarSala(fuente, vista, hojas, null);
+  } catch (e) {
+    if (!(e instanceof ErrorSala)) throw e;
+    if (e.codigo === 'no_existe') return pantallaError('Room not found', textoError(e));
+    if (e.codigo === 'sala_finalizada') return pantallaError('The conversation has ended', 'An ended room cannot be watched. If you joined it, open your personal link.');
+    return pantallaError('Could not watch the room', textoError(e), () => void mirar(id));
+  }
 }
 
 async function demo() {

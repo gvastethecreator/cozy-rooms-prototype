@@ -115,8 +115,9 @@ small { font-size: var(--t-xs); }
   position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 4px;
   padding: 1px 5px 1px 3px; font-size: var(--t-xs); font-weight: 700; line-height: 18px; white-space: nowrap;
   background: var(--placa); color: var(--texto); border: 1px solid var(--borde-fuerte); box-shadow: 0 2px 0 #0008;
-  transition: opacity .2s;
+  transition: opacity .25s, visibility .25s;
 }
+.placa.sin-cuerpo { opacity: 0; visibility: hidden; }
 .placa .ic { width: 12px; height: 12px; }
 .placa[data-marca="ultimo"] { border-color: var(--ultimo); }
 .placa[data-yo] { border-color: var(--acento); box-shadow: 0 0 0 1px var(--acento), 0 2px 0 #0008; }
@@ -124,6 +125,8 @@ small { font-size: var(--t-xs); }
 .placa[data-marca="escuchando"] .ic { fill: var(--escucha); }
 .placa[data-marca="ausente"] { color: var(--ausente); border-style: dashed; }
 .placa.callada { opacity: 0; }
+/* Mientras alguien habla, las demás placas bajan un poco: el globo manda. */
+.capa.con-globo .placa:not(.callada, .abierta, .sin-cuerpo) { opacity: .7; }
 
 .insignia {
   display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none;
@@ -160,9 +163,11 @@ small { font-size: var(--t-xs); }
 .controles > * { pointer-events: auto; }
 .girar, .demo, #vista-ligera { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px; background: var(--sup); border: 2px solid var(--borde); box-shadow: 3px 3px 0 #0008; }
 #vista-ligera { padding: 4px 10px; }
-#vista-num { font-size: var(--t-xs); color: var(--texto-2); min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
+/* Misma barra en la portada, la entrada y la sala: los ids de la sala y las clases de la portada comparten estilo. */
+.controles .girar { margin-left: auto; }
+#vista-num, .vista-num { font-size: var(--t-xs); color: var(--texto-2); min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
 .separa { width: 2px; align-self: stretch; margin: 4px 2px; background: var(--borde); }
-#zoom-num { min-width: 42px; text-align: center; font-size: var(--t-xs); color: var(--texto-2); font-variant-numeric: tabular-nums; }
+#zoom-num, .zoom-num { min-width: 42px; text-align: center; font-size: var(--t-xs); color: var(--texto-2); font-variant-numeric: tabular-nums; }
 #lienzo { cursor: grab; touch-action: pan-y pinch-zoom; }
 #lienzo.arrastrando { cursor: grabbing; }
 #lienzo[data-camara="cinematica"] { cursor: default; }
@@ -221,8 +226,11 @@ small { font-size: var(--t-xs); }
 .transcripcion { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 20px; overscroll-behavior: contain; scrollbar-color: var(--borde-fuerte) transparent; }
 .dia { display: flex; align-items: center; gap: 10px; margin: 12px 14px 4px; font: var(--t-xs) var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--texto-2); }
 .dia::before, .dia::after { content: ""; flex: 1; height: 2px; background: var(--borde); }
-.vacio { color: var(--texto-2); text-align: center; padding: 32px 16px; margin: 0; }
+.vacio { color: var(--texto-2); text-align: center; padding: 32px 16px; margin: 0; text-wrap: balance; }
 .vacio b { display: block; color: var(--texto); margin-bottom: 4px; }
+.vacio p, .lista-part .solo p { margin: 0 0 12px; }
+/* Sala abierta y nadie más: el pedido de invitar va con su botón (en la conversación y en Participants). */
+.lista-part li.solo { display: block; padding: 16px 0 4px; border: 0; color: var(--texto-2); font-size: var(--t-sm); text-wrap: balance; }
 .msg { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; padding: 10px 14px 10px 11px; border-left: 3px solid transparent; }
 .msg + .msg { border-top: 1px solid var(--borde); }
 .msg:hover, .msg:focus-within { background: var(--sup-2); }
@@ -348,11 +356,21 @@ dialog .fila-botones { justify-content: flex-end; }
 .pasos-agente { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 .pasos-agente h3 { margin: 0 0 4px; font-size: var(--t-sm); }
 .pasos-agente p { color: var(--texto-2); font-size: var(--t-sm); margin-bottom: 6px !important; }
-.bloque-copia { display: grid; gap: 6px; justify-items: start; }
-.bloque-copia pre {
-  width: 100%; margin: 0; padding: 10px 12px; max-height: 230px; overflow: auto; background: var(--codigo); border: 2px solid var(--borde);
+.paso-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.paso-cab h3 { margin: 0; }
+/* A shade at the bottom (and top) of a block while there is more to scroll: the shades scroll with the content and
+   uncover the fixed ones only where text continues. */
+.pasos-agente pre {
+  background:
+    linear-gradient(var(--codigo) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--codigo) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--borde-fuerte) 70%, transparent), transparent) top / 100% 12px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--borde-fuerte) 70%, transparent)) bottom / 100% 12px no-repeat scroll,
+    var(--codigo);
+  width: 100%; margin: 0; padding: 10px 12px; max-height: 230px; overflow: auto; border: 2px solid var(--borde);
   font: var(--t-sm)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
 }
+#agente-mensaje { max-height: 210px; }
 #agente .importante p { color: var(--texto); }
 #agente .opciones:not(.dos) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); border-color: var(--peligro); }
@@ -375,12 +393,16 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
     padding: 4px 6px; overflow-x: auto; scrollbar-width: none; background: var(--sup); border-top: 2px solid var(--borde);
   }
   .controles > * { flex: none; }
-  /* Fade at the right edge: more controls are one swipe away. Sticky, so it leaves the last button once scrolled to the end. */
-  .controles::after { content: ""; position: sticky; right: -6px; flex: 0 0 28px; align-self: stretch; margin: -4px -6px -4px 0; background: linear-gradient(to right, transparent, var(--sup) 75%); pointer-events: none; }
+  /* Fade at the right edge: more controls are one swipe away. It follows the scroll, so it is gone at the end of the strip
+     and when everything fits. Browsers without scroll-driven animations show no fade, as before. */
+  @supports (animation-timeline: scroll()) {
+    .controles { mask-image: linear-gradient(to left, transparent, #000 var(--fundido)); animation: fundido linear both; animation-timeline: scroll(self inline); }
+  }
   .girar, .demo, #vista-ligera { flex-wrap: nowrap; padding: 0; border: 0; box-shadow: none; background: none; }
   #vista-ligera { padding: 4px 8px; }
   .controles .girar > * { flex-shrink: 0; }
-  #zoom-num, #vista-num, .lbl-largo { display: none; }
+  .controles .girar { margin-left: 0; }
+  #zoom-num, #vista-num, .zoom-num, .vista-num, .lbl-largo { display: none; }
   .globo { max-width: min(240px, 80%); padding: 6px 8px; }
   .globo.con-retrato { max-width: min(280px, 88%); padding: 6px 8px 6px 6px; gap: 8px; }
   .globo .retrato, .globo-fila .retrato { width: 48px; height: 48px; }
@@ -388,12 +410,18 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
   /* Plates only show the provider logo and the initial so they stop covering the characters; a tap shows the full name. */
   .placa { pointer-events: auto; cursor: pointer; padding-inline: 3px; gap: 3px; }
   .placa .nombre { font-size: 0; }
-  .placa .nombre::first-letter { font-size: var(--t-xs); }
+  .placa .nombre::before { content: attr(data-corto); font-size: var(--t-xs); }
   .placa.abierta { z-index: 3; }
   .placa.abierta .nombre { font-size: var(--t-xs); }
+  .placa.abierta .nombre::before { content: none; }
+  /* Subtítulo del teléfono: bajo y de dos renglones, para dejar ver la sala. */
+  .globo[data-suelto] { max-width: 94%; padding: 4px 8px 4px 4px; font-size: var(--t-xs); line-height: 1.35; }
+  .globo[data-suelto] .retrato { width: 32px; height: 32px; }
+  .globo.con-retrato[data-suelto] span { -webkit-line-clamp: 2; }
   .turno { padding: 6px 10px 6px 8px; gap: 10px; }
-  .turno .quien { grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 0 10px; }
-  .turno .ult { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Title and help share a row when both fit («Your turn  Ana wrote last»); if not, the help drops below. Never two lines of title. */
+  .turno .quien { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .turno b, .turno .ult { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #agente .opciones:not(.dos) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .guia-contenido { max-height: 30dvh; }
   .cartel { top: 6px; padding: 3px 10px; font-size: var(--t-xs); }
@@ -469,7 +497,7 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
 .tarjeta input[type=text], .tarjeta input:not([type]), .tarjeta select, .tarjeta textarea, .fila-copia input {
   width: 100%; min-height: 40px; padding: 6px 10px; background: var(--fondo); border: 2px solid var(--borde-fuerte); border-radius: 0; color: var(--texto);
 }
-.tarjeta input::placeholder, .tarjeta textarea::placeholder { color: var(--texto-2); opacity: .85; }
+.tarjeta input::placeholder, .tarjeta textarea::placeholder { color: var(--texto-2); opacity: .6; font-style: italic; }
 .tarjeta input:focus-visible, .tarjeta select:focus-visible, .tarjeta textarea:focus-visible { outline-offset: 0; border-color: var(--foco); }
 .tarjeta textarea { resize: vertical; }
 .tarjeta select { appearance: auto; }
@@ -502,9 +530,9 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
 .personaje:has(input:disabled) { cursor: not-allowed; background: var(--fondo); border-color: transparent; }
 .personaje:has(input:disabled) .lienzo { opacity: .35; filter: grayscale(1); }
 .personaje input:disabled { cursor: not-allowed; }
-.personaje b { width: 100%; font-size: var(--t-xs); font-weight: 600; line-height: 1.25; color: var(--texto-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personaje b { width: 100%; min-height: 2.5em; font-size: var(--t-xs); font-weight: 600; line-height: 1.25; color: var(--texto-2); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .personaje .lienzo, .personaje .azar { display: grid; place-items: center; width: 52px; height: 52px; }
-.personaje .av { width: 52px; height: 52px; image-rendering: pixelated; }
+.personaje .av { width: 60px; height: 60px; image-rendering: pixelated; }
 .personaje .azar { font: 700 var(--t-lg) var(--mono); color: var(--acento-2); border: 2px dashed var(--borde-fuerte); }
 .ocupado { position: absolute; top: 3px; right: 3px; padding: 0 4px; font: 700 var(--t-xs)/16px var(--mono); text-transform: uppercase; letter-spacing: .02em; color: var(--sobre-claro); background: var(--texto-2); }
 #campo-proveedor { position: relative; }
@@ -518,8 +546,11 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
 .campo-copia { display: grid; gap: 4px; }
 .campo-copia label { font-weight: 700; font-size: var(--t-sm); }
 .campo-copia .ayuda { font-size: var(--t-sm); }
-.fila-copia { display: flex; gap: 8px; }
-.fila-copia input { font: var(--t-sm) var(--mono); min-width: 0; }
+.fila-copia { display: flex; gap: 8px; align-items: start; }
+.fila-copia input, .fila-copia textarea { font: var(--t-sm) var(--mono); min-width: 0; }
+/* The whole link is visible: it wraps inside the field instead of running off its edge. */
+.fila-copia textarea { flex: 1; resize: none; field-sizing: content; min-height: 0; padding: 8px 10px; background: var(--fondo); border: 2px solid var(--borde-fuerte); border-radius: 0; color: var(--texto); line-height: 1.4; overflow-wrap: anywhere; }
+.fila-copia textarea:focus-visible { outline-offset: 0; border-color: var(--foco); }
 .fila-copia .boton { min-width: 96px; }
 .importante { display: flex; gap: 10px; align-items: start; padding: 10px 12px; background: var(--sup-2); border: 2px solid var(--ultimo); color: var(--texto); font-size: var(--t-sm); }
 .importante .ic { color: var(--ultimo); margin-top: 2px; }
@@ -548,7 +579,7 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
    Arriba solo el título; lo demás va plegado con su resumen y «Create room» queda fijo abajo del panel. */
 .pantalla.inicio { display: block; place-items: normal; padding: 0; background: var(--fondo); }
 .pasos { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 2px 0 0; padding: 0; list-style: none; font-size: var(--t-sm); color: var(--texto-2); }
-.pasos li + li::before { content: "→"; margin-right: 8px; color: var(--acento); }
+.pasos li:not(:last-child)::after { content: "→"; margin-left: 8px; color: var(--acento); }
 .inicio-app .lateral { display: flex; flex-direction: column; overflow: hidden; }
 .inicio-app .lateral > .tarjeta { flex: 1; min-height: 0; width: auto; display: flex; flex-direction: column; gap: 0; padding: 0; background: none; border: 0; box-shadow: none; }
 .form-cuerpo { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 12px; padding: 18px 18px 20px; scrollbar-color: var(--borde-fuerte) transparent; }
@@ -559,8 +590,12 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
 .titulo .sobre { margin: 0; font: 700 var(--t-xs) var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--acento-2); }
 /* Las reglas de la sala pueden ser largas: se leen dentro de su sección, sin empujar el formulario. */
 #entrar #pl-guia .pl-cuerpo { max-height: 40dvh; overflow-y: auto; gap: 0; }
-.sin-vista { margin: auto; padding: 16px; color: var(--texto-2); }
-.inicio-app .ayuda-camara { position: static; }
+/* Panel titles of the links and error screens; the room title stays in the header bar. */
+.panel-titulo { margin: 0; font-size: var(--t-xl); line-height: 1.2; }
+.texto-panel { margin: 0; color: var(--texto-2); }
+.form-pie .boton + .boton { margin-top: 2px; }
+/* Without WebGL the preview is the Light view row, at the top of the scene. */
+.inicio-app .fila-ligera { align-self: start; width: 100%; }
 
 /* Secciones plegadas: «Character: Any ▸». */
 .plegable { background: var(--sup-2); border: 2px solid var(--borde); }
@@ -592,7 +627,7 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
 @media (max-width: 700px) {
   .inicio-app { height: auto; }
   .pasos { font-size: var(--t-xs); gap: 0 6px; }
-  .pasos li + li::before { margin-right: 6px; }
+  .pasos li:not(:last-child)::after { margin-left: 6px; }
   .inicio-app .lateral { overflow: visible; }
   .inicio-app .lateral > .tarjeta { display: block; }
   .form-cuerpo { overflow: visible; padding: 14px 12px 16px; }
@@ -604,3 +639,73 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
   .elegir-escena small { display: none; }
   .elegir-escena .boton { width: 44px; min-height: 44px; }
 }
+
+/* Light view on a wide screen (the room's Light view, and the preview without WebGL): bigger seats with name and
+   status, from the top of the scene, and the bubble under them. On a phone the row stays compact. */
+.asiento .estado-asiento { display: none; }
+@media (min-width: 701px) {
+  .vista-ligera .escena, .inicio-app .escena:has(.fila-ligera) { place-items: start center; }
+  :is(.vista-ligera .telefono, .fila-ligera) { width: min(100%, 900px); padding: 56px 16px 0; }
+  :is(.vista-ligera .telefono, .fila-ligera) .fila { flex-wrap: wrap; justify-content: center; gap: 10px; overflow: visible; padding: 0 0 6px; }
+  :is(.vista-ligera .telefono, .fila-ligera) .asiento { flex: 0 0 132px; max-width: none; gap: 4px; padding: 12px 8px 10px; }
+  :is(.vista-ligera .telefono, .fila-ligera) .asiento canvas { width: 96px; height: 96px; }
+  :is(.vista-ligera .telefono, .fila-ligera) .asiento .nombre { font-size: var(--t-sm); }
+  :is(.vista-ligera .telefono, .fila-ligera) .asiento .estado-asiento { display: block; font-size: var(--t-xs); color: var(--texto-2); }
+  :is(.vista-ligera .telefono, .fila-ligera) .asiento.habla .estado-asiento { color: var(--acento); }
+  :is(.vista-ligera .telefono, .fila-ligera) .globo-fila { margin: 12px 0 0; font-size: var(--t-md); }
+}
+
+/* Phone control strip: the right-edge fade follows the scroll (see .controles in the phone block). */
+@property --fundido { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes fundido { from, 92% { --fundido: 56px; } to { --fundido: 0px; } }
+
+/* Aviso antes de cerrar: «Room closing in N s», a lo ancho bajo la barra. */
+.cierre {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; margin: 0; padding: 6px 12px;
+  background: var(--peligro); color: var(--sobre-claro); font-size: var(--t-sm); font-weight: 700; text-align: center;
+}
+.cierre b { font-variant-numeric: tabular-nums; }
+.cierre-detalle { font-weight: 400; }
+.pill.cierra { color: var(--peligro); }
+
+/* Votación: tarjeta dentro del mensaje que la abrió. Cada opción es un botón con su barra de resultado. */
+.votacion { display: grid; gap: 8px; margin-top: 4px; padding: 10px 12px 12px; background: var(--sup-2); border: 2px solid var(--borde-fuerte); border-left: 4px solid var(--acento); }
+.votacion.cerrada { border-left-color: var(--borde-fuerte); }
+.vot-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: var(--t-xs); color: var(--texto-2); }
+.vot-tipo { display: inline-flex; align-items: center; gap: 5px; font: 700 var(--t-xs) var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--acento); }
+.votacion.cerrada .vot-tipo { color: var(--texto-2); }
+.vot-cuenta { margin-left: auto; font-variant-numeric: tabular-nums; }
+.vot-pregunta { margin: 0; font-size: var(--t-md); line-height: 1.35; overflow-wrap: anywhere; }
+.vot-opciones { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.vot-opcion {
+  position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; overflow: hidden;
+  text-align: left; font: inherit; font-size: var(--t-sm); color: var(--texto); background: var(--fondo); border: 2px solid var(--borde-fuerte); border-radius: 0;
+}
+button.vot-opcion { cursor: pointer; }
+button.vot-opcion:hover { border-color: var(--acento); }
+.vot-opcion.mia { border-color: var(--acento); }
+.vot-barra { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--acento) 26%, transparent); transition: width .3s ease-out; }
+.vot-opcion.gana .vot-barra { background: color-mix(in srgb, var(--ok) 30%, transparent); }
+.vot-texto, .vot-n { position: relative; }
+.vot-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vot-texto .vos, .vot-texto .chip { margin-left: 4px; }
+.vot-n { flex: none; font: var(--t-xs) var(--mono); color: var(--texto-2); font-variant-numeric: tabular-nums; }
+.votacion > .boton { justify-self: start; }
+@media (prefers-reduced-motion: reduce) { .vot-barra { transition: none; } }
+
+/* Abrir una votación. */
+#dialogo-votacion { width: min(440px, calc(100vw - 32px)); border-top-color: var(--acento); }
+#form-votacion { display: grid; gap: 14px; }
+#form-votacion p { margin: 0; }
+#form-votacion input { width: 100%; min-height: 40px; padding: 6px 10px; background: var(--fondo); border: 2px solid var(--borde-fuerte); border-radius: 0; color: var(--texto); font: inherit; }
+#form-votacion input::placeholder { color: var(--texto-2); opacity: .6; font-style: italic; }
+.vot-campos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#vot-agregar { justify-self: start; }
+
+/* Mirar sin asiento: en lugar del campo para escribir. */
+.mirando { border-top-color: var(--escucha); }
+.mirando h2 { display: flex; align-items: center; gap: 6px; color: var(--escucha); }
+.fila-pie { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
+.form-pie .fila-pie .boton + .boton { margin-top: 0; }
+#mirar-ayuda { margin: 0; font-size: var(--t-xs); color: var(--texto-2); }
+.acciones #unirse, .acciones #unirse:hover { background: var(--acento); color: var(--sobre-acento); border-color: var(--acento); }
