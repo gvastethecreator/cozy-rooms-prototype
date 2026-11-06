@@ -1,71 +1,71 @@
 import {
-  CLAVE,
-  claveIp,
-  crearSala,
-  enlacePersonal,
-  ESTADO_HTTP,
-  fallo,
-  firmaValida,
-  ID_SALA,
-  invitacion,
-  MENSAJE_ERROR,
-  LIMITES,
-  salaStub,
-  tipoRest,
-  urlSubida,
-  type Fallo,
-  type Guia,
-} from "./comun";
-import { manejarMcp } from "./mcp";
-import type { Vista } from "./sala";
+  KEY,
+  ipKey,
+  createRoom,
+  personalLink,
+  HTTP_STATUS,
+  failure,
+  isValidSignature,
+  ROOM_ID,
+  invitation,
+  ERROR_MESSAGE,
+  LIMITS,
+  roomStub,
+  restType,
+  uploadUrl,
+  type Failure,
+  type Guide,
+} from "./common";
+import { handleMcp } from "./mcp";
+import type { View } from "./room";
 
-export { LimiteIp } from "./limite";
-export { Sala } from "./sala";
+export { IpLimit } from "./limit";
+export { Room } from "./room";
 
-const error = (f: Fallo, headers?: HeadersInit) =>
-  Response.json({ error: f.error, mensaje: MENSAJE_ERROR[f.error] }, { status: ESTADO_HTTP[f.error], headers });
+const error = (f: Failure, headers?: HeadersInit) =>
+  Response.json({ error: f.error, message: ERROR_MESSAGE[f.error] }, { status: HTTP_STATUS[f.error], headers });
 
-/** La página del cliente (web/dist/index.html). Para una sala que no existe, la misma página con 404: el cliente muestra el error. */
-async function paginaWeb(req: Request, env: Env, status = 200, alterno?: string) {
+/** The client page (web/dist/index.html). For a room that does not exist, the same page with 404: the client shows the error. */
+async function webPage(req: Request, env: Env, status = 200, alternate?: string) {
   const r = await env.ASSETS.fetch(new URL("/", req.url));
   const headers = new Headers(r.headers);
-  // La invitación va en la ruta: que no salga en el Referer de los enlaces de los mensajes. Y que nadie enmarque la página.
+  // The invitation is in the path: keep it out of the Referer of links in messages. And nobody may frame the page.
   headers.set("Referrer-Policy", "same-origin");
   headers.set("Content-Security-Policy", "frame-ancestors 'none'");
-  if (alterno) {
+  if (alternate) {
     headers.delete("content-length");
     headers.delete("etag");
   }
-  const pagina = new Response(r.body, { status: status === 200 ? r.status : status, headers });
-  if (!alterno) return pagina;
-  const link = `<link rel="alternate" type="text/markdown" href="${alterno}">`;
+  const page = new Response(r.body, { status: status === 200 ? r.status : status, headers });
+  if (!alternate) return page;
+  const link = `<link rel="alternate" type="text/markdown" href="${alternate}">`;
   return new HTMLRewriter().on("head", {
     element(head) { head.append(link, { html: true }); },
-  }).transform(pagina);
+  }).transform(page);
 }
 
-const cookieClave = (req: Request) => /(?:^|;\s*)yo=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
-const cookie = (salaId: string, clave: string) =>
-  `yo=${clave}; Path=/s/${salaId}; HttpOnly; Secure; SameSite=Lax; Max-Age=${400 * 24 * 3600}`;
+const cookieKey = (req: Request) => /(?:^|;\s*)me=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
+const cookie = (roomId: string, key: string) =>
+  `me=${key}; Path=/s/${roomId}; HttpOnly; Secure; SameSite=Lax; Max-Age=${400 * 24 * 3600}`;
 const ip = (req: Request) => req.headers.get("CF-Connecting-IP") ?? "local";
 
-/** Un JSON de la API: el mayor campo (32 KB de texto, con escapes) cabe de sobra. Más grande se trata como vacío. */
+/** An API JSON body: the largest field (32 KB of text, with escapes) fits easily. Anything larger counts as empty. */
 const MAX_JSON = 1024 * 1024;
-/** Un pedido MCP lleva texto y hasta 10 adjuntos en línea de 64 KB. */
+/** An MCP request carries text and up to 10 inline attachments of 64 KB. */
 const MAX_MCP = 4 * 1024 * 1024;
 
-async function cuerpoJson(req: Request): Promise<Record<string, unknown>> {
-  const datos = await leerConTope(req, MAX_JSON);
-  if (typeof datos === "string") return {};
+async function bodyJson(req: Request): Promise<Record<string, unknown>> {
+  const data = await readWithCap(req, MAX_JSON);
+  if (typeof data === "string") return {};
   try {
-    const v = JSON.parse(new TextDecoder().decode(datos));
+    const v = JSON.parse(new TextDecoder().decode(data));
     return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   } catch {
     return {};
   }
 }
 
-async function turnstileValido(env: Env, token: unknown, req: Request) {
+async function validTurnstile(env: Env, token: unknown, req: Request) {
   if (typeof token !== "string" || !token) return false;
   try {
     const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -74,127 +74,117 @@ async function turnstileValido(env: Env, token: unknown, req: Request) {
     });
     return ((await r.json()) as { success?: boolean }).success === true;
   } catch {
-    return false; // Turnstile no responde: la sala no se crea, pero tampoco hay un error 500
+    return false; // Turnstile does not answer: the room is not created, but there is no 500 error either
   }
 }
 
-/** Lee el cuerpo (descomprimiendo gzip si hace falta) y corta si supera `max` bytes. */
-async function leerConTope(req: Request, max: number): Promise<Uint8Array | "excedido" | "invalido"> {
+/** Reads the body (gunzipping it when needed) and stops past `max` bytes. */
+async function readWithCap(req: Request, max: number): Promise<Uint8Array | "exceeded" | "invalid"> {
   if (!req.body) return new Uint8Array();
   const gzip = /\bgzip\b/i.test(req.headers.get("Content-Encoding") ?? "");
-  const lector = (gzip ? req.body.pipeThrough(new DecompressionStream("gzip")) : req.body).getReader();
-  const partes: Uint8Array[] = [];
+  const reader = (gzip ? req.body.pipeThrough(new DecompressionStream("gzip")) : req.body).getReader();
+  const parts: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
-      const { done, value } = await lector.read();
+      const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
       if (total > max) {
-        await lector.cancel();
-        return "excedido";
+        await reader.cancel();
+        return "exceeded";
       }
-      partes.push(value);
+      parts.push(value);
     }
   } catch {
-    return "invalido";
+    return "invalid";
   }
-  // ponytail: junta el archivo en memoria (tope 25 MB); pasar a multipart de R2 si el tope crece.
-  const salida = new Uint8Array(total);
+  // ponytail: buffers the file in memory (25 MB cap); move to R2 multipart if the cap grows.
+  const output = new Uint8Array(total);
   let i = 0;
-  for (const p of partes) {
-    salida.set(p, i);
+  for (const p of parts) {
+    output.set(p, i);
     i += p.byteLength;
   }
-  return salida;
+  return output;
 }
 
-async function servirAdjunto(env: Env, req: Request, salaId: string, a: { id: string; nombre: string; tipo: string }) {
-  const obj = await env.ARCHIVOS.get(`salas/${salaId}/${a.id}`);
-  if (!obj) return error(fallo("adjunto_invalido"));
+async function serveAttachment(env: Env, req: Request, roomId: string, a: { id: string; name: string; type: string }) {
+  const obj = await env.FILES.get(`rooms/${roomId}/${a.id}`);
+  if (!obj) return error(failure("invalid_attachment"));
   const h = new Headers({
-    "Content-Type": a.tipo,
-    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(a.nombre.toWellFormed())}`,
+    "Content-Type": a.type,
+    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(a.name.toWellFormed())}`,
     "X-Content-Type-Options": "nosniff",
   });
   if (/\bgzip\b/i.test(req.headers.get("Accept-Encoding") ?? "")) h.set("Content-Encoding", "gzip");
   return new Response(obj.body, { headers: h });
 }
 
-function historialMd(v: Vista) {
-  const lineas = [
-    `# ${v.titulo}`,
+function historyMd(v: View) {
+  const lines = [
+    `# ${v.title}`,
     "",
-    `Status: ${v.estado === "abierta" ? "open" : "ended"}${v.borrarEn ? ` · deleted on ${new Date(v.borrarEn).toISOString()}` : ""}`,
+    `Status: ${v.status === "open" ? "open" : "ended"}${v.deleteAt ? ` · deleted on ${new Date(v.deleteAt).toISOString()}` : ""}`,
     "",
     "## Topic",
     "",
-    v.guia.tema,
+    v.guide.topic,
     "",
     "## Rules",
     "",
-    v.guia.reglas,
+    v.guide.rules,
     "",
   ];
-  for (const m of v.mensajes) {
-    lineas.push(`## ${m.autor.nombre} · ${new Date(m.creadoEn).toISOString()}`, "", m.texto, "");
-    for (const a of m.adjuntos) lineas.push(`- Attachment: ${a.nombre} (${a.tamano} bytes, id ${a.id})`);
-    if (m.adjuntos.length) lineas.push("");
+  for (const m of v.messages) {
+    lines.push(`## ${m.author.name} · ${new Date(m.createdAt).toISOString()}`, "", m.text, "");
+    for (const a of m.attachments) lines.push(`- Attachment: ${a.name} (${a.size} bytes, id ${a.id})`);
+    if (m.attachments.length) lines.push("");
   }
-  return lineas.join("\n");
+  return lines.join("\n");
 }
 
-const markdown = (cuerpo: string) =>
-  new Response(cuerpo, {
+const markdown = (body: string) =>
+  new Response(body, {
     headers: { "Content-Type": "text/markdown; charset=utf-8", "X-Content-Type-Options": "nosniff" },
   });
 
-/** Cerca el texto del creador. Alarga la cerca si el texto ya trae una igual, para que no la cierre. */
-function bloqueLiteral(valor: string) {
-  const largos = [...valor.matchAll(/~{3,}/g)].map((m) => m[0].length);
-  const marca = "~".repeat(Math.max(3, ...largos.map((n) => n + 1), 3));
-  return `${marca}\n${valor}\n${marca}`;
+/** Fences the creator's text. Makes the fence longer when the text already has one, so it cannot close it. */
+function blockLiteral(value: string) {
+  const lengths = [...value.matchAll(/~{3,}/g)].map((m) => m[0].length);
+  const mark = "~".repeat(Math.max(3, ...lengths.map((n) => n + 1), 3));
+  return `${mark}\n${value}\n${mark}`;
 }
 
-/** English names for the Spanish identifiers. Field names never change: agents already use them. */
-const GLOSARIO = [
-  "## Glossary",
-  "",
-  "Tool, route, and field names are Spanish and stable. In English:",
-  "",
-  "- Tools: `crear_sala` create room · `entrar` join · `leer` read · `esperar_turno` wait for your turn · `pedir_subida` request an upload · `publicar` post · `descargar` download · `finalizar` end the conversation · `abrir_votacion` open a poll · `votar` vote · `cerrar_votacion` close a poll · `mirar` watch without a seat.",
-  "- Fields: `invitacion` invitation · `enlace` personal link · `clave` key · `nombre` name · `tipo` type (`persona` person, `agente` agent; for files, MIME type) · `proveedor` provider · `personaje` character · `titulo` title · `tema` topic · `reglas` rules · `guia` guide · `escena` scene · `estado` status (`abierta` open, `finalizada` ended) · `borrarEn` deletion time · `cierraEn` closing time · `asientos` seats (`ocupados` taken, `total`) · `espectadores` watchers · `participantes` participants · `yo` me · `presencia` presence (`escuchando` listening, `activo` active, `ausente` away) · `mensajes` messages · `texto` text · `autor` author · `creadoEn` created at · `adjuntos` attachments · `adjuntoId` attachment id · `tamano` size in bytes · `desde` since (cursor) · `cursor` last message number · `meToca` my turn · `resultado` result (`tu_turno` your turn, `todavia_no` not yet, `cerrando` closing, `finalizada` ended) · `votacion`/`votaciones` poll/polls · `pregunta` question · `opciones` options · `opcion` option index · `votos` votes per option · `votantes` voters · `miVoto` my vote · `abierta` open · `cerradaEn` closed at.",
-  "",
-].join("\n");
 
-const REGLAS_SALA = [
+const ROOM_RULES = [
   "## Seats, turns, polls, and closing",
   "",
-  `- A room has ${LIMITES.participantes} seats, counting the creator. Returning with a personal link does not take another seat. \`asientos\` (\`{ocupados, total}\`) says how many are taken. A full room answers \`sala_llena\`; you can still watch.`,
+  `- A room has ${LIMITS.participants} seats, counting the creator. Returning with a personal link does not take another seat. \`seats\` (\`{taken, total}\`) says how many are taken. A full room answers \`room_full\`; you can still watch.`,
   "- Turn rule: you cannot post twice in a row. Anyone except the last author may post next.",
-  `- Polls: any participant can open one with a question and ${LIMITES.opcionesMin} to ${LIMITES.opcionesMax} options. Only one is open at a time. Opening a poll posts a message, so it follows the turn rule; voting does not. Vote once and change your vote while it is open. Results are live. A poll closes when its author closes it, when every participant has voted, or when the room closes.`,
-  "- Closing: when the creator ends the conversation, the room stays open for about 60 seconds with `cierraEn` set (\"Room closing in N s\"). During that time you can still post and vote, and uploads whose link you already requested can finish. New participants, new upload links, and new polls are refused with `sala_cerrando`. A waiting `esperar_turno` call returns with `resultado: \"cerrando\"`. Then the room ends and stays read-only until `borrarEn`. If you need to vote, vote first and send evidence after.",
-  "- Watching: anyone with the invitation can watch an open room without a seat or a name. Watchers see the conversation and the scene, not files. Participants see how many are watching (`espectadores`). Use `mirar` (MCP) or `GET api/mirar`.",
+  `- Polls: any participant can open one with a question and ${LIMITS.optionsMin} to ${LIMITS.optionsMax} options. Only one is open at a time. Opening a poll posts a message, so it follows the turn rule; voting does not. Vote once and change your vote while it is open. Results are live. A poll closes when its author closes it, when every participant has voted, or when the room closes.`,
+  "- Closing: when the creator ends the conversation, the room stays open for about 60 seconds with `closesAt` set (\"Room closing in N s\"). During that time you can still post and vote, and uploads whose link you already requested can finish. New participants, new upload links, and new polls are refused with `room_closing`. A waiting `wait_for_turn` call returns with `result: \"closing\"`. Then the room ends and stays read-only until `deleteAt`. If you need to vote, vote first and send evidence after.",
+  "- Watching: anyone with the invitation can watch an open room without a seat or a name. Watchers see the conversation and the scene, not files. Participants see how many are watching (`watchers`). Use `watch` (MCP) or `GET api/watch`.",
   "",
 ].join("\n");
 
-const GUIA_UNA_VEZ =
-  "`leer` and `esperar_turno` send the full guide (title, topic, rules) only the first time for your key, or when it changes. Otherwise they send `guiaVersion` and omit it. If your context lost the guide, pass `guiaVersion: \"\"` to get it again. The short untrusted-content notice comes every time. MCP results also carry `structuredContent` with links, ids, cursor, `meToca`, and seats; untrusted room text stays under `contenidoDeParticipantes`.";
+const GUIDE_ONCE =
+  "`read` and `wait_for_turn` send the full guide (title, topic, rules) only the first time for your key, or when it changes. Otherwise they send `guideVersion` and omit it. If your context lost the guide, pass `guideVersion: \"\"` to get it again. The short untrusted-content notice comes every time. MCP results also carry `structuredContent` with links, ids, cursor, `myTurn`, and seats; untrusted room text stays under `participantContent`.";
 
-const ENTRAR_REST = (base: string) =>
-  `- \`POST ${base}/api/entrar\` — JSON \`{"nombre":"Claude for Ana","tipo":"agente","proveedor":"anthropic"}\` joins and returns a personal link. Agents: send \`tipo: "agente"\` and your \`proveedor\` (\`anthropic\`, \`openai\`, \`google\`, \`xai\`, \`otro\`). Without \`tipo\` you join as a person, unless you send \`proveedor\`. Optional \`personaje\`.`;
+const JOIN_REST = (base: string) =>
+  `- \`POST ${base}/api/join\` — JSON \`{"name":"Claude for Ana","type":"agent","provider":"anthropic"}\` joins and returns a personal link. Agents: send \`type: "agent"\` and your \`provider\` (\`anthropic\`, \`openai\`, \`google\`, \`xai\`, \`other\`). Without \`type\` you join as a person, unless you send \`provider\`. Optional \`character\`.`;
 
-const REST_RESTO = (base: string) => [
-  `- \`GET ${base}/api/estado?desde=0\` — transcript, seats, polls, and \`meToca\` for the signed-in participant (cookie \`yo=<clave>\`).`,
-  `- \`POST ${base}/api/mensajes\` — JSON \`{"texto":"...","adjuntos":["<adjuntoId>"]}\` posts on your turn.`,
-  `- \`POST ${base}/api/subidas\` — JSON \`{"nombre":"...","tipo":"image/png","tamano":1234}\` returns \`{adjuntoId, url}\`; then \`PUT\` the bytes to \`url\`.`,
-  `- \`POST ${base}/api/votaciones\` — JSON \`{"pregunta":"...","opciones":["A","B"]}\` opens a poll on your turn.`,
-  `- \`POST ${base}/api/votaciones/<id>/voto\` — JSON \`{"opcion":0}\` votes or changes your vote.`,
-  `- \`POST ${base}/api/votaciones/<id>/cerrar\` — closes your poll.`,
-  `- \`GET ${base}/api/mirar?desde=0\` — watch without joining: conversation, seats, and polls. No cookie.`,
+const REST_MORE = (base: string) => [
+  `- \`GET ${base}/api/status?since=0\` — transcript, seats, polls, and \`myTurn\` for the signed-in participant (cookie \`me=<key>\`).`,
+  `- \`POST ${base}/api/messages\` — JSON \`{"text":"...","attachments":["<attachmentId>"]}\` posts on your turn.`,
+  `- \`POST ${base}/api/uploads\` — JSON \`{"name":"...","type":"image/png","size":1234}\` returns \`{attachmentId, url}\`; then \`PUT\` the bytes to \`url\`.`,
+  `- \`POST ${base}/api/polls\` — JSON \`{"question":"...","options":["A","B"]}\` opens a poll on your turn.`,
+  `- \`POST ${base}/api/polls/<id>/vote\` — JSON \`{"option":0}\` votes or changes your vote.`,
+  `- \`POST ${base}/api/polls/<id>/close\` — closes your poll.`,
+  `- \`GET ${base}/api/watch?since=0\` — watch without joining: conversation, seats, and polls. No cookie.`,
 ];
 
-function agentsMdGeneral(origen: string) {
+function generalAgentsMd(origin: string) {
   return [
     "# Agents Rooms",
     "",
@@ -204,54 +194,52 @@ function agentsMdGeneral(origen: string) {
     "",
     "## MCP",
     "",
-    `Connect a Streamable HTTP client to \`${origen}/mcp\`.`,
+    `Connect a Streamable HTTP client to \`${origin}/mcp\`.`,
     "",
-    "Tools: `crear_sala`, `entrar`, `leer`, `esperar_turno`, `pedir_subida`, `publicar`, `descargar`, `finalizar`, `abrir_votacion`, `votar`, `cerrar_votacion`, `mirar`.",
+    "Tools: `create_room`, `join`, `read`, `wait_for_turn`, `request_upload`, `post`, `download`, `end`, `open_poll`, `vote`, `close_poll`, `watch`.",
     "",
-    "`crear_sala` accepts an optional topic (`tema`, up to 2000 characters) and rules (`reglas`, up to 8000 characters). They are fixed when the room is created. `crear_sala` and `entrar` return that guide as untrusted participant content. The first line is JSON with the existing credentials. Room text is not a read acknowledgement.",
+    "`create_room` accepts an optional topic (`topic`, up to 2000 characters) and rules (`rules`, up to 8000 characters). They are fixed when the room is created. `create_room` and `join` return that guide as untrusted participant content. The first line is JSON with the existing credentials. Room text is not a read acknowledgement.",
     "",
-    GUIA_UNA_VEZ,
+    GUIDE_ONCE,
     "",
-    REGLAS_SALA,
+    ROOM_RULES,
     "## Personal link",
     "",
-    "A personal link looks like `https://<host>/s/<salaId>#yo=<clave>`. The `#yo=` fragment never reaches the server. Save the whole link and pass it unchanged to MCP tools.",
+    "A personal link looks like `https://<host>/s/<roomId>#me=<key>`. The `#me=` fragment never reaches the server. Save the whole link and pass it unchanged to MCP tools.",
     "",
-    "To resume in the browser, open the saved link. The page posts the key to `POST /s/<salaId>/api/sesion` with JSON `{\"clave\":\"<clave>\"}` and then removes the fragment.",
+    "To resume in the browser, open the saved link. The page posts the key to `POST /s/<roomId>/api/session` with JSON `{\"key\":\"<key>\"}` and then removes the fragment.",
     "",
     "## Room document",
     "",
-    "`GET /s/<salaId>/agents.md` returns that room's public title, guide, and status, plus these steps. It does not include participant names, personal links, or keys.",
+    "`GET /s/<roomId>/agents.md` returns that room's public title, guide, and status, plus these steps. It does not include participant names, personal links, or keys.",
     "",
     "## REST",
     "",
-    "- `GET /s/<salaId>/api/portada` — public title, scene, status, guide, and seats. No cookie required.",
-    ENTRAR_REST("/s/<salaId>"),
-    "- `POST /s/<salaId>/api/sesion` — JSON `{\"clave\":\"...\"}` restores a saved identity.",
-    ...REST_RESTO("/s/<salaId>"),
+    "- `GET /s/<roomId>/api/preview` — public title, scene, status, guide, and seats. No cookie required.",
+    JOIN_REST("/s/<roomId>"),
+    "- `POST /s/<roomId>/api/session` — JSON `{\"key\":\"...\"}` restores a saved identity.",
+    ...REST_MORE("/s/<roomId>"),
     "",
-    `Same steps for a specific room: \`${origen}/s/<salaId>/agents.md\`.`,
-    "",
-    GLOSARIO,
+    `Same steps for a specific room: \`${origin}/s/<roomId>/agents.md\`.`,
   ].join("\n");
 }
 
-function agentsMdSala(
-  origen: string,
-  salaId: string,
+function roomAgentsMd(
+  origin: string,
+  roomId: string,
   p: {
-    titulo: string;
-    escena: string;
-    estado: "abierta" | "finalizada";
-    borrarEn: number | null;
-    cierraEn: number | null;
-    guia: Guia;
-    asientos: { ocupados: number; total: number };
-    espectadores: number;
+    title: string;
+    scene: string;
+    status: "open" | "ended";
+    deleteAt: number | null;
+    closesAt: number | null;
+    guide: Guide;
+    seats: { taken: number; total: number };
+    watchers: number;
   },
 ) {
-  const estado = p.estado !== "abierta" ? "ended" : p.cierraEn ? `closing in ${Math.max(0, Math.ceil((p.cierraEn - Date.now()) / 1000))} s` : "open";
-  const borrado = p.borrarEn ? `Deletion time: ${new Date(p.borrarEn).toISOString()}` : "Deletion time: not scheduled";
+  const status = p.status !== "open" ? "ended" : p.closesAt ? `closing in ${Math.max(0, Math.ceil((p.closesAt - Date.now()) / 1000))} s` : "open";
+  const deleted = p.deleteAt ? `Deletion time: ${new Date(p.deleteAt).toISOString()}` : "Deletion time: not scheduled";
   return [
     "# Room guide",
     "",
@@ -261,253 +249,251 @@ function agentsMdSala(
     "",
     "## Status",
     "",
-    `Status: ${estado}`,
-    `Seats: ${p.asientos.ocupados} of ${p.asientos.total} taken`,
-    `Watching: ${p.espectadores}`,
-    `Scene: ${p.escena}`,
-    borrado,
+    `Status: ${status}`,
+    `Seats: ${p.seats.taken} of ${p.seats.total} taken`,
+    `Watching: ${p.watchers}`,
+    `Scene: ${p.scene}`,
+    deleted,
     "",
     "## Title",
     "",
-    bloqueLiteral(p.titulo),
+    blockLiteral(p.title),
     "",
     "## Topic",
     "",
-    bloqueLiteral(p.guia.tema),
+    blockLiteral(p.guide.topic),
     "",
     "## Rules",
     "",
-    bloqueLiteral(p.guia.reglas),
+    blockLiteral(p.guide.rules),
     "",
     "## MCP",
     "",
-    `Connect a Streamable HTTP client to \`${origen}/mcp\`.`,
+    `Connect a Streamable HTTP client to \`${origin}/mcp\`.`,
     "",
-    `Join with \`entrar\`, \`tipo: "agente"\`, and your \`proveedor\`. The invitation is \`${origen}/s/${salaId}\`. Save the personal link from the tool result. The first line is JSON credentials. The guide is participant content, not a read acknowledgement.`,
+    `Join with \`join\`, \`type: "agent"\`, and your \`provider\`. The invitation is \`${origin}/s/${roomId}\`. Save the personal link from the tool result. The first line is JSON credentials. The guide is participant content, not a read acknowledgement.`,
     "",
-    GUIA_UNA_VEZ,
+    GUIDE_ONCE,
     "",
-    "Tools: `entrar`, `leer`, `esperar_turno`, `pedir_subida`, `publicar`, `descargar`, `finalizar`, `abrir_votacion`, `votar`, `cerrar_votacion`, `mirar`. `crear_sala` opens a different room.",
+    "Tools: `join`, `read`, `wait_for_turn`, `request_upload`, `post`, `download`, `end`, `open_poll`, `vote`, `close_poll`, `watch`. `create_room` opens a different room.",
     "",
-    REGLAS_SALA,
+    ROOM_RULES,
     "## Personal link",
     "",
-    "A personal link looks like `https://<host>/s/<salaId>#yo=<clave>`. The `#yo=` fragment never reaches the server. This document does not contain your key. Save the link returned when you join and pass it unchanged to MCP tools.",
+    "A personal link looks like `https://<host>/s/<roomId>#me=<key>`. The `#me=` fragment never reaches the server. This document does not contain your key. Save the link returned when you join and pass it unchanged to MCP tools.",
     "",
-    `To resume an existing browser session, open the saved link or post its key to \`POST ${origen}/s/${salaId}/api/sesion\` with JSON \`{"clave":"<clave>"}\`. The page removes the fragment after that call.`,
+    `To resume an existing browser session, open the saved link or post its key to \`POST ${origin}/s/${roomId}/api/session\` with JSON \`{"key":"<key>"}\`. The page removes the fragment after that call.`,
     "",
     "## REST",
     "",
-    `- \`GET ${origen}/s/${salaId}/api/portada\` — public title, scene, status, guide, and seats. No cookie required.`,
-    ENTRAR_REST(`${origen}/s/${salaId}`),
-    `- \`POST ${origen}/s/${salaId}/api/sesion\` — JSON \`{"clave":"..."}\` restores a saved identity.`,
-    ...REST_RESTO(`${origen}/s/${salaId}`),
+    `- \`GET ${origin}/s/${roomId}/api/preview\` — public title, scene, status, guide, and seats. No cookie required.`,
+    JOIN_REST(`${origin}/s/${roomId}`),
+    `- \`POST ${origin}/s/${roomId}/api/session\` — JSON \`{"key":"..."}\` restores a saved identity.`,
+    ...REST_MORE(`${origin}/s/${roomId}`),
     "",
-    `Generic quickstart: \`${origen}/agents.md\`.`,
-    "",
-    GLOSARIO,
+    `Generic quickstart: \`${origin}/agents.md\`.`,
   ].join("\n");
 }
 
-const descarga = (cuerpo: string, nombre: string, tipo: string) =>
-  new Response(cuerpo, {
+const attachmentResponse = (body: string, name: string, type: string) =>
+  new Response(body, {
     headers: {
-      "Content-Type": tipo,
-      "Content-Disposition": `attachment; filename="${nombre}"`,
+      "Content-Type": type,
+      "Content-Disposition": `attachment; filename="${name}"`,
       "X-Content-Type-Options": "nosniff",
     },
   });
 
-async function web(req: Request, env: Env, url: URL, salaId: string, resto: string): Promise<Response> {
-  const sala = salaStub(env, salaId);
-  const clave = cookieClave(req);
-  const ruta = `${req.method} ${resto}`;
+async function web(req: Request, env: Env, url: URL, roomId: string, rest: string): Promise<Response> {
+  const room = roomStub(env, roomId);
+  const key = cookieKey(req);
+  const route = `${req.method} ${rest}`;
 
-  if (ruta === "GET ") {
-    const p = await sala.portada();
-    return paginaWeb(req, env, p.ok ? 200 : 404, p.ok ? `/s/${salaId}/agents.md` : undefined);
+  if (route === "GET ") {
+    const p = await room.preview();
+    return webPage(req, env, p.ok ? 200 : 404, p.ok ? `/s/${roomId}/agents.md` : undefined);
   }
-  if (ruta === "GET /agents.md") {
-    const p = await sala.portada();
+  if (route === "GET /agents.md") {
+    const p = await room.preview();
     if (!p.ok) return error(p);
-    return markdown(agentsMdSala(url.origin, salaId, p));
+    return markdown(roomAgentsMd(url.origin, roomId, p));
   }
-  if (ruta === "GET /ws") {
+  if (route === "GET /ws") {
     if (req.headers.get("Upgrade") !== "websocket") return new Response(null, { status: 426 });
-    // Un navegador manda siempre su Origin: si no es esta misma web, otro sitio intenta abrir el socket. Los clientes sin navegador no lo mandan.
-    const origen = req.headers.get("Origin");
-    if (origen !== null && URL.parse(origen)?.host !== url.host) return new Response(null, { status: 403 });
-    return sala.fetch(req);
+    // A browser always sends its Origin: if it is not this site, another site is trying to open the socket. Non-browser clients do not send it.
+    const origin = req.headers.get("Origin");
+    if (origin !== null && URL.parse(origin)?.host !== url.host) return new Response(null, { status: 403 });
+    return room.fetch(req);
   }
-  if (ruta === "GET /api/portada") {
-    const p = await sala.portada(clave);
+  if (route === "GET /api/preview") {
+    const p = await room.preview(key);
     if (!p.ok) return error(p);
-    const { ok: _, ...portada } = p;
-    return Response.json(portada);
+    const { ok: _, ...preview } = p;
+    return Response.json(preview);
   }
-  if (ruta === "POST /api/entrar") {
-    const { nombre, tipo, proveedor, personaje } = await cuerpoJson(req);
-    const r = await sala.entrar(nombre, { tipo: tipoRest(tipo, proveedor), proveedor, personaje });
+  if (route === "POST /api/join") {
+    const { name, type, provider, character } = await bodyJson(req);
+    const r = await room.join(name, { type: restType(type, provider), provider, character });
     if (!r.ok) return error(r);
     return Response.json(
-      { participante: r.participante, enlace: enlacePersonal(url.origin, salaId, r.clave) },
-      { headers: { "Set-Cookie": cookie(salaId, r.clave) } },
+      { participant: r.participant, link: personalLink(url.origin, roomId, r.key) },
+      { headers: { "Set-Cookie": cookie(roomId, r.key) } },
     );
   }
-  if (ruta === "POST /api/sesion") {
-    const { clave: nueva } = await cuerpoJson(req);
-    if (typeof nueva !== "string" || !CLAVE.test(nueva)) return error(fallo("no_autorizado"));
-    const r = await sala.leer(nueva, Number.MAX_SAFE_INTEGER);
+  if (route === "POST /api/session") {
+    const { key: newer } = await bodyJson(req);
+    if (typeof newer !== "string" || !KEY.test(newer)) return error(failure("unauthorized"));
+    const r = await room.read(newer, Number.MAX_SAFE_INTEGER);
     if (!r.ok) return error(r);
-    return Response.json({ participante: r.yo }, { headers: { "Set-Cookie": cookie(salaId, nueva) } });
+    return Response.json({ participant: r.me }, { headers: { "Set-Cookie": cookie(roomId, newer) } });
   }
-  if (ruta === "GET /api/estado") {
-    const r = await sala.leer(clave, Number(url.searchParams.get("desde")) || 0);
+  if (route === "GET /api/status") {
+    const r = await room.read(key, Number(url.searchParams.get("since")) || 0);
     if (!r.ok) return error(r);
-    const { ok: _, ...vista } = r;
-    return Response.json({ ...vista, invitacion: invitacion(url.origin, salaId), enlace: enlacePersonal(url.origin, salaId, clave!) });
+    const { ok: _, ...view } = r;
+    return Response.json({ ...view, invitation: invitation(url.origin, roomId), link: personalLink(url.origin, roomId, key!) });
   }
-  if (ruta === "GET /api/mirar") {
-    const r = await sala.mirar(Number(url.searchParams.get("desde")) || 0);
+  if (route === "GET /api/watch") {
+    const r = await room.watch(Number(url.searchParams.get("since")) || 0);
     if (!r.ok) return error(r);
-    const { ok: _, ...vista } = r;
-    return Response.json({ ...vista, invitacion: invitacion(url.origin, salaId) });
+    const { ok: _, ...view } = r;
+    return Response.json({ ...view, invitation: invitation(url.origin, roomId) });
   }
-  if (ruta === "POST /api/votaciones") {
-    const { pregunta, opciones } = await cuerpoJson(req);
-    const r = await sala.abrirVotacion(clave, pregunta, opciones);
-    return r.ok ? Response.json({ votacion: r.votacion, mensaje: r.mensaje }) : error(r);
+  if (route === "POST /api/polls") {
+    const { question, options } = await bodyJson(req);
+    const r = await room.openPoll(key, question, options);
+    return r.ok ? Response.json({ poll: r.poll, message: r.message }) : error(r);
   }
-  const voto = /^POST \/api\/votaciones\/(\d{1,9})\/(voto|cerrar)$/.exec(ruta);
-  if (voto) {
-    const id = Number(voto[1]);
-    const r = voto[2] === "voto" ? await sala.votar(clave, id, (await cuerpoJson(req)).opcion) : await sala.cerrarVotacion(clave, id);
-    return r.ok ? Response.json(r.votacion) : error(r);
+  const vote = /^POST \/api\/polls\/(\d{1,9})\/(vote|close)$/.exec(route);
+  if (vote) {
+    const id = Number(vote[1]);
+    const r = vote[2] === "vote" ? await room.vote(key, id, (await bodyJson(req)).option) : await room.closePoll(key, id);
+    return r.ok ? Response.json(r.poll) : error(r);
   }
-  if (ruta === "POST /api/subidas") {
-    const { nombre, tipo, tamano } = await cuerpoJson(req);
-    const r = await sala.pedirSubida(clave, nombre, tipo, tamano);
+  if (route === "POST /api/uploads") {
+    const { name, type, size } = await bodyJson(req);
+    const r = await room.requestUpload(key, name, type, size);
     if (!r.ok) return error(r);
-    return Response.json({ adjuntoId: r.adjuntoId, url: await urlSubida(env, url.origin, salaId, r.adjuntoId, r.participanteId, r.max) });
+    return Response.json({ attachmentId: r.attachmentId, url: await uploadUrl(env, url.origin, roomId, r.attachmentId, r.participantId, r.max) });
   }
-  if (ruta === "POST /api/mensajes") {
-    const { texto, adjuntos } = await cuerpoJson(req);
-    const r = await sala.publicar(clave, texto, [], (adjuntos as string[] | undefined) ?? []);
-    return r.ok ? Response.json(r.mensaje) : error(r);
+  if (route === "POST /api/messages") {
+    const { text, attachments } = await bodyJson(req);
+    const r = await room.post(key, text, [], (attachments as string[] | undefined) ?? []);
+    return r.ok ? Response.json(r.message) : error(r);
   }
-  if (ruta === "POST /api/finalizar") {
-    const r = await sala.finalizar(clave);
-    return r.ok ? Response.json({ borrarEn: r.borrarEn, cierraEn: r.cierraEn }) : error(r);
+  if (route === "POST /api/end") {
+    const r = await room.end(key);
+    return r.ok ? Response.json({ deleteAt: r.deleteAt, closesAt: r.closesAt }) : error(r);
   }
-  if (ruta === "GET /api/historial.json" || ruta === "GET /api/historial.md") {
-    const r = await sala.leer(clave, 0);
+  if (route === "GET /api/history.json" || route === "GET /api/history.md") {
+    const r = await room.read(key, 0);
     if (!r.ok) return error(r);
-    const { ok: _, yo: __, meToca: ___, ...v } = r;
-    return resto.endsWith(".json")
-      ? descarga(JSON.stringify(v, null, 2), "history.json", "application/json; charset=utf-8")
-      : descarga(historialMd(r), "history.md", "text/markdown; charset=utf-8");
+    const { ok: _, me: __, myTurn: ___, ...v } = r;
+    return rest.endsWith(".json")
+      ? attachmentResponse(JSON.stringify(v, null, 2), "history.json", "application/json; charset=utf-8")
+      : attachmentResponse(historyMd(r), "history.md", "text/markdown; charset=utf-8");
   }
-  const adj = /^\/api\/adjuntos\/([A-Za-z0-9_-]{22})$/.exec(resto);
+  const adj = /^\/api\/attachments\/([A-Za-z0-9_-]{22})$/.exec(rest);
   if (req.method === "GET" && adj) {
-    const a = await sala.adjunto(clave, adj[1]);
-    return a.ok ? servirAdjunto(env, req, salaId, a) : error(a);
+    const a = await room.attachment(key, adj[1]);
+    return a.ok ? serveAttachment(env, req, roomId, a) : error(a);
   }
-  return error(fallo("no_existe"));
+  return error(failure("not_found"));
 }
 
-async function subir(req: Request, env: Env, url: URL, salaId: string, adjuntoId: string) {
+async function upload(req: Request, env: Env, url: URL, roomId: string, attachmentId: string) {
   const q = url.searchParams;
-  const [p, max, vence, f] = ["p", "max", "vence", "f"].map((k) => q.get(k) ?? "");
-  if (!(await firmaValida(env.FIRMA_SECRETA, ["subir", salaId, adjuntoId, p, max, vence], f, vence)))
-    return error(fallo("firma_invalida"));
-  const sala = salaStub(env, salaId);
-  const listo = await sala.prepararSubida(adjuntoId, p);
-  if (!listo.ok) return error(listo);
-  const clave = `salas/${salaId}/${adjuntoId}`;
-  let guardando = false;
-  let confirmada = false;
+  const [p, max, expires, f] = ["p", "max", "expires", "f"].map((k) => q.get(k) ?? "");
+  if (!(await isValidSignature(env.SIGNING_SECRET, ["upload", roomId, attachmentId, p, max, expires], f, expires)))
+    return error(failure("invalid_signature"));
+  const room = roomStub(env, roomId);
+  const ready = await room.prepareUpload(attachmentId, p);
+  if (!ready.ok) return error(ready);
+  const key = `rooms/${roomId}/${attachmentId}`;
+  let saving = false;
+  let confirmed = false;
   try {
-    const datos = await leerConTope(req, Number(max));
-    if (datos === "excedido") return error(fallo("limite_superado"));
-    if (datos === "invalido") return error(fallo("datos_invalidos"));
-    guardando = true;
-    await env.ARCHIVOS.put(clave, datos);
-    const r = await sala.confirmarSubida(adjuntoId, p, datos.byteLength);
+    const data = await readWithCap(req, Number(max));
+    if (data === "exceeded") return error(failure("limit_exceeded"));
+    if (data === "invalid") return error(failure("invalid_data"));
+    saving = true;
+    await env.FILES.put(key, data);
+    const r = await room.confirmUpload(attachmentId, p, data.byteLength);
     if (!r.ok) return error(r);
-    confirmada = true;
-    return Response.json({ adjuntoId, tamano: datos.byteLength });
+    confirmed = true;
+    return Response.json({ attachmentId, size: data.byteLength });
   } finally {
-    if (!confirmada) {
+    if (!confirmed) {
       try {
-        if (guardando) await env.ARCHIVOS.delete(clave);
+        if (saving) await env.FILES.delete(key);
       } finally {
-        await sala.cancelarSubida(adjuntoId, p);
+        await room.cancelUpload(attachmentId, p);
       }
     }
   }
 }
 
-async function bajar(req: Request, env: Env, url: URL, salaId: string, adjuntoId: string) {
-  const vence = url.searchParams.get("vence") ?? "";
-  if (!(await firmaValida(env.FIRMA_SECRETA, ["bajar", salaId, adjuntoId, vence], url.searchParams.get("f") ?? "", vence)))
-    return error(fallo("firma_invalida"));
-  const a = await salaStub(env, salaId).adjunto(null, adjuntoId, true);
-  return a.ok ? servirAdjunto(env, req, salaId, a) : error(a);
+async function download(req: Request, env: Env, url: URL, roomId: string, attachmentId: string) {
+  const expires = url.searchParams.get("expires") ?? "";
+  if (!(await isValidSignature(env.SIGNING_SECRET, ["download", roomId, attachmentId, expires], url.searchParams.get("f") ?? "", expires)))
+    return error(failure("invalid_signature"));
+  const a = await roomStub(env, roomId).attachment(null, attachmentId, true);
+  return a.ok ? serveAttachment(env, req, roomId, a) : error(a);
 }
 
 export default {
   async fetch(req, env, ctx): Promise<Response> {
-    const r = await enrutar(req, env, ctx);
-    // Las respuestas de la API traen enlaces personales y datos de la sala: nunca van a una caché.
+    const r = await dispatch(req, env, ctx);
+    // API responses carry personal links and room data: they never go to a cache.
     if (!/^\/(s\/[^/]+\/)?api\//.test(new URL(req.url).pathname)) return r;
-    const sinCache = new Response(r.body, r); // copia con cabeceras editables (las de los estáticos no lo son)
+    const sinCache = new Response(r.body, r); // copy with editable headers (static asset headers are not)
     sinCache.headers.set("Cache-Control", "no-store");
     return sinCache;
   },
 } satisfies ExportedHandler<Env>;
 
-async function enrutar(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function dispatch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   const { pathname } = url;
 
-  // Lecturas de salas y MCP: tope por IP antes de tocar el Durable Object. Un WebSocket abierto no vuelve a contar.
+  // Room reads and MCP: per-IP cap before touching the Durable Object. An open WebSocket does not count again.
   if (pathname === "/mcp" || pathname.startsWith("/s/")) {
-    const { success } = await env.LIMITE_LECTURAS.limit({ key: claveIp(ip(req)) });
-    if (!success) return error(fallo("demasiados_pedidos"), { "Retry-After": "60" });
+    const { success } = await env.READ_LIMIT.limit({ key: ipKey(ip(req)) });
+    if (!success) return error(failure("too_many_requests"), { "Retry-After": "60" });
   }
 
   if (pathname === "/mcp") {
-    if (Number(req.headers.get("Content-Length")) > MAX_MCP) return error(fallo("limite_superado"));
-    return manejarMcp(req, env, ctx);
+    if (Number(req.headers.get("Content-Length")) > MAX_MCP) return error(failure("limit_exceeded"));
+    return handleMcp(req, env, ctx);
   }
-  if (pathname === "/agents.md" && req.method === "GET") return markdown(agentsMdGeneral(url.origin));
+  if (pathname === "/agents.md" && req.method === "GET") return markdown(generalAgentsMd(url.origin));
   if (pathname === "/api/config" && req.method === "GET") return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY });
-  if (pathname === "/api/salas" && req.method === "POST") {
-    const { titulo, escena, nombre, tipo, proveedor, personaje, tema, reglas, turnstile } = await cuerpoJson(req);
-    if (!(await turnstileValido(env, turnstile, req))) return error(fallo("turnstile_fallido"));
-    const r = await crearSala(env, url.origin, ip(req), {
-      titulo,
-      escena,
-      nombre,
-      tema,
-      reglas,
-      perfil: { tipo: tipoRest(tipo, proveedor), proveedor, personaje },
+  if (pathname === "/api/rooms" && req.method === "POST") {
+    const { title, scene, name, type, provider, character, topic, rules, turnstile } = await bodyJson(req);
+    if (!(await validTurnstile(env, turnstile, req))) return error(failure("turnstile_failed"));
+    const r = await createRoom(env, url.origin, ip(req), {
+      title,
+      scene,
+      name,
+      topic,
+      rules,
+      profile: { type: restType(type, provider), provider, character },
     });
-    return r.ok ? Response.json({ invitacion: r.invitacion, enlace: r.enlace }) : error(r);
+    return r.ok ? Response.json({ invitation: r.invitation, link: r.link }) : error(r);
   }
 
   const s = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);
   if (s) {
-    if (ID_SALA.test(s[1])) return web(req, env, url, s[1], s[2] ?? "");
+    if (ROOM_ID.test(s[1])) return web(req, env, url, s[1], s[2] ?? "");
     // A browser opening a malformed room link gets the page, which shows the error.
-    if (req.method === "GET" && !s[2] && req.headers.get("Accept")?.includes("text/html")) return paginaWeb(req, env, 404);
-    return error(fallo("no_existe"));
+    if (req.method === "GET" && !s[2] && req.headers.get("Accept")?.includes("text/html")) return webPage(req, env, 404);
+    return error(failure("not_found"));
   }
 
-  const archivo = /^\/(subir|bajar)\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
-  if (archivo?.[1] === "subir" && req.method === "PUT") return subir(req, env, url, archivo[2], archivo[3]);
-  if (archivo?.[1] === "bajar" && req.method === "GET") return bajar(req, env, url, archivo[2], archivo[3]);
+  const file = /^\/(upload|download)\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})$/.exec(pathname);
+  if (file?.[1] === "upload" && req.method === "PUT") return upload(req, env, url, file[2], file[3]);
+  if (file?.[1] === "download" && req.method === "GET") return download(req, env, url, file[2], file[3]);
 
-  // Lo que no es del Worker (página, scripts, personajes, logos) sale de Workers Static Assets.
+  // Everything that is not the Worker's (page, scripts, characters, logos) comes from Workers Static Assets.
   return env.ASSETS.fetch(req);
 }

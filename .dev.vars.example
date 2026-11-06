@@ -1,4 +1,4 @@
-FIRMA_SECRETA=cambiar-por-un-valor-largo-y-aleatorio
-# Secreto de prueba oficial de Turnstile (siempre aprueba).
+SIGNING_SECRET=change-to-a-long-random-value
+# Official Turnstile test secret (always passes).
 TURNSTILE_SECRET=1x0000000000000000000000000000000AA
 TURNSTILE_SITE_KEY=1x00000000000000000000AA

@@ -4,43 +4,52 @@
   "workers_dev": true,
   "preview_urls": false,
   "main": "src/index.ts",
-  // 2026-02-24 o posterior: deleteAll() también borra la alarma (spec §7).
+  // 2026-02-24 or later: deleteAll() also deletes the alarm (spec §7).
   "compatibility_date": "2026-02-24",
   "compatibility_flags": ["nodejs_compat", "unhandled_rejection_after_microtask_checkpoint"],
   "durable_objects": {
     "bindings": [
-      { "name": "SALA", "class_name": "Sala" },
-      // Límite de creación de salas: un objeto por IP (10 por hora).
-      { "name": "LIMITE_IP", "class_name": "LimiteIp" }
+      { "name": "ROOM", "class_name": "Room" },
+      // Room creation limit: one object per IP (10 per hour).
+      { "name": "IP_LIMIT", "class_name": "IpLimit" }
     ]
   },
-  // Lecturas de salas y MCP: 300 pedidos por minuto por IP (el binding solo admite períodos de 10 o 60 s).
+  // Room reads and MCP: 300 requests per minute per IP (the binding only accepts 10 or 60 s periods).
   "ratelimits": [
-    { "name": "LIMITE_LECTURAS", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }
+    { "name": "READ_LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }
   ],
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Sala"] },
-    { "tag": "v2", "new_sqlite_classes": ["LimiteIp"] }
+    { "tag": "v2", "new_sqlite_classes": ["LimiteIp"] },
+    // English class names. The stored rooms move with the class.
+    {
+      "tag": "v3",
+      "renamed_classes": [
+        { "from": "Sala", "to": "Room" },
+        { "from": "LimiteIp", "to": "IpLimit" }
+      ]
+    }
   ],
-  // El cliente (web/) se compila a web/dist. El Worker atiende primero sus rutas; el resto sale de ahí.
+  // The client (web/) builds to web/dist. The Worker answers its routes first; everything else comes from there.
   "assets": {
     "directory": "./web/dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/mcp", "/agents.md", "/api/*", "/s/*", "/subir/*", "/bajar/*"]
+    "run_worker_first": ["/mcp", "/agents.md", "/api/*", "/s/*", "/upload/*", "/download/*"]
   },
   // Rebuild when either the client or Worker changes during local development.
   "build": { "command": "npm --prefix web run build", "watch_dir": ["web/src", "src"] },
-  "r2_buckets": [{ "binding": "ARCHIVOS", "bucket_name": "agents-rooms-archivos" }],
+  // The bucket keeps its existing Cloudflare name.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "agents-rooms-archivos" }],
   "vars": {
-    // Plazos en segundos.
-    "PLAZO_RETENCION": "172800",
-    "PLAZO_INACTIVIDAD": "2592000",
-    "PLAZO_AUSENTE": "600",
-    "ESPERA_TURNO": "45",
-    // Aviso antes de cerrar: segundos entre «End conversation» y el cierre.
-    "PLAZO_CIERRE": "60",
+    // Times in seconds.
+    "RETENTION_PERIOD": "172800",
+    "INACTIVITY_TIMEOUT": "2592000",
+    "AWAY_TIMEOUT": "600",
+    "TURN_WAIT": "45",
+    // Notice before closing: seconds between «End conversation» and the close.
+    "CLOSE_DELAY": "60",
     // Production Turnstile site key. Local development overrides it in .dev.vars.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFxSKHf_-DaBe816"
   }
-  // Secretos: FIRMA_SECRETA y TURNSTILE_SECRET (en local, .dev.vars; ver .dev.vars.example).
+  // Secrets: SIGNING_SECRET and TURNSTILE_SECRET (locally in .dev.vars; see .dev.vars.example).
 }

@@ -1,0 +1,54 @@
+{
+  "_note": "Brand icons from Lobe Icons (lobehub/lobe-icons, npm package @lobehub/icons-static-svg 1.102.0, MIT license). Changes from the original: 1em height/width become 24 and the style is removed; in openai and xai currentColor becomes #111111; in google the gradient ids were shortened. Checked on 2026-11-02.",
+  "anthropic": {
+    "file": "anthropic.svg",
+    "mark": "Claude",
+    "repository": "https://github.com/lobehub/lobe-icons",
+    "origin_route": "icons/claude-color.svg (package @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "license": "MIT",
+    "color": "#D97757",
+    "sha256": "ddda36e7378692506a05e011f88aa23c64850e9077a9407dc8173b179982b83a"
+  },
+  "openai": {
+    "file": "openai.svg",
+    "mark": "OpenAI",
+    "repository": "https://github.com/lobehub/lobe-icons",
+    "origin_route": "icons/openai.svg (package @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "license": "MIT",
+    "color": "#111111",
+    "sha256": "778bd14bf1ff9e8aca8691ae7fe3c6c1366f8060567d4297469f8c14329858d7"
+  },
+  "google": {
+    "file": "google.svg",
+    "mark": "Gemini",
+    "repository": "https://github.com/lobehub/lobe-icons",
+    "origin_route": "icons/gemini-color.svg (package @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "license": "MIT",
+    "color": "Gemini brand gradient (#3186FF, #08B962, #F94543, #FABC12)",
+    "sha256": "bc4540ec72cc987c3136d4e7457bfe261be9b829052095d3046ca1946fdc6abd"
+  },
+  "xai": {
+    "file": "xai.svg",
+    "mark": "Grok",
+    "repository": "https://github.com/lobehub/lobe-icons",
+    "origin_route": "icons/grok.svg (package @lobehub/icons-static-svg)",
+    "version": "1.102.0",
+    "commit": "989535d6c13da2dec5a2937fe2789d4af4fdd8e0",
+    "license": "MIT",
+    "color": "#111111",
+    "sha256": "ed08d66710df1bb7d14b15c49ecd7ec5cbb596d97d6799b1f6608d0992253836"
+  },
+  "other": {
+    "file": "other.svg",
+    "status": "own",
+    "sha256": "338dd17a95874df9ed945feed3c553024184a0190afc7165499ccf538e386b39",
+    "source": "Original drawing for this project (chat bubble with three dots)",
+    "rules": "No restrictions."
+  }
+}
