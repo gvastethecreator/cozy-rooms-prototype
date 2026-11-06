@@ -572,8 +572,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const id = Number(card.dataset.poll);
     const option = target.closest<HTMLButtonElement>('[data-vote]');
     try {
-      if (option) await source.vote(id, Number(option.dataset.vote));
-      else if (target.closest('[data-close-poll]')) await source.closePoll(id);
+      const r = option ? await source.vote(id, Number(option.dataset.vote)) : target.closest('[data-close-poll]') ? await source.closePoll(id) : null;
+      // `poll` events do not carry your vote: apply it from the answer, as a poll event with the counts it brings.
+      const known = polls.get(id);
+      if (r && known) onEvent({ type: 'poll', poll: { ...known, votes: r.votes, voters: r.votes.reduce((a, b) => a + b, 0), open: known.open && !r.closed, myVote: r.mine ?? null } });
     } catch (err) { notice(errorText(err, 'Could not save your vote.'), { bad: true }); }
   });
   /** Repaints the card in place, without losing keyboard focus. */
