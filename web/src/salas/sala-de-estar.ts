@@ -1,6 +1,7 @@
 // Sala de estar: la sala de referencia. Chimenea (con el gato, que se deja acariciar) y una tele de tubo con
-// consola para dos al oeste, sofá y ventana al norte, galería, lámpara y una guitarra al este, puerta y segunda
-// ventana al sur. Cada pared se arma en su propio marco local (cara interna en
+// consola para dos al oeste, sofá y ventana al norte, galería, lámpara y una guitarra al este, puerta, segunda
+// ventana y una cocina chica debajo al sur. En el sofá queda lugar entre los almohadones: alguien puede ir a
+// sentarse un rato al lado de otro. Cada pared se arma en su propio marco local (cara interna en
 // z = -5, la sala hacia +z), así el mismo código sirve para las cuatro y todo lo alto se baja con su pared.
 import * as THREE from 'three';
 import {
@@ -118,6 +119,8 @@ export function salaDeEstar(): Sala {
     k.caja(k.grupo, 2.1, 0.5, 0.16, VERDE_CLARO, x, 0.58, -3.6, 0).rotation.x = -0.12;
   }
   for (const lado of [-1, 1]) k.caja(k.grupo, 0.34, 0.74, 1.12, VERDE, lado * 3.57, 0.1, -3.33);
+  // Entre los almohadones, lugar para sentarse un rato al lado de otro (no son plazas).
+  for (const x of [-1.15, 1.15]) k.extras.push(lugar(x, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43));
   for (const lado of [-1, 1] as const) {
     fino(k.caja(k.grupo, 0.36, 0.34, 0.12, lado < 0 ? MOSTAZA : ROJO, lado * 3.15, 0.6, -3.48, lado * 0.25)).rotation.x = -0.25;
     fino(k.caja(k.grupo, 0.28, 0.28, 0.1, CREMA, lado * 2.95, 0.58, -3.42, -lado * 0.3)).rotation.x = -0.2;
@@ -448,6 +451,44 @@ export function salaDeEstar(): Sala {
     g.fillStyle = '#b13e53'; g.fillRect(0, 12, 14, 2); g.fillStyle = '#ef7d57'; g.fillRect(0, 14, 14, 4);
   }), 0.5, 1.3, -4.96));
   ventana(k, s, { x: 2.8, z: -4.99, giro: 0, base: 1.25, ancho: 1.4, alto: 1.3, marco: '#e8dcc4', paisaje: 'jardin', cortinas: '#c9932f', hojas: [2, 2] });
+  // Cocina chica bajo la ventana: mueble con puertas, mesada con bacha y canilla, anafe de dos hornallas con la pava,
+  // tazas y un frasco de galletitas. Para dos: uno prepara el té y se lo alcanza al otro, y después brindan con las
+  // tazas; mientras, la hornalla se prende y la pava humea. Es de la pared: baja con ella y no tapa a nadie.
+  const KX = 2.75, KZ = -4.72, KY = 0.89, METAL = '#b8bcc4';
+  const cocina = k.pareja(s, 'servir', [KX + 0.42, -3.92], [KX - 0.42, -3.92]);
+  k.caja(s, 1.7, 0.84, 0.5, CREMA, KX, 0, KZ);
+  for (const [dx, mx] of [[-0.42, 0.3], [0.42, -0.3]] as const) {
+    fino(k.caja(s, 0.78, 0.66, 0.02, '#e2cfa8', KX + dx, 0.09, KZ + 0.26));
+    fino(k.caja(s, 0.04, 0.12, 0.03, MADERA_OSC, KX + dx + mx, 0.48, KZ + 0.28));
+  }
+  k.caja(s, 1.76, 0.05, 0.56, k.pulido('#d8d0c4', 60), KX, 0.84, KZ);
+  fino(k.caja(s, 0.46, 0.012, 0.34, '#7a8088', KX - 0.45, KY, KZ));
+  fino(k.cil(s, 0.016, 0.016, 0.24, METAL, KX - 0.45, KY, KZ - 0.21, 6));
+  fino(k.caja(s, 0.03, 0.03, 0.16, METAL, KX - 0.45, KY + 0.22, KZ - 0.14));
+  k.caja(s, 0.58, 0.04, 0.38, NOCHE, KX + 0.42, KY, KZ);
+  const hornalla = k.mat('#ff6a3a', 0.15);
+  for (const dx of [-0.14, 0.14]) fino(k.cil(s, 0.09, 0.09, 0.014, hornalla, KX + 0.42 + dx, KY + 0.04, KZ, 10));
+  // La pava, roja con manija negra, sobre la hornalla de la derecha.
+  const PX = KX + 0.56;
+  k.cil(s, 0.11, 0.12, 0.17, ROJO, PX, KY + 0.055, KZ, 12);
+  fino(k.cil(s, 0.06, 0.09, 0.04, ROJO, PX, KY + 0.225, KZ, 10));
+  fino(k.caja(s, 0.03, 0.12, 0.03, NOCHE, PX - 0.06, KY + 0.28, KZ)).rotation.z = 0.5;
+  fino(k.caja(s, 0.03, 0.12, 0.03, NOCHE, PX + 0.06, KY + 0.28, KZ)).rotation.z = -0.5;
+  fino(k.caja(s, 0.13, 0.04, 0.04, ROJO, PX - 0.14, KY + 0.15, KZ)).rotation.z = 0.5;
+  const vaporPava = vapor(k, s, PX - 0.2, KY + 0.22, KZ, 6);
+  // Tazas, frasco de galletitas y un repasador colgado del frente.
+  for (const [dx, c] of [[-0.1, AZUL], [0.05, MOSTAZA]] as const) fino(k.cil(s, 0.045, 0.04, 0.09, c, KX + dx, KY, KZ + 0.12, 10));
+  fino(k.cil(s, 0.08, 0.08, 0.18, k.mat('#e8f0f0', 0.1), KX + 0.05, KY, KZ - 0.12, 10));
+  fino(k.cil(s, 0.07, 0.07, 0.07, '#c98a44', KX + 0.05, KY + 0.02, KZ - 0.12, 10));
+  fino(k.cil(s, 0.085, 0.085, 0.03, MADERA, KX + 0.05, KY + 0.18, KZ - 0.12, 10));
+  fino(k.caja(s, 0.2, 0.3, 0.015, k.mat('#fff3d6'), KX - 0.2, 0.5, KZ + 0.28));
+  fino(k.caja(s, 0.2, 0.04, 0.017, ROJO, KX - 0.2, 0.62, KZ + 0.28));
+  halo(k, s, KX + 0.42, KY + 0.08, KZ + 0.1, 0.3, '#ff8a4a', 0.5, () => (cocina[0].uso ? 1 : 0));
+  k.cada(({ mov, fin }) => {
+    const prende = mov && !fin && cocina[0].uso + cocina[1].uso > 0;
+    hornalla.emissiveIntensity = prende ? 1.4 : 0.15;
+    vaporPava.visible = prende;
+  });
   // Planta alta en la esquina suroeste (en este marco: x = 4.2).
   k.cil(s, 0.3, 0.24, 0.5, '#b07a4c', 4.25, 0, -4.25, 10);
   fino(k.cil(s, 0.28, 0.28, 0.03, '#3a2a20', 4.25, 0.49, -4.25, 10));

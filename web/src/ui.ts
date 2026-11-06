@@ -1,7 +1,7 @@
 // La conversación al costado y la fila de asientos del teléfono.
 import { TONOS, type Adjunto, type Mensaje, type Participante, type Vista } from './datos';
 import type { EstadoEscena, Escenario, Marca } from './escena';
-import { dibujar, insignia, PROVEEDORES, type Hoja } from './personajes';
+import { dibujar, insignia, lienzoVivo, PROVEEDORES, tieneSprite, type Hoja } from './personajes';
 
 /** Seats per room (spec §4); the server answers `sala_llena` past it. */
 export const PLAZAS = 8;
@@ -74,9 +74,11 @@ export function cuenta(borrarEn: number) {
 }
 export const fechaBorrado = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
-export function avatar(h: Hoja, clase = 'av'): HTMLCanvasElement {
-  const c = document.createElement('canvas');
+/** Con `habla`, el avatar usa la animación «habla» mientras devuelva verdadero (`fugaz`: y se suelta al callar). */
+export function avatar(h: Hoja, clase = 'av', habla?: () => boolean, fugaz = false): HTMLCanvasElement {
   const lado = h.cuadro[0] <= 48 ? h.cuadro[0] : 48;
+  if (habla && tieneSprite(h)) return lienzoVivo(h, lado, clase, habla, fugaz);
+  const c = document.createElement('canvas');
   c.width = c.height = lado;
   c.className = clase;
   c.setAttribute('aria-hidden', 'true');
@@ -89,7 +91,8 @@ export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
 
 // ---------------------------------------------------------------- transcripción
 
-export type Contexto = { vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca; tono: (id: string) => number };
+/** `habla(id, n)`: quien habla ahora (con `n`, solo si ese es además el último mensaje). */
+export type Contexto = { vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca; tono: (id: string) => number; habla: (id: string, n?: number) => boolean };
 
 function archivoHTML(a: Adjunto, url: string) {
   const ext = (a.nombre.split('.').pop() ?? '').slice(0, 4).toUpperCase();
@@ -113,7 +116,8 @@ export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
     <span class="acciones-msg">${m.texto.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="hablar" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('escuchando')}<span class="vh">Read aloud the message from ${quien}</span></button>` : ''}<button type="button" class="copiar" data-n="${m.n}" title="Copy as Markdown">${ic('copiar')}<span class="vh">Copy the message from ${quien}</span></button></span></div>
     <div class="mb">${markdown(m.texto)}</div>
     ${m.adjuntos.length ? `<ul class="archivos" aria-label="Attachments">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
-  el.prepend(avatar(ctx.hoja(m.autor.id)));
+  // El mensaje que acaba de llegar lleva el avatar hablando mientras suena el globo.
+  el.prepend(avatar(ctx.hoja(m.autor.id), 'av', ctx.habla(m.autor.id, m.n) ? () => ctx.habla(m.autor.id, m.n) : undefined, true));
   if (agente) el.querySelector('.tipo')!.prepend(insignia(agente));
   return el;
 }
@@ -144,7 +148,7 @@ export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
     li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">you</span>' : ''}${p.creador ? '<span class="chip">creator</span>' : ''}</span>
       <span class="pd">${agente ? `<span class="tipo">${etiquetaAgente(agente)}</span>` : '<span class="tipo">Person</span>'}
       <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
-    li.prepend(avatar(ctx.hoja(p.id)));
+    li.prepend(avatar(ctx.hoja(p.id), 'av', () => ctx.habla(p.id)));
     if (agente) li.querySelector('.tipo')!.prepend(insignia(agente));
     if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
       const controles = document.createElement('div');
@@ -243,9 +247,12 @@ export class FilaTelefono implements Escenario {
     const habla = e.globo && this.asientos.get(e.globo.id);
     if (e.globo && habla) {
       const f = e.figuras.find(x => x.id === e.globo!.id)!;
-      this.globo.innerHTML = `<b></b><span></span>`;
+      this.globo.innerHTML = `<div><b></b><span></span></div>`;
       this.globo.querySelector('b')!.textContent = f.nombre;
       this.globo.querySelector('span')!.textContent = e.globo.texto;
+      const retrato = tieneSprite(f.hoja) ? lienzoVivo(f.hoja, 64, 'retrato') : null;
+      this.globo.classList.toggle('con-retrato', !!retrato);
+      if (retrato) this.globo.prepend(retrato);
       this.globo.classList.add('visible');
       habla.el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: this.movimiento() ? 'smooth' : 'auto' });
       requestAnimationFrame(() => {

@@ -2,7 +2,7 @@
 // oscura hay dos puntitos de ojos y unos labios rosas enormes que salen de la pantalla, en 3D.
 // Hoja: assets/personajes/crt-besito/fuente.webp. Cadera en el origen. `televisor` lo usa también crt-carita.
 import type { Cadena, Descripcion, Junta, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 import { envolvente } from './animacion';
 
 const NEGRO = '#1b1b20', BLANCO = '#f6f4ee', LABIO = '#f2748e', LABIO_SOMBRA = '#d9566f', TINTA = '#141418';
@@ -83,12 +83,19 @@ function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresio
   for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
   g.fillStyle = 'rgba(255,255,255,0.08)'; g.beginPath(); g.ellipse(w * 0.3, h * 0.2, w * 0.2, h * 0.08, -0.4, 0, Math.PI * 2); g.fill();
   g.lineCap = 'round'; g.strokeStyle = g.fillStyle = TINTA;
-  const ox = w * 0.115, oy = h * 0.3, r = w * 0.038, mx = e.mirada * r * 0.8;
+  // Alegre: los puntitos en «^ ^» y los cachetes rosas; de sorpresa, los puntitos grandes.
+  const alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
+  const ox = w * 0.115, oy = h * 0.3, r = w * 0.038 * (1 + 0.35 * sorpresa), mx = e.mirada * r * 0.8;
+  if (alegre > 0.05 && !dormido) {
+    g.fillStyle = 'rgba(255,120,150,' + (0.55 * alegre).toFixed(2) + ')';
+    for (const l of [-1, 1]) { g.beginPath(); g.ellipse(w / 2 + l * ox * 1.45, oy + r * 2.2, r * 1.3, r * 0.75, 0, 0, Math.PI * 2); g.fill(); }
+  }
   for (const l of [-1, 1]) {
     const cx = w / 2 + l * ox + mx;
     g.lineWidth = w * 0.03; g.fillStyle = TINTA; g.beginPath();
-    if (dormido || e.parpado > 0.85 || beso) { g.arc(cx, oy - r * 0.5, r * 1.1, 0.2, Math.PI - 0.2); g.stroke(); continue; }
-    const p = Math.min(0.7, e.parpado);
+    if (alegre > 0.45 && !dormido && !beso) { g.arc(cx, oy + r * 0.45, r * 1.05, Math.PI + 0.25, -0.25); g.stroke(); continue; }
+    if (dormido || e.parpado * (1 - sorpresa) > 0.85 || beso) { g.arc(cx, oy - r * 0.5, r * 1.1, 0.2, Math.PI - 0.2); g.stroke(); continue; }
+    const p = Math.min(0.7, e.parpado) * (1 - sorpresa);
     g.ellipse(cx, oy, r * 0.85, r * 1.05, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx + r * 0.3, oy - r * 0.4, r * 0.3, 0, Math.PI * 2); g.fill();
     if (p > 0.15) {

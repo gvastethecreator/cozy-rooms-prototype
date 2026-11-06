@@ -8,7 +8,7 @@ const MORADO = '#6a3d90', MORADO_OSC = '#53306f', TINTA = '#141418';
 
 const OJOS: EstiloCara = {
   piel: MORADO, trazo: 0.026,
-  ojos: { x: 0.17, y: 0.36, r: [0.12, 0.08], blanco: '#f6edc0', pupila: 0.6 },
+  ojos: { x: 0.18, y: 0.36, r: [0.135, 0.09], blanco: '#f6edc0', pupila: 0.6 },
   cejas: { y: 0.12, largo: 0.24, grosor: 0.028, angulo: -0.15 },
 };
 
@@ -61,21 +61,21 @@ export default {
   articulaciones: {
     torso: { padre: null, en: [0, 0, 0] },
     cabeza: { padre: 'torso', en: [0, 0.22, 0] },
-    brazoI: { padre: 'torso', en: [0.11, 0.25, 0.0], espejo: true },
-    antebrazoI: { padre: 'brazoI', en: [0.17, 0.11, 0.06], espejo: true },
+    brazoI: { padre: 'torso', en: [0.15, 0.24, 0.0], espejo: true },
+    antebrazoI: { padre: 'brazoI', en: [0.2, 0.11, 0.06], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.14, 0.07, 0.22], espejo: true },
     piernaI: { padre: null, en: [0.11, 0.04, 0.24], espejo: true },
   },
-  cara: { en: 'cabeza', pos: [0, 0.53, 0.15], t: [0.38, 0.28], sobre: { centro: [0, 0.48, -0.005], r: [0.19, 0.21, 0.165] }, pintar: cara },
+  cara: { en: 'cabeza', pos: [0, 0.56, 0.17], t: [0.44, 0.3], sobre: { centro: [0, 0.52, -0.005], r: [0.235, 0.25, 0.195] }, pintar: cara },
   piezas: [
-    // Poroto: ancho arriba (la cara) y más fino abajo, de una sola masa.
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.19, 0.21, 0.165], seg: [22, 14] }, pos: [0, 0.48, -0.005], color: MORADO },
-    { en: 'torso', forma: { tipo: 'torno', perfil: [[0, 0], [0.07, 0.005], [0.095, 0.04], [0.105, 0.12], [0.125, 0.22], [0.15, 0.32], [0.05, 0.42]], seg: 20 }, color: MORADO },
-    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.07, 0.12, 0.03], seg: [10, 8] }, pos: [-0.04, 0.2, -0.12], rot: [0, 0, 8], color: '#7a4ba1', contorno: 0 },
+    // Poroto: ancho arriba (la cara, más de la mitad del alto) y más fino abajo, de una sola masa, como en la hoja.
+    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.235, 0.25, 0.195], seg: [24, 16] }, pos: [0, 0.52, -0.005], color: MORADO },
+    { en: 'torso', forma: { tipo: 'torno', perfil: [[0, 0], [0.09, 0.005], [0.125, 0.05], [0.14, 0.14], [0.165, 0.25], [0.19, 0.35], [0.08, 0.47]], seg: 22 }, color: MORADO },
+    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.07, 0.12, 0.03], seg: [10, 8] }, pos: [-0.05, 0.24, -0.155], rot: [0, 0, 8], color: '#7a4ba1', contorno: 0 },
 
     // Brazos flacos y largos, manos de tres dedos sobre las rodillas.
-    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.11, 0.25, 0], a: [0.17, 0.11, 0.06], r: 0.024 }, color: MORADO, espejo: true },
-    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.17, 0.11, 0.06], a: [0.14, 0.07, 0.22], r: 0.022 }, color: MORADO, espejo: true },
+    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.15, 0.24, 0], a: [0.2, 0.11, 0.06], r: 0.024 }, color: MORADO, espejo: true },
+    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.2, 0.11, 0.06], a: [0.14, 0.07, 0.22], r: 0.022 }, color: MORADO, espejo: true },
     { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.04, 0.026, 0.038] }, pos: [0.14, 0.065, 0.235], color: MORADO, espejo: true },
     ...[-0.022, 0, 0.022].map(dx => ({ en: 'manoI', forma: { tipo: 'capsula' as const, de: [0.14 + dx, 0.06, 0.255] as [number, number, number], a: [0.14 + dx * 1.2, 0.03, 0.27] as [number, number, number], r: 0.012 }, color: MORADO_OSC, espejo: true, contorno: 0.5 })),
 

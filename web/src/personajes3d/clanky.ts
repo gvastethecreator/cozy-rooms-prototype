@@ -1,7 +1,7 @@
 // Clanky: televisor portátil con patas de caño, guantes, zapatillas y anteojos de sol. Cara en la pantalla.
 // Hojas: assets/personajes/clanky/fuente.webp y referencia-clanky.png. Cadera en el origen.
 import type { Descripcion, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 
 const CAJA = '#e6c08c', MARCO = '#caa26c', CANO = '#2a2a30', ANILLO = '#43434b', GUANTE = '#f2e8d2', ZAPA = '#2f6b78', SUELA = '#efe2c4';
 
@@ -29,10 +29,10 @@ function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresio
   for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
   g.strokeStyle = apagada ? '#0d1a08' : '#1d3a10'; g.lineCap = 'round'; g.lineWidth = 5;
   // Cejas por encima de los anteojos.
-  const cy = 19 - e.ceja * 5;
+  const cy = 19 - e.ceja * 5, alegre = emo(e, 'alegre'), enojo = emo(e, 'enojo'), triste = emo(e, 'triste');
   for (const s of [-1, 1]) {
     g.beginPath();
-    g.moveTo(w / 2 + s * 14, cy + 2 - e.ceja * 2); g.quadraticCurveTo(w / 2 + s * 27, cy - 4, w / 2 + s * 40, cy + 1);
+    g.moveTo(w / 2 + s * 14, cy + 2 - e.ceja * 2 + 7 * enojo - 5 * triste); g.quadraticCurveTo(w / 2 + s * 27, cy - 4, w / 2 + s * 40, cy + 1);
     g.stroke();
   }
   // Boca: seria, abierta al hablar, sonrisa al escuchar, dormida al estar ausente.
@@ -45,8 +45,11 @@ function pantalla(g: CanvasRenderingContext2D, w: number, h: number, e: Expresio
     g.ellipse(w / 2, by + alto / 2 - 4, ancho, alto / 2, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ff8aa0';
     g.beginPath(); g.ellipse(w / 2, by + alto - 6, ancho * 0.6, Math.max(2, alto * 0.22), 0, 0, Math.PI * 2); g.fill();
-  } else if (e.estado === 'escucha') { g.moveTo(w / 2 - 12, by - 2); g.quadraticCurveTo(w / 2, by + 8, w / 2 + 12, by - 2); g.stroke(); }
-  else { g.moveTo(w / 2 - 11, by + 2); g.quadraticCurveTo(w / 2, by - 3, w / 2 + 11, by + 2); g.stroke(); }
+  } else {
+    // Sonrisa al escuchar o alegre; para abajo enojado o triste.
+    const c = (e.estado === 'escucha' ? 1 : -0.4) + 1.2 * alegre - 1.1 * (enojo + triste);
+    g.moveTo(w / 2 - 12, by); g.quadraticCurveTo(w / 2, by + c * 9, w / 2 + 12, by); g.stroke();
+  }
   if (apagada) {
     g.fillStyle = '#7fd04a'; g.font = 'bold 16px monospace';
     const k = e.t % 3;

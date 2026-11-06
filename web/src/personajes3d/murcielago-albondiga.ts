@@ -5,8 +5,8 @@ import type { Descripcion, Pieza, V3 } from './armador';
 import { pintarCara, type EstiloCara, type Expresion } from './cara';
 import { envolvente } from './animacion';
 
-const AZUL = '#3a3bb0', CLARO = '#7277e8', PANZA = '#7590ea', ALA = '#6668de', TINTA = '#141418';
-const CENTRO: V3 = [0, 0.27, 0], R: V3 = [0.27, 0.28, 0.25];
+const AZUL = '#2e2d9c', CLARO = '#6266d8', PANZA = '#7590ea', ALA = '#585bcc', TINTA = '#141418';
+const CENTRO: V3 = [0, 0.27, 0], R: V3 = [0.31, 0.27, 0.28]; // más ancha que alta, como la hoja
 
 const OJOS: EstiloCara = { piel: AZUL, trazo: 0.03, ojos: { x: 0.2, y: 0.36, r: [0.18, 0.2], pupila: 0.36 } };
 
@@ -36,7 +36,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
 
 /** Ala chica de murciélago, con el borde de abajo festoneado y dos varillas. Medidas desde la raíz. */
 const ALA_CONTORNO: [number, number][] = [[0, 0.05], [0.1, 0.08], [0.2, 0.1], [0.18, 0.02], [0.14, 0.035], [0.11, -0.04], [0.07, 0], [0.02, -0.05]];
-const RAIZ_ALA: V3 = [0.23, 0.31, -0.06], OREJA: V3 = [0.155, 0.42, 0];
+const RAIZ_ALA: V3 = [0.27, 0.31, -0.06], OREJA: V3 = [0.17, 0.42, 0];
 
 const dedos = (en: string, x: number, y: number, z: number): Pieza[] => [0.025, 0, -0.025].map((dx): Pieza => ({
   en, forma: { tipo: 'elipsoide', r: [0.017, 0.016, 0.02], seg: [8, 6] }, pos: [x + dx, y, z], color: AZUL, espejo: true, contorno: 0.6,
@@ -59,34 +59,34 @@ export default {
       },
     },
   },
-  cara: { en: 'cabeza', pos: [0, 0.37, 0.2], t: [0.36, 0.24], sobre: { centro: CENTRO, r: R }, pintar: cara },
+  cara: { en: 'cabeza', pos: [0, 0.37, 0.24], t: [0.36, 0.24], sobre: { centro: CENTRO, r: R }, pintar: cara },
   articulaciones: {
     torso: { padre: null, en: [0, 0.02, 0] },
     cabeza: { padre: 'torso', en: [0, 0.06, 0] },
-    brazoI: { padre: 'cabeza', en: [0.2, 0.2, 0.13], espejo: true },
+    brazoI: { padre: 'cabeza', en: [0.23, 0.2, 0.13], espejo: true },
     antebrazoI: { padre: 'brazoI', en: [0.22, 0.12, 0.2], espejo: true },
     manoI: { padre: 'antebrazoI', en: [0.165, 0.085, 0.27], espejo: true },
     piernaI: { padre: null, en: [0.15, 0.04, 0.24], espejo: true },
   },
   cadenas: [
-    { nombre: 'oreja', en: 'cabeza', espejo: true, puntos: [[0.15, 0.45, 0], [0.19, 0.58, 0], [0.22, 0.7, 0]], mueve: { tipo: 'cuelga', amplitud: 0.15, ritmo: 2.2 } },
-    { nombre: 'ala', en: 'cabeza', espejo: true, puntos: [RAIZ_ALA, [0.33, 0.36, -0.1], [0.42, 0.39, -0.14]], mueve: { tipo: 'aletea', amplitud: 0.22, ritmo: 3.2 } },
+    { nombre: 'oreja', en: 'cabeza', espejo: true, puntos: [[0.165, 0.45, 0], [0.205, 0.58, 0], [0.235, 0.7, 0]], mueve: { tipo: 'cuelga', amplitud: 0.15, ritmo: 2.2 } },
+    { nombre: 'ala', en: 'cabeza', espejo: true, puntos: [RAIZ_ALA, [0.37, 0.36, -0.1], [0.46, 0.39, -0.14]], mueve: { tipo: 'aletea', amplitud: 0.22, ritmo: 3.2 } },
   ],
   piezas: [
     // La bola y la panza clara.
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: R, seg: [24, 16] }, pos: CENTRO, color: AZUL },
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.18, 0.14, 0.1] }, pos: [0, 0.14, 0.158], color: PANZA, contorno: 0 },
+    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.21, 0.15, 0.1] }, pos: [0, 0.14, 0.18], color: PANZA, contorno: 0 },
 
     // Orejas grandes, con el adentro más claro.
-    { en: 'orejaI.0', forma: { tipo: 'extrusion', contorno: [[-0.11, -0.01], [0.115, 0.01], [0.1, 0.16], [0.07, 0.3], [0.005, 0.18]], prof: 0.06, bisel: 0.015 }, pos: OREJA, rot: [0, 50, -6], color: AZUL, espejo: true },
-    { en: 'orejaI.0', forma: { tipo: 'extrusion', contorno: [[-0.055, 0.05], [0.08, 0.06], [0.065, 0.24], [0.015, 0.15]], prof: 0.01 }, pos: [OREJA[0] + 0.035, OREJA[1], 0.03], rot: [0, 50, -6], color: CLARO, espejo: true, contorno: 0 },
+    { en: 'orejaI.0', forma: { tipo: 'extrusion', contorno: [[-0.125, -0.01], [0.13, 0.01], [0.115, 0.16], [0.08, 0.31], [0.0, 0.18]], prof: 0.06, bisel: 0.015 }, pos: OREJA, rot: [0, 32, -6], color: AZUL, espejo: true },
+    { en: 'orejaI.0', forma: { tipo: 'extrusion', contorno: [[-0.055, 0.05], [0.08, 0.06], [0.065, 0.24], [0.015, 0.15]], prof: 0.01 }, pos: [OREJA[0] + 0.035, OREJA[1], 0.03], rot: [0, 32, -6], color: CLARO, espejo: true, contorno: 0 },
 
     // Alitas que aletean despacio a los costados.
     { en: 'alaI.0', forma: { tipo: 'extrusion', contorno: ALA_CONTORNO, prof: 0.012, bisel: 0.004 }, pos: RAIZ_ALA, rot: [0, -25, 0], color: ALA, espejo: true, contorno: 0.6 },
     ...[[0.2, 0.1], [0.11, -0.04]].map(([x, y]): Pieza => ({ en: 'alaI.0', forma: { tipo: 'capsula', de: [0, 0.04, 0.008], a: [x * 0.95, y * 0.95, 0.008], r: 0.006 }, pos: RAIZ_ALA, rot: [0, -25, 0], color: '#4848bd', espejo: true, contorno: 0 })),
 
     // Bracitos con patitas de tres dedos en las rodillas.
-    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.2, 0.2, 0.13], a: [0.22, 0.12, 0.2], r: 0.036 }, color: AZUL, espejo: true },
+    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.23, 0.2, 0.13], a: [0.22, 0.12, 0.2], r: 0.036 }, color: AZUL, espejo: true },
     { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.22, 0.12, 0.2], a: [0.165, 0.085, 0.27], r: 0.033 }, color: AZUL, espejo: true },
     { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.045, 0.034, 0.045] }, pos: [0.16, 0.08, 0.28], color: AZUL, espejo: true },
     ...dedos('manoI', 0.16, 0.07, 0.315),

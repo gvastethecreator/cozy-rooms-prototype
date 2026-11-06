@@ -3,7 +3,7 @@
 //   /prueba3d.html?id=<id>            animado
 //   /prueba3d.html?id=<id>&t=0.12     cuadro fijo (para capturas: boca abierta y saludo arriba)
 import * as THREE from 'three';
-import { crearPersonaje3D, conArchivo, fijarContorno, type Estado, type Personaje3D } from './index';
+import { crearPersonaje3D, conArchivo, fijarContorno, type Emocion, type Estado, type Personaje3D } from './index';
 import type { Animador } from './animacion';
 import type { Descripcion } from './armador';
 import type { Lugar } from '../salas';
@@ -11,11 +11,13 @@ import type { Lugar } from '../salas';
 const q = new URLSearchParams(location.search);
 const id = q.get('id') ?? conArchivo()[0];
 const fijo = q.has('t') ? Number(q.get('t')) : null;
-const FILAS: { estado: Estado; nombre: string; gesto?: 'saludar' | 'propio'; pie?: 'quieto' | 'camina' }[] = [
+const FILAS: { estado: Estado; nombre: string; gesto?: 'saludar' | 'propio'; pie?: 'quieto' | 'camina'; emocion?: Emocion }[] = [
   { estado: 'quieto', nombre: 'quieto' }, { estado: 'habla', nombre: 'habla' }, { estado: 'escucha', nombre: 'escucha' },
   { estado: 'ausente', nombre: 'ausente (dormido)' }, { estado: 'quieto', nombre: 'saluda', gesto: 'saludar' },
   { estado: 'quieto', nombre: 'gesto propio', gesto: 'propio' },
   { estado: 'quieto', nombre: 'de pie', pie: 'quieto' }, { estado: 'quieto', nombre: 'caminando', pie: 'camina' },
+  { estado: 'quieto', nombre: 'alegre', emocion: 'alegre' }, { estado: 'quieto', nombre: 'sorpresa', emocion: 'sorpresa' },
+  { estado: 'habla', nombre: 'enojo (habla)', emocion: 'enojo' }, { estado: 'quieto', nombre: 'triste', emocion: 'triste' },
 ];
 const VISTAS = ['frente', 'su izquierda', 'espalda', 'su derecha'];
 const CELDA = 230, ALTO_ASIENTO = 0.45, SEP = 4;
@@ -65,6 +67,8 @@ personajes.forEach((p, i) => {
   const g = FILAS[i].gesto;
   const propio = (p as unknown as { d: Descripcion }).d.caracter.gestoPropio?.duracion ?? 1;
   if (g) p.gesto(g, t0 - (g === 'saludar' ? 0.8 : 0.6 * propio));
+  const em = FILAS[i].emocion;
+  if (em) (p as unknown as { animador: Animador }).animador.expresion(em, -10, 1e5); // de lleno desde el principio
 });
 
 /** De pie: el banco pone a mano lo que en la sala hace la rutina al levantarse (`Personaje3D.andar`). */

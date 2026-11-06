@@ -52,13 +52,13 @@ export default {
       },
     },
   },
-  cara: { en: 'cabeza', pos: [0, 0.535, 0.2], t: [0.38, 0.29], sobre: { centro: [0, 0.55, 0.02], r: [0.215, 0.195, 0.195] }, pintar: cara },
+  cara: { en: 'cabeza', pos: [0, 0.535, 0.2], t: [0.38, 0.29], sobre: { centro: [0, 0.55, 0.02], r: [0.235, 0.2, 0.2] }, pintar: cara },
   articulaciones: {
     torso: { padre: null, en: [0, 0, 0] },
     cabeza: { padre: 'torso', en: [0, 0.38, 0.02] },
-    brazoI: { padre: 'torso', en: [0.18, 0.3, 0.05], espejo: true },
-    antebrazoI: { padre: 'brazoI', en: [0.2, 0.17, 0.12], espejo: true },
-    manoI: { padre: 'antebrazoI', en: [0.13, 0.12, 0.22], espejo: true },
+    brazoI: { padre: 'torso', en: [0.21, 0.3, 0.06], espejo: true },
+    antebrazoI: { padre: 'brazoI', en: [0.245, 0.17, 0.14], espejo: true },
+    manoI: { padre: 'antebrazoI', en: [0.15, 0.12, 0.24], espejo: true },
     piernaI: { padre: null, en: [0.1, 0.05, 0.22], espejo: true },
   },
   cadenas: [
@@ -67,22 +67,22 @@ export default {
   ],
   piezas: [
     // Cuerpo de pera, con la panza para adelante.
-    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.215, 0.23, 0.19] }, pos: [0, 0.19, 0], color: GRIS },
-    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.17, 0.15, 0.11] }, pos: [0, 0.15, 0.09], color: GRIS, contorno: 0 },
+    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.26, 0.225, 0.215] }, pos: [0, 0.18, 0], color: GRIS },
+    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.2, 0.16, 0.12] }, pos: [0, 0.14, 0.11], color: GRIS, contorno: 0 },
 
     // Cabeza grande y redonda con orejas puntiagudas, rosadas por dentro.
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.215, 0.195, 0.195] }, pos: [0, 0.55, 0.02], color: GRIS },
+    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.235, 0.2, 0.2] }, pos: [0, 0.55, 0.02], color: GRIS },
     { en: 'cabeza', forma: { tipo: 'capsula', de: [0.12, 0.66, 0.0], a: [0.19, 0.8, -0.01], r: 0.088, r2: 0.01 }, color: GRIS, espejo: true },
     { en: 'cabeza', forma: { tipo: 'capsula', de: [0.13, 0.675, 0.045], a: [0.18, 0.775, 0.025], r: 0.05, r2: 0.005 }, color: ROSA, espejo: true, contorno: 0 },
 
     // Bracitos sobre la panza y las rodillas.
-    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.18, 0.3, 0.05], a: [0.2, 0.17, 0.12], r: 0.045 }, color: GRIS, espejo: true },
-    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.2, 0.17, 0.12], a: [0.13, 0.12, 0.22], r: 0.042 }, color: GRIS, espejo: true },
-    { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.05, 0.036, 0.05] }, pos: [0.125, 0.115, 0.24], color: GRIS, espejo: true },
-    ...dedos(0.12, 0.11, 0.25),
+    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.21, 0.3, 0.06], a: [0.245, 0.17, 0.14], r: 0.048 }, color: GRIS, espejo: true },
+    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.245, 0.17, 0.14], a: [0.15, 0.12, 0.24], r: 0.045 }, color: GRIS, espejo: true },
+    { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.055, 0.038, 0.052] }, pos: [0.145, 0.115, 0.26], color: GRIS, espejo: true },
+    ...dedos(0.14, 0.11, 0.27),
 
     // Patas cortas con pies redondos. Los muslos van en la raíz.
-    { en: 'raiz', forma: { tipo: 'capsula', de: [0.1, 0.06, 0.03], a: [0.1, 0.05, 0.22], r: 0.078 }, color: GRIS, espejo: true },
+    { en: 'raiz', forma: { tipo: 'capsula', de: [0.11, 0.06, 0.03], a: [0.11, 0.05, 0.22], r: 0.085 }, color: GRIS, espejo: true },
     { en: 'piernaI', forma: { tipo: 'capsula', de: [0.1, 0.05, 0.22], a: [0.1, -0.15, 0.24], r: 0.066 }, color: GRIS, espejo: true },
     { en: 'piernaI', forma: { tipo: 'elipsoide', r: [0.07, 0.045, 0.088] }, pos: [0.1, -0.18, 0.27], color: GRIS, espejo: true },
     ...[-0.022, 0.022].map((dx): Pieza => ({ en: 'piernaI', forma: { tipo: 'capsula', de: [0.1 + dx, -0.17, 0.335], a: [0.1 + dx, -0.19, 0.355], r: 0.004 }, color: TINTA, espejo: true, contorno: 0 })),

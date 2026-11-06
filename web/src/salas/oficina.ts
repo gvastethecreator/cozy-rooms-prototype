@@ -1,13 +1,16 @@
 // Oficina: un estudio en un loft. Mesa de reuniones al centro; pared de ladrillo con pizarra, tele de videollamada,
 // impresora y reloj al norte; ventanal de acero con persianas, jardinera y alfombra de golf al oeste; cocina con
-// espresso, bebedero y lockers al este; escritorio, corcho, puerta y perchero al sur. Cada pared se arma en su
-// marco local (cara interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
+// espresso, bebedero y lockers al este; escritorio, corcho, puerta y perchero al sur, con una mesa de ping pong
+// delante del corcho (la mesa de reuniones es más corta de ese lado para dejarle lugar). Frente a la pizarra uno le
+// explica algo a otro; en la cocina uno le prepara un café a otro. Cada pared se arma en su marco local (cara
+// interna en z = -5, la sala hacia +z), así todo lo alto baja con su pared en las cuatro vistas.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, fino, halo, lugar, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
 import { GIROS, marcoDe, pantalla } from './piezas';
+import { PINGPONG } from '../personajes3d/acciones';
 
 const BLANCO = '#eef1f3', PAPEL = '#fbfaf5', GRIS = '#a7b4c4', GRIS_OSC = '#7a8ba2', PIZARRA = '#55667d', TINTA = '#3a4a5e';
 const NEGRO = '#24303f', NEGRO2 = '#141b26', AZUL = '#2f5180', AZUL_OSC = '#1f3550', CIELO = '#6fd0ff', NARANJA = '#d4682f';
@@ -71,9 +74,11 @@ export function oficina(): Sala {
     for (let y = 0; y < 64; y++) { g.fillStyle = r() < 0.5 ? 'rgba(140,96,58,0.22)' : 'rgba(230,196,150,0.18)'; g.fillRect(0, y, 64, 1); }
     for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(120,80,48,0.3)'; g.fillRect(Math.floor(r() * 50), Math.floor(r() * 64), 14, 1); }
   }, [2, 1]) });
-  k.caja(k.grupo, 5.0, 0.1, 4.8, MADERA, 0, 0.72, 0);
-  k.caja(k.grupo, 4.9, 0.04, 4.7, chapa, 0, 0.82, 0);
-  for (const x of [-2.1, 2.1]) { k.caja(k.grupo, 0.14, 0.72, 4.0, BLANCO, x, 0, 0); k.caja(k.grupo, 0.5, 0.04, 4.1, GRIS, x, 0, 0); }
+  // La mesa va de z = -2,4 a 1,75: del lado sur le deja lugar al ping pong.
+  const MZ0 = -0.325;
+  k.caja(k.grupo, 5.0, 0.1, 4.15, MADERA, 0, 0.72, MZ0);
+  k.caja(k.grupo, 4.9, 0.04, 4.05, chapa, 0, 0.82, MZ0);
+  for (const x of [-2.1, 2.1]) { k.caja(k.grupo, 0.14, 0.72, 3.4, BLANCO, x, 0, MZ0); k.caja(k.grupo, 0.5, 0.04, 3.5, GRIS, x, 0, MZ0); }
   k.caja(k.grupo, 4.0, 0.08, 0.3, GRIS, 0, 0.6, 0); // bandeja de cables
   // Pasacables con regleta al centro.
   fino(k.caja(k.grupo, 0.5, 0.012, 0.2, NEGRO, 0, MESA, 0));
@@ -97,7 +102,7 @@ export function oficina(): Sala {
     fino(k.caja(g, 0.5, 0.03, 0.02, AZUL, 0, 0.7, -0.26));
     sillas.push(lugar(x, 0.5, z, mira, 0.3));
   };
-  for (const x of [-2.3, 0, 2.3]) { silla(x, -3.2, new THREE.Vector2(0, 1)); silla(x, 3.2, new THREE.Vector2(0, -1)); }
+  for (const x of [-2.3, 0, 2.3]) { silla(x, -3.2, new THREE.Vector2(0, 1)); silla(x, 2.55, new THREE.Vector2(0, -1)); }
   silla(-3.2, 0, new THREE.Vector2(1, 0)); silla(3.2, 0, new THREE.Vector2(-1, 0));
   const ordenadas = [sillas[0], sillas[2], sillas[4], sillas[6], sillas[7], sillas[1], sillas[3], sillas[5]];
 
@@ -130,7 +135,7 @@ export function oficina(): Sala {
   // Cada uno mira a su plaza: +z local apunta a quien lo usa.
   portatil(-2.3, -1.95, Math.PI, matCodigo[0]);
   portatil(2.3, -1.9, Math.PI + 0.12, matCodigo[1]);
-  portatil(0, 1.95, 0, matCodigo[0]);
+  portatil(0, 1.3, 0, matCodigo[0]);
   portatil(-1.95, 0.1, -Math.PI / 2, matCodigo[1]);
   // Tazas con café humeante y sus posavasos.
   const taza = (x: number, z: number, c: string, humo = true) => {
@@ -140,17 +145,17 @@ export function oficina(): Sala {
     fino(k.caja(k.grupo, 0.02, 0.05, 0.016, c, x + 0.065, MESA + 0.035, z));
     if (humo) vapor(k, k.grupo, x, MESA + 0.13, z, 3);
   };
-  taza(-1.85, -2.0, PAPEL); taza(0.4, -2.05, NARANJA); taza(-1.85, 2.08, AZUL); taza(2.75, 0.25, VERDE_CLARO, false);
+  taza(-1.85, -2.0, PAPEL); taza(0.4, -2.05, NARANJA); taza(-1.85, 1.43, AZUL); taza(2.75, 0.25, VERDE_CLARO, false);
   // Libretas, lápices, hojas sueltas, una tableta y un vaso de lápices.
   const libreta = (x: number, z: number, ry: number, tapa: string) => {
     k.caja(k.grupo, 0.3, 0.02, 0.4, tapa, x, MESA, z, ry);
     fino(k.caja(k.grupo, 0.27, 0.006, 0.37, PAPEL, x, MESA + 0.02, z, ry));
     fino(k.caja(k.grupo, 0.012, 0.012, 0.18, NEGRO, x + 0.06, MESA + 0.027, z, ry + 0.3));
   };
-  libreta(0, -1.95, 0.08, NARANJA); libreta(-2.25, 1.95, -0.1, VERDE_OSC); libreta(2.65, -0.4, 0.2, AZUL);
-  for (const [x, z, ry] of [[2.2, 1.9, 0.15], [2.32, 2.0, -0.2], [-0.45, -1.7, 0.4]] as const) fino(k.caja(k.grupo, 0.3, 0.004, 0.4, PAPEL, x, MESA, z, ry));
-  k.caja(k.grupo, 0.36, 0.014, 0.26, NEGRO2, 2.6, MESA + 0.004, 1.85, 0.25);
-  fino(k.caja(k.grupo, 0.32, 0.002, 0.22, k.mat('#3b5dc9', 0.5), 2.6, MESA + 0.018, 1.85, 0.25));
+  libreta(0, -1.95, 0.08, NARANJA); libreta(-2.25, 1.3, -0.1, VERDE_OSC); libreta(2.65, -0.4, 0.2, AZUL);
+  for (const [x, z, ry] of [[2.2, 1.25, 0.15], [2.32, 1.35, -0.2], [-0.45, -1.7, 0.4]] as const) fino(k.caja(k.grupo, 0.3, 0.004, 0.4, PAPEL, x, MESA, z, ry));
+  k.caja(k.grupo, 0.36, 0.014, 0.26, NEGRO2, 2.6, MESA + 0.004, 1.2, 0.25);
+  fino(k.caja(k.grupo, 0.32, 0.002, 0.22, k.mat('#3b5dc9', 0.5), 2.6, MESA + 0.018, 1.2, 0.25));
   k.cil(k.grupo, 0.05, 0.045, 0.12, PIZARRA, -0.8, MESA, -0.5, 8);
   for (const [dx, c] of [[-0.015, ROJO], [0.015, AZUL], [0, VERDE]] as const) fino(k.caja(k.grupo, 0.014, 0.12, 0.014, c, -0.8 + dx, MESA + 0.08, -0.5 + dx, dx * 20)).rotation.z = dx * 10;
   // Altavoz de conferencia con anillo de luz, jarra de agua con vasos y una suculenta.
@@ -598,13 +603,13 @@ export function oficina(): Sala {
   const cartel = luz.practica('#38c76a', 1, 0, 1, 0, { deDia: 1, emisivos: [salida], falsa: true });
   const lavaLuz = luz.practica('#ef7d57', 1, 0, 1, 0, { deDia: 0.3, emisivos: [lava], falsa: true });
   // Charcos y halos: el tubo sobre la mesa, la lámpara, la tira de la cocina, las pantallas y el cartel.
-  charco(k, k.grupo, 0, MESA + 0.01, 0, 4.6, 4.4, '#eef4ff', 0.12, () => techo.f);
+  charco(k, k.grupo, 0, MESA + 0.01, MZ0, 4.6, 3.8, '#eef4ff', 0.12, () => techo.f);
   charco(k, s, dx0 - 0.55, 0.775, -4.45, 1.0, 0.7, '#ffd7a0', 0.4, () => lampara.f);
   charco(k, s, dx0 - 0.4, 0.03, -3.9, 2.0, 1.6, '#ffd7a0', 0.22, () => lampara.f);
   halo(k, s, dx0 - 0.7, 0.98, -4.34, 0.2, '#ffe4a8', 0.45, () => lampara.f);
   charco(k, e, -2.45, MESADA + 0.005, -4.68, 2.4, 0.6, '#fff0d0', 0.38, () => cocina.f);
   charco(k, k.grupo, 4.2, 0.03, -2.45, 1.4, 2.6, '#fff0d0', 0.16, () => cocina.f);
-  for (const [x, z, ry] of [[-2.3, -2.2, 0], [2.3, -2.15, 0], [0, 2.2, 0], [-2.2, 0.1, Math.PI / 2]] as const) {
+  for (const [x, z, ry] of [[-2.3, -2.2, 0], [2.3, -2.15, 0], [0, 1.55, 0], [-2.2, 0.1, Math.PI / 2]] as const) {
     charco(k, k.grupo, x, MESA + 0.012, z, 0.6, 0.4, '#6fd0ff', 0.22, () => pantallas.f).rotation.z = ry;
   }
   halo(k, n, 1.0, 1.7, -4.8, 0.7, '#7aa8ff', 0.22, () => pantallas.f);
@@ -628,8 +633,44 @@ export function oficina(): Sala {
   fino(k.caja(bandera, 0.006, 0.1, 0.16, ROJO, 0, 0, 0.08));
   mecer(k, [bandera], 0.2, 1.4, 'x');
   const pelota = k.vivo(fino(k.cil(k.grupo, 0.022, 0.022, 0.04, BLANCO, GX, 0.016, GZ0, 8)));
-  // Charla de pie frente a la pizarra.
-  k.pareja(n, 'charlar', [-2.0, -4.15], [-1.22, -4.15]);
+  // Frente a la pizarra, uno le explica algo al otro (que está a su derecha): escribe, se da vuelta y señala.
+  k.pareja(n, 'pizarra', [-2.0, -4.45], [-1.22, -4.45], [-1.6, -4.95]);
+  // Charla de pie entre los lockers y la puerta.
+  k.pareja(k.grupo, 'charlar', [3.7, 3.05], [3.7, 3.8]);
+  // En la cocina, uno le prepara un café al otro y brindan con las tazas.
+  const cafePar = k.pareja(e, 'servir', [-2.5 + 0.42, -3.92], [-2.5 - 0.42, -3.92]);
+
+  // Ping pong delante del corcho, para dos: tablero azul con líneas blancas, red, patas en A y la pelota, que va y
+  // viene con los golpes (`PINGPONG`: el de la punta este saca). Está en la sala (no en la pared).
+  const TX = 0, TZ = 3.95, TL = 1.8, TW = 0.95, TY = 0.72;
+  const ping = k.pareja(k.grupo, 'pingpong', [TX - TL / 2 - 0.45, TZ], [TX + TL / 2 + 0.45, TZ], [TX, TZ]);
+  k.caja(k.grupo, TL, 0.03, TW, '#2f5d8a', TX, TY - 0.03, TZ);
+  for (const sz of [-1, 1]) fino(k.caja(k.grupo, TL, 0.004, 0.02, BLANCO, TX, TY, TZ + sz * (TW / 2 - 0.01)));
+  for (const sx of [-1, 1]) fino(k.caja(k.grupo, 0.02, 0.004, TW, BLANCO, TX + sx * (TL / 2 - 0.01), TY, TZ));
+  fino(k.caja(k.grupo, TL, 0.004, 0.01, BLANCO, TX, TY, TZ));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const pata = k.caja(k.grupo, 0.05, TY - 0.03, 0.05, NEGRO, TX + sx * (TL / 2 - 0.25), 0, TZ + sz * (TW / 2 - 0.12)); pata.rotation.z = sx * 0.12;
+  }
+  k.caja(k.grupo, TL - 0.6, 0.05, 0.05, NEGRO, TX, 0.25, TZ);
+  for (const sz of [-1, 1]) fino(k.caja(k.grupo, 0.03, 0.17, 0.03, NEGRO, TX, TY, TZ + sz * (TW / 2 + 0.02)));
+  fino(k.caja(k.grupo, 0.012, 0.12, TW + 0.04, k.mat('#f4f4f0'), TX, TY + 0.03, TZ));
+  fino(k.caja(k.grupo, 0.016, 0.018, TW + 0.04, BLANCO, TX, TY + 0.15, TZ));
+  const pelotita = k.vivo(fino(new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), k.mat('#fff4e0', 0.4)))); k.grupo.add(pelotita);
+  // Golpes cada medio ciclo, alternados; el primero, el de la punta este (puesto 2), que saca.
+  const P = PINGPONG.periodo, PRIMERO = (PINGPONG.golpe - P / 2 + P) % P, PALETA = TL / 2 + 0.12, PIQUE = TL * 0.27;
+  k.cada(({ t, mov, fin }) => {
+    const desde = ping[0].desde, juegan = mov && !fin && ping[0].uso + ping[1].uso > 0 && desde !== undefined;
+    pelotita.visible = juegan;
+    if (!juegan) return;
+    const tau = t - desde!, n = Math.floor((tau - PRIMERO) / (P / 2));
+    if (n < 0) { pelotita.position.set(TX + PALETA, TY + 0.25 + 0.15 * Math.abs(Math.sin(tau * 5)), TZ + 0.1); return; } // la tira para sacar
+    const dir = n % 2 ? 1 : -1, f = (tau - PRIMERO - n * (P / 2)) / (P / 2), x0 = -dir * PALETA, xp = dir * PIQUE, x1 = dir * PALETA;
+    const z = 0.18 * Math.sin(n * 1.3), z1 = 0.18 * Math.sin((n + 1) * 1.3);
+    // Hasta el pique en la mitad del otro (60 % del tiempo) y del pique a la paleta del otro.
+    const x = f < 0.6 ? THREE.MathUtils.lerp(x0, xp, f / 0.6) : THREE.MathUtils.lerp(xp, x1, (f - 0.6) / 0.4);
+    const y = f < 0.6 ? THREE.MathUtils.lerp(0.25, 0, f / 0.6) + Math.sin(Math.PI * f / 0.6) * 0.18 : Math.sin(Math.PI * (f - 0.6) / 0.4 * 0.5) * 0.25 + Math.sin(Math.PI * (f - 0.6) / 0.4) * 0.08;
+    pelotita.position.set(TX + x, TY + 0.025 + y, TZ + THREE.MathUtils.lerp(z, z1, f));
+  });
 
   // ---------------------------------------------------------------- vida
 
@@ -646,11 +687,11 @@ export function oficina(): Sala {
     (anillo).emissiveIntensity = fin ? 0.15 : vivo ? 0.9 + Math.max(0, Math.sin(t * 7) * Math.sin(t * 1.3)) * 1.2 : 1.4;
     (ledCamara.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo ? (Math.sin(t * 2) > -0.6 ? 2 : 0.3) : 1.6;
     (ledImp.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo && (t % 12) < 3 ? (Math.sin(t * 9) > 0 ? 2 : 0.3) : 1.4;
-    (ledCafe.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo ? (cafe.uso ? (Math.sin(t * 12) > 0 ? 2 : 0.3) : 1.2 + Math.sin(t * 1.4) * 0.6) : 1.6;
+    (ledCafe.material as THREE.MeshLambertMaterial).emissiveIntensity = fin ? 0.1 : vivo ? (cafe.uso + cafePar[0].uso ? (Math.sin(t * 12) > 0 ? 2 : 0.3) : 1.2 + Math.sin(t * 1.4) * 0.6) : 1.6;
     // La impresora saca una hoja cada doce segundos; con alguien al lado, una tras otra.
     const ciclo = vivo ? (fotocopia.uso ? (t % 1.4) / 1.2 : (t % 12) / 3) : 1;
     // Café: chorro de vapor y luz que parpadea mientras sirve.
-    vaporFuerte.visible = vivo && cafe.uso > 0;
+    vaporFuerte.visible = vivo && cafe.uso + cafePar[0].uso > 0;
     // Golf: con los dos jugando, la pelota sale de la línea y rueda hasta el hoyo cada 1,8 s (patean por turnos).
     const tiro = vivo && golf[0].uso + golf[1].uso > 0 ? Math.min(1, ((t % 1.8) / 1.8) / 0.75) : 0;
     pelota.position.z = GZ0 + (GZ1 + 0.1 - GZ0) * (1 - (1 - tiro) * (1 - tiro));

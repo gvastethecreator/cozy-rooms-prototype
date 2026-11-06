@@ -124,7 +124,8 @@ export async function montarSala(fuente: Fuente, inicial: Vista, hojas: Map<stri
       marca: marca(p.id), estado: animacion(p.id), yo: p.id === vista.yo.id,
     })),
   });
-  const ctx = (): Contexto => ({ vista, hoja, urlAdjunto: a => fuente.urlAdjunto(a), marca, tono });
+  const habla = (id: string, n?: number) => hablando?.id === id && (n === undefined || vista.mensajes.at(-1)?.n === n);
+  const ctx = (): Contexto => ({ vista, hoja, urlAdjunto: a => fuente.urlAdjunto(a), marca, tono, habla });
 
   // ---------------------------------------------------------------- escena o fila de asientos
 

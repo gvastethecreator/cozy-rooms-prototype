@@ -1,10 +1,10 @@
-// Red Baron: criatura roja, arrugada y encorvada, de narizota caída, ojos amarillos con ojeras, panza y granos.
+// Red Baron: criatura roja, arrugada y encorvada, de narizota caída, ojos amarillos con ojeras, panza y verrugas.
 // Hoja: assets/personajes/red-baron/fuente.webp. Cadera en el origen. La nariz es una cadena que cuelga.
 import type { Descripcion, Pieza, V3 } from './armador';
 import { envolvente } from './animacion';
 import { pintarCara, type EstiloCara, type Expresion } from './cara';
 
-const ROJO = '#e75343', ROJO_OSC = '#b8402f', TINTA = '#141418';
+const ROJO = '#d04d41', ROJO_OSC = '#a83a2b', TINTA = '#141418';
 
 const OJOS: EstiloCara = {
   piel: ROJO, trazo: 0.028,
@@ -38,14 +38,40 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   }
 }
 
-/** Granos y cráteres sobre el cuerpo (espiral de Fibonacci), salvo donde va la panza. */
+/** Verrugas sobre el cuerpo (espiral de Fibonacci), salvo debajo de la cabeza: bultos que salen de la piel. */
 const C: V3 = [0, 0.24, -0.03], R: V3 = [0.25, 0.26, 0.24];
-const granos: Pieza[] = Array.from({ length: 26 }, (_, i): Pieza | null => {
-  const y = 1 - (2 * (i + 0.5)) / 26, r = Math.sqrt(1 - y * y), a = i * 2.39996, d: V3 = [Math.cos(a) * r, y, Math.sin(a) * r];
-  if (y > 0.75 || y < -0.7 || (d[2] > 0.6 && y > 0.3)) return null;
-  const t = 0.016 + (i % 3) * 0.005;
-  return { en: 'torso', forma: { tipo: 'elipsoide', r: [t, t, t * 0.6], seg: [8, 5] }, pos: [C[0] + d[0] * R[0], C[1] + d[1] * R[1], C[2] + d[2] * R[2]], color: ROJO_OSC, contorno: 0 };
+const N = 46;
+const granos: Pieza[] = Array.from({ length: N }, (_, i): Pieza | null => {
+  const y = 1 - (2 * (i + 0.5)) / N, r = Math.sqrt(1 - y * y), a = i * 2.39996, d: V3 = [Math.cos(a) * r, y, Math.sin(a) * r];
+  if (y > 0.8 || y < -0.75 || (d[2] > 0.45 && y > 0.25)) return null;
+  const t = 0.013 + (i % 4) * 0.0045;
+  return { en: 'torso', forma: { tipo: 'elipsoide', r: [t, t, t], seg: [8, 5] }, pos: [C[0] + d[0] * R[0], C[1] + d[1] * R[1], C[2] + d[2] * R[2]], color: i % 3 ? ROJO_OSC : ROJO, contorno: 0 };
 }).filter((p): p is Pieza => p !== null);
+/** Pliegue de piel: una línea sobre el elipsoide (c, r) a la altura `y`, de `a0` a `a1` grados (0 = adelante), que cae `cae` en el medio. */
+const pliegue = (c: V3, r: V3, y: number, a0: number, a1: number, cae: number): Pieza => ({
+  en: 'torso', color: '#5e1d15', contorno: 0,
+  forma: { tipo: 'tubo', r: 0.0055, puntos: Array.from({ length: 9 }, (_, k): V3 => {
+    const u = k / 8, a = ((a0 + (a1 - a0) * u) * Math.PI) / 180, yy = y - cae * (1 - (2 * u - 1) ** 2);
+    const e = Math.sqrt(Math.max(0, 1 - ((yy - c[1]) / r[1]) ** 2)) * 1.02;
+    return [c[0] + r[0] * e * Math.sin(a), yy, c[2] + r[2] * e * Math.cos(a)];
+  }) },
+});
+const PANZA: V3 = [0, 0.14, 0.12], RP: V3 = [0.19, 0.15, 0.13];
+const pliegues: Pieza[] = [
+  // Pecho caído y la panza, adelante; la espalda arrugada, atrás.
+  pliegue(C, R, 0.34, -55, 55, 0.035), pliegue(C, R, 0.29, -45, 45, 0.03),
+  pliegue(PANZA, RP, 0.22, -60, 60, 0.02), pliegue(PANZA, RP, 0.03, -55, 55, -0.025),
+  pliegue(C, R, 0.1, 140, 222, 0.02), pliegue(C, R, 0.19, 118, 198, -0.015), pliegue(C, R, 0.27, 165, 242, 0.02), pliegue(C, R, 0.36, 128, 212, 0.015),
+];
+/** Verrugas de la panza y de la coronilla (la cara queda limpia). */
+const bulto = (en: string, c: V3, r: V3, d: V3, t: number, color = ROJO_OSC): Pieza => {
+  const l = Math.hypot(...d);
+  return { en, forma: { tipo: 'elipsoide', r: [t, t, t], seg: [8, 5] }, pos: [c[0] + (d[0] / l) * r[0], c[1] + (d[1] / l) * r[1], c[2] + (d[2] / l) * r[2]], color, contorno: 0 };
+};
+const verrugas: Pieza[] = [
+  ...([[0.5, 0.3, 0.8], [-0.45, 0.1, 0.9], [0.15, -0.2, 1], [-0.6, -0.35, 0.7], [0.7, -0.1, 0.7], [-0.15, 0.4, 0.9], [0.35, -0.55, 0.75]] as V3[]).map((d, k) => bulto('torso', PANZA, RP, d, 0.014 + (k % 3) * 0.004, k % 2 ? ROJO : ROJO_OSC)),
+  ...([[0.3, 0.9, -0.3], [-0.4, 0.8, -0.4], [0, 0.6, -0.8], [0.7, 0.4, -0.5], [-0.75, 0.3, -0.4], [0.1, 0.95, 0.1]] as V3[]).map((d, k) => bulto('cabeza', [0, 0.53, 0.05], [0.18, 0.185, 0.165], d, 0.012 + (k % 2) * 0.004)),
+];
 /** Pelitos sueltos en la coronilla. */
 const pelos: Pieza[] = [[-0.08, 0.02], [-0.03, -0.04], [0.03, 0.0], [0.08, -0.05], [0.0, -0.1]].map(([x, z]): Pieza => ({
   en: 'cabeza', forma: { tipo: 'tubo', puntos: [[x, 0.69, z + 0.04], [x * 1.2, 0.715, z + 0.035], [x * 1.4, 0.73, z + 0.02]], r: 0.004 }, color: TINTA, contorno: 0,
@@ -89,9 +115,9 @@ export default {
     { en: 'nariz.2', forma: { tipo: 'elipsoide', r: [0.04, 0.045, 0.04] }, pos: [0, 0.43, 0.31], color: ROJO, contorno: 0.8 },
     ...pelos,
     { en: 'torso', forma: { tipo: 'elipsoide', r: R, seg: [22, 14] }, pos: C, color: ROJO },
-    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.19, 0.15, 0.13] }, pos: [0, 0.14, 0.12], color: ROJO, contorno: 0.6 },
+    { en: 'torso', forma: { tipo: 'elipsoide', r: RP }, pos: PANZA, color: ROJO, contorno: 0.6 },
     { en: 'torso', forma: { tipo: 'toro', R: 0.16, r: 0.008, arco: Math.PI * 0.8 }, pos: [0, 0.31, 0.09], rot: [70, 0, 216], color: ROJO_OSC, contorno: 0 },
-    ...granos,
+    ...granos, ...pliegues, ...verrugas,
 
     // Brazos flacos con manos de tres dedos sobre las rodillas.
     { en: 'brazoI', forma: { tipo: 'capsula', de: [0.17, 0.36, 0.04], a: [0.25, 0.17, 0.08], r: 0.038 }, color: ROJO, espejo: true },

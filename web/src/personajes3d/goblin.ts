@@ -4,7 +4,7 @@ import type { Descripcion, Pieza, V3 } from './armador';
 import { envolvente } from './animacion';
 import { pintarCara, type EstiloCara, type Expresion } from './cara';
 
-const VERDE = '#8cae3e', OSCURO = '#6e8f2c', TINTA = '#141418';
+const VERDE = '#7a9a3b', OSCURO = '#5f7c26', TINTA = '#141418';
 const C: V3 = [0, 0.43, 0.01];
 
 const ESTILO: EstiloCara = {
@@ -43,9 +43,9 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
 }
 
 /** Oreja de hoja: base en el origen, punta hacia +x. */
-const OREJA: [number, number][] = [[0, -0.05], [0.12, -0.06], [0.26, -0.04], [0.4, 0.0], [0.32, 0.03], [0.2, 0.05], [0.08, 0.06], [0, 0.05]];
+const OREJA: [number, number][] = [[0, -0.045], [0.1, -0.065], [0.22, -0.055], [0.34, -0.025], [0.42, 0.0], [0.33, 0.035], [0.2, 0.06], [0.08, 0.065], [0, 0.05]];
 const dedos = (x: number, y: number, z: number): Pieza[] => [-0.02, 0, 0.02].map((dx): Pieza => ({
-  en: 'manoI', forma: { tipo: 'capsula', de: [x + dx * 0.5, y, z], a: [x + dx * 1.1, y - 0.03, z + 0.035], r: 0.012 }, color: VERDE, espejo: true, contorno: 0.5,
+  en: 'manoI', forma: { tipo: 'capsula', de: [x + dx * 0.5, y, z], a: [x + dx * 1.2, y - 0.035, z + 0.04], r: 0.015 }, color: VERDE, espejo: true, contorno: 0.5,
 }));
 
 export default {
@@ -82,21 +82,23 @@ export default {
     // Cabeza de cebolla con la punta arriba y una naricita en punta que se ve de perfil.
     { en: 'cabeza', forma: { tipo: 'torno', perfil: [[0, 0.27], [0.12, 0.28], [0.19, 0.34], [0.2, 0.42], [0.18, 0.5], [0.12, 0.57], [0.06, 0.62], [0.018, 0.67], [0, 0.68]], seg: 20 }, pos: [0, 0, 0.01], color: VERDE },
     { en: 'cabeza', forma: { tipo: 'capsula', de: [0, 0.4, 0.18], a: [0, 0.385, 0.24], r: 0.03, r2: 0.006 }, color: VERDE, contorno: 0.6 },
-    { en: 'oreja.0', forma: { tipo: 'extrusion', contorno: OREJA, prof: 0.018, bisel: 0.006 }, pos: [0.14, 0.5, -0.01], rot: [0, 35, 62], esc: [1.05, 1.5, 1], color: VERDE },
-    { en: 'oreja.0', forma: { tipo: 'extrusion', contorno: OREJA.map(([x, y]) => [x * 0.75, y * 0.5 + 0.005] as [number, number]), prof: 0.006 }, pos: [0.15, 0.5, 0.0], rot: [0, 35, 62], esc: [1.05, 1.5, 1], color: OSCURO, contorno: 0 },
-    { en: 'cabeza', forma: { tipo: 'extrusion', contorno: OREJA, prof: 0.016, bisel: 0.006 }, pos: [-0.17, 0.46, -0.01], rot: [0, -35, 200], esc: [0.55, 1.0, 1], color: VERDE },
+    { en: 'oreja.0', forma: { tipo: 'extrusion', contorno: OREJA, prof: 0.018, bisel: 0.006 }, pos: [0.14, 0.5, -0.01], rot: [0, 45, 64], esc: [1, 1.75, 1], color: VERDE },
+    { en: 'oreja.0', forma: { tipo: 'extrusion', contorno: OREJA.map(([x, y]) => [x * 0.78 + 0.02, y * 0.55 + 0.004] as [number, number]), prof: 0.006 }, pos: [0.15, 0.5, 0.0], rot: [0, 45, 64], esc: [1, 1.75, 1], color: OSCURO, contorno: 0 },
+    // Segunda hoja de la oreja grande, doblada 50° sobre su eje largo: ahuecada, de canto no se ve como un palito.
+    { en: 'oreja.0', forma: { tipo: 'extrusion', contorno: OREJA.map(([x, y]) => [x * 0.95, y * 0.85] as [number, number]), prof: 0.014, bisel: 0.005 }, pos: [0.14, 0.5, -0.01], rot: [95.5, 70.3, -23.2], esc: [1, 1.75, 1], color: VERDE, contorno: 0.7 },
+    { en: 'cabeza', forma: { tipo: 'extrusion', contorno: OREJA, prof: 0.016, bisel: 0.006 }, pos: [-0.17, 0.47, -0.01], rot: [0, -40, 214], esc: [0.62, 1.2, 1], color: VERDE },
 
-    // Cuerpito flaco con panza redonda.
-    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.095, 0.13, 0.085] }, pos: [0, 0.12, 0], color: VERDE },
+    // Cuerpito de pera con panza redonda.
+    { en: 'torso', forma: { tipo: 'elipsoide', r: [0.12, 0.135, 0.1] }, pos: [0, 0.115, 0], color: VERDE },
     { en: 'torso', forma: { tipo: 'capsula', de: [0, 0.2, 0], a: [0, 0.3, 0], r: 0.045 }, color: VERDE, contorno: 0 },
 
-    // Bracitos y piernas flacas, manos en las rodillas y pies redondos.
-    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.085, 0.23, 0], a: [0.17, 0.11, 0.05], r: 0.022 }, color: VERDE, espejo: true },
-    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.17, 0.11, 0.05], a: [0.13, 0.07, 0.2], r: 0.021 }, color: VERDE, espejo: true },
-    { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.034, 0.022, 0.032] }, pos: [0.13, 0.07, 0.21], color: VERDE, espejo: true },
+    // Bracitos y piernas gorditas, manos en las rodillas y pies redondos.
+    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.085, 0.23, 0], a: [0.17, 0.11, 0.05], r: 0.03 }, color: VERDE, espejo: true },
+    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.17, 0.11, 0.05], a: [0.13, 0.07, 0.2], r: 0.029 }, color: VERDE, espejo: true },
+    { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.042, 0.028, 0.04] }, pos: [0.13, 0.07, 0.21], color: VERDE, espejo: true },
     ...dedos(0.13, 0.065, 0.225),
-    { en: 'raiz', forma: { tipo: 'capsula', de: [0.07, 0.05, 0.03], a: [0.12, 0.06, 0.21], r: 0.035 }, color: VERDE, espejo: true },
-    { en: 'piernaI', forma: { tipo: 'capsula', de: [0.12, 0.06, 0.21], a: [0.125, -0.2, 0.22], r: 0.026 }, color: VERDE, espejo: true },
-    { en: 'piernaI', forma: { tipo: 'elipsoide', r: [0.045, 0.028, 0.065] }, pos: [0.13, -0.215, 0.245], color: VERDE, espejo: true },
+    { en: 'raiz', forma: { tipo: 'capsula', de: [0.07, 0.05, 0.03], a: [0.12, 0.06, 0.21], r: 0.052 }, color: VERDE, espejo: true },
+    { en: 'piernaI', forma: { tipo: 'capsula', de: [0.12, 0.06, 0.21], a: [0.125, -0.2, 0.22], r: 0.042, r2: 0.036 }, color: VERDE, espejo: true },
+    { en: 'piernaI', forma: { tipo: 'elipsoide', r: [0.056, 0.034, 0.075] }, pos: [0.13, -0.215, 0.25], color: VERDE, espejo: true },
   ],
 } satisfies Descripcion;

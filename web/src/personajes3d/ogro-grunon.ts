@@ -4,7 +4,7 @@ import type { Descripcion, Pieza } from './armador';
 import { envolvente } from './animacion';
 import { pintarCara, type EstiloCara, type Expresion } from './cara';
 
-const OLIVA = '#998450', MANCHA = '#7a6338', PANZA = '#a38d58', TINTA = '#141418';
+const OLIVA = '#86733f', MANCHA = '#614d26', PANZA = '#937c49', TINTA = '#141418';
 
 const OJOS: EstiloCara = {
   piel: OLIVA, trazo: 0.03,

@@ -1,19 +1,22 @@
 // Limo Cíclope: bloque de limo verde lleno de agujeros, con un solo ojo enorme y gotas que chorrean.
 // Hoja: assets/personajes/limo-ciclope/fuente.webp. El bloque es cabeza y cuerpo a la vez; cadera en el origen.
 import type { Descripcion, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 import { envolvente } from './animacion';
 
-const LIMO = '#93ad2a', LIMO_OSC = '#6f8a1c', HUECO = '#2f3a10', TINTA = '#141418';
+const LIMO = '#8ca428', LIMO_OSC = '#6a841b', HUECO = '#2f3a10', TINTA = '#141418';
 
-/** Ojo único con párpados de limo, gotas que caen del párpado y una boca ancha. */
+/**
+ * Ojo único con párpados de limo, gotas que caen del párpado y una boca ancha. Alegre, el párpado de abajo sube (el
+ * ojo en media luna) y sonríe; de sorpresa, el párpado pesado sube del todo y la pupila se achica.
+ */
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
-  const cx = w / 2, cy = h * 0.38, rx = w * 0.3, ry = w * 0.16, dormido = e.estado === 'ausente';
+  const cx = w / 2, cy = h * 0.38, rx = w * 0.3, ry = w * 0.16, dormido = e.estado === 'ausente', alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
   g.lineCap = g.lineJoin = 'round'; g.strokeStyle = TINTA; g.lineWidth = w * 0.03;
   // Bolsas de limo alrededor del ojo.
   g.fillStyle = LIMO_OSC;
   g.beginPath(); g.ellipse(cx, cy + ry * 0.2, rx * 1.2, ry * 1.55, 0, 0, Math.PI * 2); g.fill();
-  if (dormido || e.parpado > 0.92) {
+  if (dormido || e.parpado * (1 - sorpresa) > 0.92) {
     g.beginPath(); g.ellipse(cx, cy, rx * 0.85, ry * 0.4, 0, 0.1, Math.PI - 0.1); g.stroke();
   } else {
     g.fillStyle = '#f4efdc';
@@ -21,12 +24,18 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
     g.save(); g.clip();
     const px = cx + e.mirada * rx * 0.3, pr = ry * 0.85;
     g.fillStyle = '#3fa63a'; g.beginPath(); g.arc(px, cy, pr, 0, Math.PI * 2); g.fill();
-    g.fillStyle = TINTA; g.beginPath(); g.arc(px, cy, pr * 0.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = TINTA; g.beginPath(); g.arc(px, cy, pr * 0.5 * (1 - 0.4 * sorpresa), 0, Math.PI * 2); g.fill();
     g.fillStyle = '#fff'; g.beginPath(); g.arc(px + pr * 0.35, cy - pr * 0.35, pr * 0.22, 0, Math.PI * 2); g.fill();
     // Párpado pesado: siempre tapa un poco y baja con el parpadeo.
-    const borde = cy - ry + 2 * ry * Math.max(0.15, e.parpado);
+    const q = e.parpado > 0.9 ? e.parpado : Math.max(0.15 * (1 - 0.7 * alegre), e.parpado * (1 - 0.75 * alegre));
+    const borde = cy - ry + 2 * ry * q * (1 - sorpresa);
     g.fillStyle = LIMO; g.fillRect(cx - rx - 2, cy - ry - 2, rx * 2 + 4, borde - cy + ry + 2);
     g.beginPath(); g.moveTo(cx - rx, borde); g.quadraticCurveTo(cx, borde + ry * 0.25, cx + rx, borde); g.stroke();
+    if (alegre > 0.05) {
+      const abajo = cy + ry - 0.85 * ry * alegre, arco = ry * 0.35 * alegre;
+      g.beginPath(); g.moveTo(cx - rx - 2, cy + ry + 2); g.lineTo(cx - rx - 2, abajo + arco); g.quadraticCurveTo(cx, abajo - arco, cx + rx + 2, abajo + arco); g.lineTo(cx + rx + 2, cy + ry + 2); g.fill();
+      g.beginPath(); g.moveTo(cx - rx, abajo + arco * 0.9); g.quadraticCurveTo(cx, abajo - arco, cx + rx, abajo + arco * 0.9); g.stroke();
+    }
     g.restore();
     g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
   }
@@ -50,7 +59,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
     g.fillStyle = '#f08a98'; g.beginPath(); g.ellipse(cx, by + alto, m * 0.6, alto * 0.55, 0, 0, Math.PI * 2); g.fill();
     g.restore(); g.stroke();
   } else {
-    const s = dormido ? 0 : e.estado === 'escucha' ? 0.5 : -0.25, k = dormido ? 0.5 : 0.8;
+    const s = dormido ? 0 : (e.estado === 'escucha' ? 0.5 : -0.25) + 1.0 * alegre, k = dormido ? 0.5 : 0.8 + 0.15 * alegre;
     g.moveTo(cx - m * k, by); g.quadraticCurveTo(cx, by + s * m * 0.6, cx + m * k, by); g.stroke();
   }
 }
@@ -100,10 +109,13 @@ export default {
     { en: 'cabeza', forma: { tipo: 'caja', t: [0.5, 0.48, 0.36], radio: 0.07 }, pos: [0, 0.3, 0], color: LIMO },
     // Agujeros: dos grandes arriba del frente, varios en los costados y la espalda.
     hueco([0.17, 0.45, 0.18], 0.05, 'z'), hueco([-0.17, 0.45, 0.18], 0.05, 'z'), hueco([0.2, 0.12, 0.18], 0.022, 'z'), hueco([-0.21, 0.16, 0.18], 0.018, 'z'),
-    hueco([0.25, 0.42, 0.06], 0.045, 'x'), hueco([0.25, 0.3, -0.08], 0.05, 'x'), hueco([0.25, 0.17, 0.08], 0.035, 'x'), hueco([0.25, 0.44, -0.12], 0.025, 'x'),
+    // Más agujeros chicos en el frente, lejos del ojo y de la boca (la hoja está llena).
+    hueco([0.205, 0.29, 0.18], 0.03, 'z'), hueco([-0.205, 0.31, 0.18], 0.024, 'z'), hueco([0.15, 0.215, 0.18], 0.018, 'z'), hueco([-0.145, 0.235, 0.18], 0.021, 'z'),
+    hueco([0.035, 0.5, 0.18], 0.016, 'z'), hueco([-0.06, 0.49, 0.18], 0.012, 'z'), hueco([0, 0.088, 0.18], 0.015, 'z'), hueco([-0.205, 0.42, 0.18], 0.014, 'z'), hueco([0.14, 0.1, 0.18], 0.013, 'z'),
+    hueco([0.25, 0.42, 0.06], 0.045, 'x'), hueco([0.25, 0.3, -0.08], 0.05, 'x'), hueco([0.25, 0.17, 0.08], 0.035, 'x'), hueco([0.25, 0.44, -0.12], 0.025, 'x'), hueco([0.25, 0.12, -0.1], 0.03, 'x'), hueco([0.25, 0.27, 0.13], 0.02, 'x'),
     hueco([0.12, 0.44, -0.18], 0.045, 'z'), hueco([-0.14, 0.32, -0.18], 0.05, 'z'), hueco([0.1, 0.22, -0.18], 0.035, 'z'), hueco([-0.05, 0.46, -0.18], 0.025, 'z'), hueco([0.19, 0.3, -0.18], 0.02, 'z'),
     // Chorros en el borde de arriba y en las caras.
-    chorro('cabeza', 0.06, 0.52, 0.182, 0.06), chorro('cabeza', -0.12, 0.52, 0.182, 0.04), chorro('cabeza', 0.0, 0.52, -0.182, 0.07), chorro('cabeza', -0.16, 0.5, -0.182, 0.1),
+    chorro('cabeza', 0.06, 0.52, 0.182, 0.06), chorro('cabeza', -0.12, 0.52, 0.182, 0.04), chorro('cabeza', 0.165, 0.51, 0.182, 0.085), chorro('cabeza', -0.035, 0.52, 0.182, 0.018), chorro('cabeza', 0.0, 0.52, -0.182, 0.07), chorro('cabeza', -0.16, 0.5, -0.182, 0.1),
     chorro('cabeza', 0.252, 0.5, 0.0, 0.08, true), chorro('cabeza', 0.2, 0.08, -0.182, 0.06), chorro('cabeza', -0.2, 0.08, 0.182, 0.05),
 
     // Brazos de limo que bajan a las rodillas.

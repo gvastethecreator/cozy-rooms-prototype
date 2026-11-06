@@ -3,7 +3,7 @@
 // el cubo de arriba es la cabeza, que se ladea al escuchar. Un solo lienzo pinta las cuatro caras: la del cubo de
 // arriba es una ventana aparte, en la cabeza. Al dormirse casi no se inclina (`ausente`), para que la pila no se caiga.
 import type { Descripcion, Pieza } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 
 const GRIS = '#83848a', ROSA = '#f28a9e', TINTA = '#141418';
 const ALTO = 0.2, HUECO = 0.014, ANCHO = 0.42, FONDO = 0.3;
@@ -27,13 +27,20 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   const dormido = e.estado === 'ausente', escucha = e.estado === 'escucha';
   const hc = (ALTO / ALTO_CARA) * h, paso = ((ALTO + HUECO) / ALTO_CARA) * h;
   g.lineCap = g.lineJoin = 'round';
-  OJOS.forEach((tipo, i) => {
+  const alegre = emo(e, 'alegre') > 0.5, sorpresa = emo(e, 'sorpresa');
+  OJOS.forEach((t0, i) => {
+    const tipo: Ojo = alegre ? 'feliz' : sorpresa > 0.5 ? 'redondo' : t0;
     const y0 = i * paso, oy = y0 + hc * 0.42, r = w * 0.115, mx = e.mirada * r * 0.3;
     // Una sola cara por piso que parpadea a destiempo, para que la pila no se vea sincronizada.
     const cierra = dormido || e.parpado > 0.92 || (i === 1 && e.parpado > 0.6);
     g.strokeStyle = TINTA; g.lineWidth = w * 0.045;
     for (const l of [-1, 1]) {
       const cx = w / 2 + l * w * 0.26;
+      if (e.chico && !cierra && (tipo !== 'feliz' || escucha)) {
+        // A tamaño de sala: dos puntos negros con brillo, sin blanco ni contorno (el contorno los volvía manchas).
+        g.fillStyle = TINTA; g.beginPath(); g.ellipse(cx + mx, oy, r * 0.8, r * 0.9, 0, 0, Math.PI * 2); g.fill();
+        continue;
+      }
       if (cierra || tipo === 'feliz' && !escucha) {
         // Cerrado: arco hacia abajo; feliz: arco hacia arriba («^»).
         g.beginPath();
@@ -65,15 +72,16 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
     const ny = y0 + hc * 0.66, s = w * 0.04;
     g.fillStyle = ROSA; g.beginPath(); g.moveTo(w / 2 - s, ny - s * 0.6); g.lineTo(w / 2 + s, ny - s * 0.6); g.lineTo(w / 2, ny + s * 0.5); g.fill();
     g.strokeStyle = TINTA; g.lineWidth = w * 0.035;
-    if (e.boca > 0.05 && !dormido) {
-      const a = hc * (0.08 + 0.14 * e.boca);
+    const boca = Math.max(e.boca, 0.6 * sorpresa);
+    if (boca > 0.05 && !dormido) {
+      const a = hc * (0.08 + 0.14 * boca);
       g.fillStyle = '#c8475e'; g.beginPath(); g.ellipse(w / 2, ny + s * 0.6 + a * 0.6, w * 0.08, a, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-    } else {
+    } else if (!e.chico) {
       const m = w * 0.055;
       g.beginPath(); g.arc(w / 2 - m / 2, ny + s * 0.5, m / 2, 0.1, Math.PI - 0.1); g.arc(w / 2 + m / 2, ny + s * 0.5, m / 2, 0.1, Math.PI - 0.1); g.stroke();
     }
     g.lineWidth = w * 0.02; g.strokeStyle = '#44444a';
-    for (const l of [-1, 1]) for (const dy of [-0.05, 0.03]) {
+    if (!e.chico) for (const l of [-1, 1]) for (const dy of [-0.05, 0.03]) {
       g.beginPath(); g.moveTo(w / 2 + l * w * 0.36, ny + dy * hc); g.lineTo(w / 2 + l * w * 0.49, ny + dy * hc * 1.6); g.stroke();
     }
   });

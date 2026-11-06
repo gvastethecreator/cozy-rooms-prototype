@@ -1,6 +1,7 @@
-// Arcade: filas de máquinas con juegos vivos al norte y al oeste; máquina de peluches, cambiador de fichas, carrito
-// de pochoclo y una máquina de baile al este; vidriera a la calle, puerta, hockey de aire y mostrador de premios
-// con contador de tickets al sur. Al centro, una mesa de juego con pantalla que ilumina las caras. Cada pared se
+// Arcade: filas de máquinas con juegos vivos al norte y al oeste; máquina de peluches, cambiador de fichas, metegol,
+// carrito de pochoclo (en el rincón sureste) y una máquina de baile al este; vidriera a la calle, puerta, hockey de
+// aire y mostrador de premios con contador de tickets al sur (ahí uno le regala un peluche a otro). Al hockey y al
+// metegol puede venir un tercero a mirar y alentar. Al centro, una mesa de juego con pantalla que ilumina las caras. Cada pared se
 // arma en su marco local (cara interna en z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro
 // rotaciones.
 import * as THREE from 'three';
@@ -261,7 +262,7 @@ export function arcade(): Sala {
   const e = paredes.e;
   // Máquina de peluches: base rosa, vitrina de vidrio con la pila de premios y una garra que busca.
   const XG = -2.6, ZG = -4.45;
-  const peluchera = k.punto(e, XG, ZG, 'manos');
+  const peluchera = k.punto(e, XG, ZG, 'manos', 0.75); // al frente de la vitrina
   k.bebida = 'vaso';
   k.caja(e, 1.0, 0.9, 0.9, '#d05a90', XG, 0, ZG);
   fino(k.caja(e, 0.3, 0.3, 0.02, NOCHE, XG + 0.25, 0.3, ZG + 0.46));
@@ -311,7 +312,7 @@ export function arcade(): Sala {
   for (const [dx, dy, w, h, rz] of [[0.04, 0.42, 0.06, 0.3, -0.35], [-0.03, 0.27, 0.22, 0.05, 0], [-0.05, 0.08, 0.06, 0.3, -0.35]] as const)
     fino(k.caja(e, w, h, 0.03, neonAmbar, XF + dx, 2.05 + dy, -4.95)).rotation.z = rz;
   // Carrito de pochoclo: ruedas, vitrina con la olla y el pochoclo que salta.
-  const XC = 2.8, ZC = -4.55;
+  const XC = 4.0, ZC = -4.55;
   for (const dx of [-0.3, 0.3]) { const rueda = k.cil(e, 0.14, 0.14, 0.04, NOCHE, 0, 0, 0, 12); rueda.rotation.x = Math.PI / 2; rueda.position.set(XC + dx, 0.14, ZC + 0.32); }
   k.caja(e, 0.86, 0.78, 0.6, '#c4473f', XC, 0.12, ZC);
   for (let i = 0; i < 4; i++) fino(k.caja(e, 0.08, 0.6, 0.02, CREMA, XC - 0.3 + i * 0.2, 0.2, ZC + 0.31));
@@ -440,6 +441,7 @@ export function arcade(): Sala {
   // disco y dos mazos. Está en la sala (no en la pared): se ve en las cuatro vistas, con o sin la pared baja.
   const HX = 2.45, HZ = 4.3, HL = 1.3, HW = 0.66, HY = 0.72;
   const hockey = k.pareja(k.grupo, 'hockey', [HX - HL / 2 - 0.42, HZ], [HX + HL / 2 + 0.42, HZ], [HX, HZ]);
+  hockey[0].publico = true;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.caja(k.grupo, 0.07, HY - 0.2, 0.07, NOCHE, HX + sx * (HL / 2 - 0.1), 0, HZ + sz * (HW / 2 - 0.08));
   k.caja(k.grupo, HL, 0.22, HW, PANEL, HX, HY - 0.22, HZ);
   for (const sz of [-1, 1]) fino(k.caja(k.grupo, HL - 0.1, 0.05, 0.01, k.mat(ROSA, 0.6), HX, HY - 0.14, HZ + sz * (HW / 2 + 0.005)));
@@ -469,8 +471,45 @@ export function arcade(): Sala {
     pos: (q, u, _t, out) => out.set(HX + (q[0] - 0.5) * (HL - 0.1), HY + 0.03 + u * 0.12, HZ + (q[1] - 0.5) * (HW - 0.1)),
   });
 
-  // Dos que se juntan a charlar frente al carrito de pochoclo.
-  k.pareja(k.grupo, 'charlar', [3.65, 2.15], [3.65, 2.9]);
+  // Dos que se juntan a charlar en el rincón noreste, entre las máquinas y los peluches.
+  k.pareja(k.grupo, 'charlar', [3.75, -3.85], [4.5, -3.85]);
+  // En el mostrador de premios, uno canjea los tickets por un peluche y se lo regala al otro, que lo abraza.
+  const [premio] = k.pareja(k.grupo, 'prestar', [-2.75, 3.7], [-2.0, 3.7]);
+  premio.lleva = 'peluche';
+
+  // Metegol contra la pared este, para dos (uno a cada lado): mueble de madera, cancha con líneas, arcos, cuatro barras
+  // con sus jugadores (rojos de un lado, azules del otro) y la pelota. Jugando, las barras giran y se corren y la
+  // pelota va de un arco al otro. Está en la sala (no en la pared): se ve en las cuatro vistas.
+  const FX = 3.6, FZ = 2.35, FA = 0.7, FL = 1.2, FY = 0.8;
+  const metegol = k.pareja(k.grupo, 'metegol', [FX - FA / 2 - 0.45, FZ], [FX + FA / 2 + 0.45, FZ], [FX, FZ]);
+  metegol[0].publico = true;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.caja(k.grupo, 0.07, FY - 0.25, 0.07, '#5a3a26', FX + sx * (FA / 2 - 0.06), 0, FZ + sz * (FL / 2 - 0.08));
+  k.caja(k.grupo, FA, 0.06, FL, '#5a3a26', FX, FY - 0.3, FZ);
+  for (const sx of [-1, 1]) k.caja(k.grupo, 0.05, 0.3, FL, '#8a5a3a', FX + sx * (FA / 2 - 0.025), FY - 0.25, FZ);
+  for (const sz of [-1, 1]) k.caja(k.grupo, FA - 0.1, 0.3, 0.05, '#8a5a3a', FX, FY - 0.25, FZ + sz * (FL / 2 - 0.025));
+  fino(k.caja(k.grupo, FA - 0.1, 0.012, FL - 0.1, new THREE.MeshLambertMaterial({ map: textura(12, 22, g => {
+    g.fillStyle = '#3f9a4a'; g.fillRect(0, 0, 12, 22);
+    g.fillStyle = '#4caa56'; for (let y = 0; y < 22; y += 4) g.fillRect(0, y, 12, 2);
+    g.fillStyle = '#f4f4f4'; g.fillRect(0, 10, 12, 1); g.fillRect(4, 0, 4, 1); g.fillRect(4, 21, 4, 1);
+    g.strokeStyle = '#f4f4f4'; g.lineWidth = 1; g.beginPath(); g.arc(6, 10.5, 2.5, 0, Math.PI * 2); g.stroke();
+  }) }), FX, FY - 0.24, FZ));
+  for (const sz of [-1, 1]) fino(k.caja(k.grupo, 0.22, 0.08, 0.03, NOCHE, FX, FY - 0.23, FZ + sz * (FL / 2 - 0.06)));
+  // Barras de oeste a este: cada jugador maneja dos (las manijas, de su lado).
+  const barras = [-0.42, -0.14, 0.14, 0.42].map((dz, i) => {
+    const g = k.vivo(new THREE.Group()); g.position.set(FX, FY - 0.05, FZ + dz); k.grupo.add(g);
+    const rojo = i % 2 === 0, lado = rojo ? -1 : 1;
+    const barra = fino(k.cil(g, 0.012, 0.012, FA + 0.16, METAL, 0, 0, 0, 6)); barra.rotation.z = Math.PI / 2; barra.position.y = 0;
+    const manija = fino(k.cil(g, 0.03, 0.03, 0.08, NOCHE, 0, 0, 0, 8)); manija.rotation.z = Math.PI / 2; manija.position.set(lado * (FA / 2 + 0.1), 0, 0);
+    const n = i === 0 || i === 3 ? 1 : 2;
+    for (let j = 0; j < n; j++) {
+      const x = n === 1 ? 0 : (j - 0.5) * 0.26;
+      fino(k.caja(g, 0.045, 0.13, 0.04, rojo ? '#d04050' : '#3b6ad0', x, -0.13, 0));
+      fino(k.caja(g, 0.04, 0.04, 0.04, '#f0c8a0', x, 0.0, 0));
+    }
+    k.fundir(g);
+    return g;
+  });
+  const pelotaMetegol = k.vivo(fino(new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), k.mat('#f4f4f4')))); k.grupo.add(pelotaMetegol);
 
   // Planta de plástico en la esquina noroeste del oeste (entre máquinas y pared norte).
   const o = paredes.o;
@@ -568,6 +607,14 @@ export function arcade(): Sala {
     mazos.forEach((m, i) => {
       const lado = i ? 1 : -1, cerca = juega && Math.sign(dx) === lado ? Math.min(1, Math.abs(dx) / (HL / 2)) : 0;
       m.position.set(HX + lado * (HL / 2 - 0.12 - 0.18 * cerca), HY + 0.02, HZ + (juega ? dz * (0.4 + 0.5 * cerca) : 0));
+    });
+    // Metegol: con los dos jugando, la pelota va y viene entre los arcos y cada barra gira y se corre tras ella.
+    const patean = vivo && metegol[0].uso + metegol[1].uso > 0;
+    const bz = patean ? tri(t * 0.62 + 0.2) * (FL / 2 - 0.12) : 0, bx = patean ? tri(t * 1.07) * (FA / 2 - 0.1) : 0;
+    pelotaMetegol.position.set(FX + bx, FY - 0.21, FZ + bz);
+    barras.forEach((g, i) => {
+      g.rotation.x = patean ? Math.sin(t * 7 + i * 1.3) * 0.5 + (Math.abs(bz - (g.position.z - FZ)) < 0.1 ? Math.sin(t * 20) * 0.8 : 0) : 0;
+      g.position.x = FX + (patean ? THREE.MathUtils.clamp(bx * 0.8, -0.08, 0.08) : 0);
     });
     // Garra: recorre la vitrina, baja, cierra los dedos y sube.
     const c = vivo ? frac(t / (peluchera.uso ? 4 : 8)) : 0; // con alguien jugando, la garra va más rápido

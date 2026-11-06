@@ -144,6 +144,11 @@ small { font-size: var(--t-xs); }
 .globo::before { bottom: -12px; width: 16px; height: 10px; background: var(--sobre-globo); }
 .globo::after { bottom: -8px; width: 10px; height: 7px; background: var(--globo); z-index: 1; }
 .globo.visible, .globo-fila.visible { opacity: 1; scale: 1; }
+/* Portrait al hablar: el sprite con la animación «habla», como en un juego con diálogos. Es HTML sobre la escena: no pasa por el CRT. */
+.globo.con-retrato, .globo-fila.con-retrato.visible { display: flex; align-items: center; gap: 10px; }
+.globo.con-retrato { max-width: min(360px, 80%); padding: 8px 12px 8px 8px; }
+.globo.con-retrato > div, .globo-fila.con-retrato > div { min-width: 0; overflow-wrap: anywhere; }
+.globo .retrato, .globo-fila .retrato { flex: none; width: 64px; height: 64px; image-rendering: pixelated; background: var(--sup-3); border: 2px solid var(--sobre-globo); box-shadow: 2px 2px 0 #0006; }
 
 .cartel {
   position: absolute; top: 16px; left: 50%; translate: -50% 0; margin: 0; padding: 6px 14px;
@@ -161,7 +166,11 @@ small { font-size: var(--t-xs); }
 #lienzo { cursor: grab; touch-action: pan-y pinch-zoom; }
 #lienzo.arrastrando { cursor: grabbing; }
 #lienzo[data-camara="cinematica"] { cursor: default; }
+/* Subtítulo (quien habla quedó fuera de cuadro): ancho y bajo, con el portrait chico y dos renglones, para no tapar el centro. */
 .globo[data-suelto]::before, .globo[data-suelto]::after { display: none; }
+.globo[data-suelto] { max-width: min(640px, 92%); padding: 5px 10px 5px 6px; gap: 8px; }
+.globo[data-suelto] .retrato { width: 40px; height: 40px; }
+.globo[data-suelto] span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #lienzo:focus-visible { outline: 2px solid var(--foco); outline-offset: -4px; }
 .ayuda-camara { position: absolute; top: 10px; left: 12px; margin: 0; padding: 3px 8px; font-size: var(--t-xs); color: var(--texto-2); background: var(--sup); border: 2px solid var(--borde); pointer-events: none; }
 
@@ -191,10 +200,8 @@ small { font-size: var(--t-xs); }
 .guia-sala summary { padding: 9px 14px; cursor: pointer; font-weight: 700; color: var(--texto-2); }
 .guia-sala summary:hover, .guia-sala[open] summary { color: var(--texto); }
 .guia-contenido { max-height: 200px; overflow-y: auto; padding: 0 14px 12px; }
-.guia-contenido h2, .guia-entrada h3 { font: 700 var(--t-xs) var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--acento-2); margin: 8px 0 3px; }
+.guia-contenido h2, .pl-cuerpo h3 { font: 700 var(--t-xs) var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--acento-2); margin: 8px 0 3px; }
 .guia-texto { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 8px; }
-.guia-entrada { padding: 12px 14px; border: 2px solid var(--borde); border-left: 4px solid var(--acento); background: var(--sup-2); max-height: 320px; overflow-y: auto; }
-.guia-entrada h2 { font-size: var(--t-md); margin: 0 0 4px; }
 .pestanas { display: flex; border-bottom: 2px solid var(--borde); padding: 0 8px; gap: 2px; }
 .pestanas [role="tab"] {
   background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -2px; padding: 10px 10px 8px;
@@ -375,6 +382,9 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
   .controles .girar > * { flex-shrink: 0; }
   #zoom-num, #vista-num, .lbl-largo { display: none; }
   .globo { max-width: min(240px, 80%); padding: 6px 8px; }
+  .globo.con-retrato { max-width: min(280px, 88%); padding: 6px 8px 6px 6px; gap: 8px; }
+  .globo .retrato, .globo-fila .retrato { width: 48px; height: 48px; }
+  .globo.con-retrato span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* Plates only show the provider logo and the initial so they stop covering the characters; a tap shows the full name. */
   .placa { pointer-events: auto; cursor: pointer; padding-inline: 3px; gap: 3px; }
   .placa .nombre { font-size: 0; }
@@ -546,6 +556,9 @@ dialog .boton.peligro { background: var(--peligro); color: var(--sobre-claro); b
 .form-pie { display: grid; gap: 8px; padding: 12px 18px 14px; background: var(--sup); border-top: 2px solid var(--borde); }
 .form-pie .boton { width: 100%; min-height: 46px; font-size: var(--t-md); }
 .form-cuerpo .nota { font-size: var(--t-sm); }
+.titulo .sobre { margin: 0; font: 700 var(--t-xs) var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--acento-2); }
+/* Las reglas de la sala pueden ser largas: se leen dentro de su sección, sin empujar el formulario. */
+#entrar #pl-guia .pl-cuerpo { max-height: 40dvh; overflow-y: auto; gap: 0; }
 .sin-vista { margin: auto; padding: 16px; color: var(--texto-2); }
 .inicio-app .ayuda-camara { position: static; }
 

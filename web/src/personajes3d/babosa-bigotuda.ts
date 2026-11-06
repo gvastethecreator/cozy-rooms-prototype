@@ -3,28 +3,38 @@
 // El cuerpo es cabeza y cuerpo a la vez; cadera en el origen. Los ojos son esferas 3D en tallos que se bambolean;
 // cada uno lleva su ventana de la cara, que pinta pupila y párpado. La boca es 3D: el labio de abajo baja al hablar.
 import type { Descripcion, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 import { envolvente } from './animacion';
 
-const AMARILLO = '#c3ca1c', CAFE = '#7b4626', TINTA = '#141418';
+const AMARILLO = '#bdd116', CAFE = '#7b4626', TINTA = '#141418';
 const OJO_X = 0.105, OJO_Y = 0.634, OJO_Z = 0.03, OJO_R = 0.078, VENTANA: [number, number] = [0.36, 0.18];
 const BOCA: V3 = [0, 0.33, 0.215];
 
-/** Pupilas y párpados sobre los ojos 3D; lo demás queda transparente. El párpado nunca sube del todo (orgullo). */
+/**
+ * Pupilas y párpados sobre los ojos 3D; lo demás queda transparente. El párpado nunca sube del todo (orgullo), salvo
+ * de sorpresa (y la pupila se achica). Alegre, sube el párpado de abajo y el ojo queda en media luna.
+ */
 function ojos(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
-  const r = (OJO_R / VENTANA[0]) * w * 0.97, dormido = e.estado === 'ausente';
+  const r = (OJO_R / VENTANA[0]) * w * 0.97, dormido = e.estado === 'ausente', alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
   g.lineCap = 'round'; g.strokeStyle = TINTA; g.lineWidth = w * 0.028;
   for (const l of [-1, 1]) {
     const cx = w / 2 + l * (OJO_X / VENTANA[0]) * w, cy = h / 2;
     g.fillStyle = '#fbfbf3'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
-    const px = cx + (e.mirada * 0.35 + 0.15) * r, py = cy + r * 0.1, pr = r * 0.38;
+    const px = cx + (e.mirada * 0.35 + 0.15) * r, py = cy + r * (0.1 - 0.25 * alegre), pr = r * 0.38 * (1 - 0.35 * sorpresa);
     g.fillStyle = TINTA; g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ffffff'; g.beginPath(); g.arc(px + pr * 0.35, py - pr * 0.35, pr * 0.3, 0, Math.PI * 2); g.fill();
-    const p = dormido ? 1 : Math.max(0.28, Math.min(1, e.parpado));
+    // Alegre, el párpado de arriba sube (salvo al parpadear) y el de abajo hace la media luna.
+    const q = Math.min(1, e.parpado * (1 - sorpresa)), p = dormido ? 1 : Math.max(0.28 * (1 - sorpresa) * (1 - 0.9 * alegre), q > 0.9 ? q : q * (1 - 0.75 * alegre));
     const borde = cy - r + 2 * r * p;
     g.save(); g.beginPath(); g.arc(cx, cy, r + 1, 0, Math.PI * 2); g.clip();
     g.fillStyle = AMARILLO; g.fillRect(cx - r - 2, cy - r - 2, 2 * r + 4, borde - cy + r + 2);
     g.beginPath(); g.moveTo(cx - r, borde - l * r * 0.06); g.quadraticCurveTo(cx, borde + r * (p > 0.95 ? 0.3 : 0.1), cx + r, borde + l * r * 0.06); g.stroke();
+    if (alegre > 0.05 && !dormido) {
+      const abajo = cy + r - 0.75 * r * alegre;
+      g.fillStyle = AMARILLO; g.beginPath(); g.moveTo(cx - r - 2, cy + r + 2); g.lineTo(cx - r - 2, abajo + r * 0.1);
+      g.quadraticCurveTo(cx, abajo - r * 0.3 * alegre, cx + r + 2, abajo + r * 0.1); g.lineTo(cx + r + 2, cy + r + 2); g.fill();
+      g.beginPath(); g.moveTo(cx - r, abajo + r * 0.1); g.quadraticCurveTo(cx, abajo - r * 0.3 * alegre, cx + r, abajo + r * 0.1); g.stroke();
+    }
     g.restore();
   }
 }
