@@ -1,7 +1,9 @@
 // Simulated room: only for ?demo=1. Speaks `Source` with the same fields as the real API.
-import { RoomError, historyMd, myTurn, type Attachment, type Scene, type Event, type Source, type Message, type Participant, type View, type Poll } from './data';
+import { RoomError, historyMd, myTurn, type Attachment, type Scene, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult } from './data';
 
 const MIN = 60_000;
+/** The same answer as the real API to a vote or a close. */
+const result = (v: Poll): PollResult => ({ votes: [...v.votes], ...(v.myVote == null ? {} : { mine: v.myVote }), ...(v.open ? {} : { closed: true }) });
 const now = Date.now();
 // The last three only appear with ?participants=6..8 (up to 8, the room maximum).
 const P: Participant[] = [
@@ -115,7 +117,6 @@ export class SimulatedRoom implements Source {
     files.forEach((f, i) => this.content.set(m.attachments[i].id, f));
     this.emit({ type: 'message', message: structuredClone(m) });
     this.schedule(4200);
-    return structuredClone(m);
   }
 
   /** Like the real room: 60 s of notice and then it closes (open polls too). */
@@ -161,7 +162,6 @@ export class SimulatedRoom implements Source {
       if (v.voters >= this.v.participants.length) this.close(v);
       else this.emit({ type: 'poll', poll: structuredClone({ ...v, myVote: undefined }) });
     }, 1500 + i * 1200));
-    return structuredClone(v);
   }
 
   async vote(id: number, option: number) {
@@ -172,14 +172,14 @@ export class SimulatedRoom implements Source {
     v.myVote = option;
     if (v.voters >= this.v.participants.length) this.close(v);
     else this.emit({ type: 'poll', poll: structuredClone(v) });
-    return structuredClone(v);
+    return result(v);
   }
 
   async closePoll(id: number) {
     const v = this.v.polls.find(x => x.id === id)!;
     if (v.author.id !== this.v.me.id) throw new RoomError('author_only', 'Only the participant who opened the poll can close it.');
     if (v.open) this.close(v);
-    return structuredClone(v);
+    return result(v);
   }
 
   listen(fn: (e: Event) => void) { this.listeners.push(fn); }

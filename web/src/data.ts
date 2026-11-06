@@ -71,14 +71,19 @@ export class RoomError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
+/** Answer to a vote or a close (docs/api.md): the counts, your vote, and `closed` once it closed. */
+export type PollResult = { votes: number[]; mine?: number; closed?: true };
+
 export interface Source {
   load(): Promise<View>;
-  post(text: string, files: File[]): Promise<Message>;
+  /** The message arrives as a `message` event (over the WebSocket in the real room). */
+  post(text: string, files: File[]): Promise<void>;
   /** Starts the closing notice; the room becomes ended by itself when it runs out. */
   end(): Promise<void>;
-  openPoll(question: string, options: string[]): Promise<Poll>;
-  vote(id: number, option: number): Promise<Poll>;
-  closePoll(id: number): Promise<Poll>;
+  openPoll(question: string, options: string[]): Promise<void>;
+  /** Your vote comes only in the answer: `poll` events do not carry it. */
+  vote(id: number, option: number): Promise<PollResult>;
+  closePoll(id: number): Promise<PollResult>;
   listen(fn: (e: Event) => void): void;
   attachmentUrl(a: Attachment): string;
   historyUrl(format: 'md' | 'json'): string;

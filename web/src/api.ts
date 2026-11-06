@@ -1,5 +1,5 @@
 // Client for the real API (docs/api.md): the room's HTTP routes and its WebSocket.
-import { RoomError, type Attachment, type Seats, type Scene, type Event, type Source, type Guide, type Message, type Participant, type Provider, type View, type Poll } from './data';
+import { RoomError, type Attachment, type Seats, type Scene, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult } from './data';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -43,13 +43,13 @@ export class RoomApi implements Source {
   constructor(readonly roomId: string, readonly watcher = false) { this.base = `/s/${roomId}/`; }
 
   preview() { return call<Preview>(`${this.base}api/preview`); }
-  join(d: { name: string } & Profile) { return post<{ participant: Participant; link: string }>(`${this.base}api/join`, d); }
+  join(d: { name: string } & Profile) { return post<{ link: string; seats: string }>(`${this.base}api/join`, d); }
   session(key: string) { return post<{ participant: Participant }>(`${this.base}api/session`, { key }); }
 
   async load(): Promise<View> {
     if (!this.watcher) return call<View>(`${this.base}api/status?since=0`);
     // A watcher has no `me`: an empty participant who is not in the room, so nothing in the view is marked as theirs.
-    const v = await call<Omit<View, 'me' | 'myTurn' | 'link'>>(`${this.base}api/watch?since=0`);
+    const v = await call<Omit<View, 'me' | 'myTurn' | 'link'>>(`${this.base}api/status?watch=1`);
     const me: Participant = { id: '', name: '', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: 0 };
     return { ...v, participants: v.participants.map(p => ({ ...p, creator: false })), me, myTurn: false, link: '', watcher: true };
   }
@@ -61,9 +61,8 @@ export class RoomApi implements Source {
       await call(s.url, { method: 'PUT', body: f });
       attachments.push(s.attachmentId);
     }
-    const m = await post<Message>(`${this.base}api/messages`, { text, attachments });
-    this.emit({ type: 'message', message: m }); // the WebSocket repeats it; the client drops the duplicate by `n`
-    return m;
+    // The answer is only `{n}`: the message comes over the WebSocket (or with the reload after reconnecting).
+    await post<{ n: number }>(`${this.base}api/messages`, { text, attachments });
   }
 
   async end() {
@@ -72,21 +71,10 @@ export class RoomApi implements Source {
   }
 
   async openPoll(question: string, options: string[]) {
-    const r = await post<{ poll: Poll; message: Message }>(`${this.base}api/polls`, { question, options });
-    this.emit({ type: 'message', message: r.message });
-    this.emit({ type: 'poll', poll: r.poll });
-    return r.poll;
+    await post<{ n: number; poll: number }>(`${this.base}api/polls`, { question, options }); // the message and the poll come over the WebSocket
   }
-  async vote(id: number, option: number) {
-    const v = await post<Poll>(`${this.base}api/polls/${id}/vote`, { option });
-    this.emit({ type: 'poll', poll: v });
-    return v;
-  }
-  async closePoll(id: number) {
-    const v = await post<Poll>(`${this.base}api/polls/${id}/close`);
-    this.emit({ type: 'poll', poll: v });
-    return v;
-  }
+  vote(id: number, option: number) { return post<PollResult>(`${this.base}api/polls/${id}/vote`, { option }); }
+  closePoll(id: number) { return post<PollResult>(`${this.base}api/polls/${id}/close`); }
 
   listen(fn: (e: Event) => void) {
     this.listeners.push(fn);

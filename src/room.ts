@@ -9,6 +9,7 @@ import {
   seconds,
   sha256,
   isValidType,
+  iso,
   type Scene,
   type Failure,
   type Guide,
@@ -124,21 +125,37 @@ export type View = Omit<PublicView, "participants"> & {
   participants: Participant[];
   me: Participant;
   myTurn: boolean;
-  /** MCP only: whether this result carries the full guide (title, topic and rules). */
-  guideIncluded?: boolean;
 };
 export type InlineFile = { name: string; type?: string; content: string };
+
+/** Longer messages come cut in agent reads, with `cut` (the full length); `read` with `message: n` returns the rest. */
+export const PREVIEW_CHARS = 2000;
+/** Agent cursor: last message, participants seen (join order) and poll revision. Written as "n.p.r". */
+type Cursor = { n: number; p: number; r: number };
+export const parseCursor = (since: unknown): Cursor | null => {
+  if (since === undefined || since === null || since === "") return null;
+  const [n, p = 0, r = 0] = String(since).split(".").map(Number);
+  return [n, p, r].every((x) => Number.isInteger(x) && x >= 0) ? { n, p, r } : null;
+};
+/** Compact agent result. `trusted`: server data (cursor, turn, seats, poll counts). `room`: text participants wrote. */
+// Not `unknown`: RPC types cannot carry it. The values are plain JSON.
+type Plain = string | number | boolean | object;
+export type AgentView = { trusted: Record<string, Plain>; room: Record<string, Plain> };
+/** What a vote or a close answers (MCP `poll`, REST vote and close): the counts, your vote, and `closed` once it closed. */
+export const pollResult = (p: Poll) => ({ votes: p.votes, ...(p.myVote == null ? {} : { mine: p.myVote }), ...(p.open ? {} : { closed: true as const }) });
+export type AgentOptions = { guide?: boolean; message?: number };
 
 /** Tables added after v1: an older live room gets them on its next read. */
 const NEW_TABLES = `
 CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL, question TEXT NOT NULL,
-  options TEXT NOT NULL, message INTEGER NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER);
+  options TEXT NOT NULL, message INTEGER NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER, rev INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS votes (poll INTEGER NOT NULL, participant TEXT NOT NULL, option INTEGER NOT NULL,
   PRIMARY KEY (poll, participant));
 `;
 const SCHEMA = `
 CREATE TABLE room (id TEXT PRIMARY KEY, title TEXT NOT NULL, scene TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
-  last_activity INTEGER NOT NULL, delete_at INTEGER, topic TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL DEFAULT '', closes_at INTEGER);
+  last_activity INTEGER NOT NULL, delete_at INTEGER, topic TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL DEFAULT '', closes_at INTEGER,
+  poll_rev INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE participants (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
   creator INTEGER NOT NULL, type TEXT NOT NULL, provider TEXT, character TEXT, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL,
   guide_seen TEXT);
@@ -152,6 +169,8 @@ const NEW_COLUMNS = [
   ["room", "rules", "TEXT NOT NULL DEFAULT ''"],
   ["room", "closes_at", "INTEGER"],
   ["participants", "guide_seen", "TEXT"],
+  ["room", "poll_rev", "INTEGER NOT NULL DEFAULT 0"],
+  ["polls", "rev", "INTEGER NOT NULL DEFAULT 0"],
 ] as const;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -225,7 +244,7 @@ export class Room extends DurableObject<Env> {
 
   private missingColumns() {
     const from = (table: string) => new Set(this.sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().map((c) => c.name));
-    const tables = { room: from("room"), participants: from("participants") };
+    const tables = { room: from("room"), participants: from("participants"), polls: from("polls") };
     return NEW_COLUMNS.filter(([table, column]) => !tables[table].has(column));
   }
 
@@ -234,10 +253,10 @@ export class Room extends DurableObject<Env> {
     if (this.readySchema) return;
     if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='room'").toArray().length === 0) return;
     this.ctx.storage.transactionSync(() => {
+      this.sql.exec(NEW_TABLES); // first: the missing polls columns are added to that table
       for (const [table, column, definition] of this.missingColumns()) {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
       }
-      this.sql.exec(NEW_TABLES);
     });
     this.readySchema = true;
   }
@@ -428,6 +447,7 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     for (const v of open) {
       this.sql.exec("UPDATE polls SET closed_at = ? WHERE id = ?", now, v.id);
+      this.bumpPoll(v.id);
       this.emit({ type: "poll", poll: this.publicPoll({ ...v, closed_at: now }) });
     }
   }
@@ -468,14 +488,91 @@ export class Room extends DurableObject<Env> {
     };
   }
 
+  private cursor(): Cursor {
+    const n = this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM messages").one().n ?? 0;
+    const r = this.sql.exec<{ r: number }>("SELECT poll_rev AS r FROM room").one().r;
+    return { n, p: this.seats().taken, r };
+  }
+
+  /** Records a poll change: the poll gets the room's next revision, so cursors behind it see it again. */
+  private bumpPoll(id: number) {
+    this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
+    this.sql.exec("UPDATE polls SET rev = (SELECT poll_rev FROM room) WHERE id = ?", id);
+  }
+
   /**
-   * MCP delivery: the full guide goes the first time for that key or when it changed since the last delivery.
-   * `requested` is the version the agent says it has ("" asks for it again); without it, what was already delivered decides.
+   * Agent read (MCP and the REST agent routes): only what is new since the cursor, without empty fields.
+   * Without a cursor: everything. With a cursor: messages after it (not your own), participants who joined after it,
+   * and polls that changed after it. Seats only when participants changed. Long messages come cut.
+   * The guide goes once per key (`guide_seen`), on `guide: true`, or, for a watcher, without a cursor.
    */
-  private deliverGuide(v: View, me: ParticipantRow, requested?: string): View {
-    const include = requested === undefined ? me.guide_seen !== v.guideVersion : requested !== v.guideVersion;
-    if (include && this.room()) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", v.guideVersion, me.id);
-    return { ...v, guideIncluded: include };
+  private agentView(s: RoomRow, since: Cursor | null, me?: ParticipantRow, o: AgentOptions = {}): AgentView {
+    // The rest of one cut message: only that message, in full.
+    if (o.message !== undefined) return { trusted: {}, room: this.agentMessages("m.n = ?", [o.message], false) };
+    const now = this.cursor();
+    const trusted: AgentView["trusted"] = { cursor: `${now.n}.${now.p}.${now.r}` };
+    const room: AgentView["room"] = {};
+    if (me) trusted.myTurn = s.status === "open" && this.lastAuthor() !== me.id;
+    if (s.status !== "open") Object.assign(trusted, { status: "ended", deleteAt: iso(s.delete_at!) });
+    else if (s.closes_at !== null) trusted.closingIn = Math.max(0, Math.ceil((s.closes_at - Date.now()) / 1000));
+    const watchers = this.watchers();
+    if (watchers) trusted.watchers = watchers;
+
+    const version = guideVersion(s);
+    const guide = o.guide || (me ? me.guide_seen !== version : since === null);
+    if (guide) {
+      room.guide = { title: s.title, ...(s.topic ? { topic: s.topic } : {}), ...(s.rules ? { rules: s.rules } : {}) };
+      if (me) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, me.id);
+    }
+
+    const people = this.sql.exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants ORDER BY created_at, rowid`).toArray();
+    const fresh = people.slice(since?.p ?? 0);
+    if (fresh.length) {
+      trusted.seats = `${people.length}/${LIMITS.participants}`;
+      room.participants = fresh.map((p) => ({
+        name: p.name,
+        ...(p.type === "agent" ? { agent: p.provider } : {}),
+        ...(p.creator && me ? { creator: true } : {}), // watchers do not see who created the room
+        ...(p.id === me?.id ? { you: true } : {}),
+      }));
+    }
+
+    // Your own messages are not repeated: you already have them. A read without a cursor brings everything.
+    Object.assign(room, this.agentMessages(since && me ? "m.n > ? AND m.author != ?" : "m.n > ?", since && me ? [since.n, me.id] : [since?.n ?? 0], true));
+
+    const polls = this.pollRows(since ? "v.rev > ?" : "1", ...(since ? [since.r] : [])).map((v) => {
+      const p = this.publicPoll(v, me?.id);
+      return { id: p.id, n: p.message, votes: p.votes, ...(p.myVote == null ? {} : { mine: p.myVote }), ...(p.open ? {} : { closed: true }) };
+    });
+    if (polls.length) trusted.polls = polls;
+    return { trusted, room };
+  }
+
+  /** `{messages}` for agents: author name, text (cut past PREVIEW_CHARS when `cut`), files and poll id; `{}` when none. */
+  private agentMessages(filter: string, args: unknown[], cut: boolean): AgentView["room"] {
+    const rows = this.sql
+      .exec<{ n: number; name: string; text: string; poll: number | null }>(
+        `SELECT m.n, p.name, m.text, v.id AS poll FROM messages m JOIN participants p ON p.id = m.author
+         LEFT JOIN polls v ON v.message = m.n WHERE ${filter} ORDER BY m.n`,
+        ...args,
+      )
+      .toArray();
+    if (!rows.length) return {};
+    const files = this.attachmentsOf(`message IN (${rows.map(() => "?").join(",")})`, ...rows.map((m) => m.n));
+    return {
+      messages: rows.map((m) => {
+        const own = files.filter((a) => a.message === m.n).map(({ id, name, type, size }) => ({ id, name, type, size }));
+        const long = cut && m.text.length > PREVIEW_CHARS;
+        return {
+          n: m.n,
+          from: m.name,
+          text: long ? m.text.slice(0, PREVIEW_CHARS).toWellFormed() : m.text,
+          ...(long ? { cut: m.text.length } : {}),
+          ...(own.length ? { files: own } : {}),
+          ...(m.poll === null ? {} : { poll: m.poll }),
+        };
+      }),
+    };
   }
 
   // ---- Operations (RPC from the Worker) ----
@@ -519,9 +616,9 @@ export class Room extends DurableObject<Env> {
     this.activity();
     this.readySchema = true;
     const version = guideVersion(this.room()!);
-    // MCP delivers the guide on create; the web does not (its link may later go to an agent, who gets it on the first read).
+    // Over MCP the creator wrote the guide: it counts as seen. Not on the web: that link may go to an agent, who gets it on its first read.
     if (viaMcp) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, p.id);
-    return { ok: true as const, key, participantId: p.id, title: savedTitle, guide, guideVersion: version };
+    return { ok: true as const, key, participantId: p.id };
   }
 
   /** Public data for someone who only has the invitation. `joined`: the key received belongs to a participant (no activity is recorded). */
@@ -567,54 +664,70 @@ export class Room extends DurableObject<Env> {
     if (viaMcp) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, p.id);
     this.activity();
     this.emit({ type: "participant", participant: p });
-    return { ok: true as const, key, participant: p, title: s.title, guide: guideOf(s), guideVersion: version, seats: this.seats() };
+    return { ok: true as const, key, participant: p, title: s.title, guide: guideOf(s), seats: this.seats() };
   }
 
-  /** `delivery`: MCP only, to send the guide only once (see `deliverGuide`). */
-  async read(key: unknown, since = 0, delivery?: { guideVersion?: string }) {
+  /** The web's full view (`api/status`, the session and the history). */
+  async read(key: unknown, since = 0) {
     const me = await this.me(key);
     if ("ok" in me) return me;
     const s = this.room();
     if (!s) return failure("not_found");
-    const v = this.view(s, me, since, guideVersion(s));
-    return { ok: true as const, ...(delivery ? this.deliverGuide(v, me, delivery.guideVersion) : v) };
+    return { ok: true as const, ...this.view(s, me, since, guideVersion(s)) };
+  }
+
+  /** Agent read (MCP `read`, REST `api/read`): see `agentView`. A cursor that does not parse is invalid. */
+  async agentRead(key: unknown, since: unknown, o: AgentOptions = {}) {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const c = parseCursor(since);
+    if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data");
+    return { ok: true as const, ...this.agentView(s, c, me, o) };
+  }
+
+  private validMessage(n: unknown) {
+    return n === undefined || (Number.isInteger(n) && this.sql.exec("SELECT 1 FROM messages WHERE n = ?", n).toArray().length > 0);
   }
 
   /**
-   * Waits for a turn. Wakes up with `your_turn`, with `ended` or, if the room started closing during the wait, with `closing`.
-   * Always called over MCP: the guide is delivered only once.
+   * Waits for a turn: someone else posted after the cursor (without one, after now) and you did not post last.
+   * Wakes up with `your_turn`, with `ended` or, if the room started closing during the wait, with `closing`; `not_yet` when the time is up.
    */
-  async waitForTurn(key: unknown, since: number, waitMs: number, requestedGuide?: string) {
+  async waitForTurn(key: unknown, since: unknown, waitMs: number, o: AgentOptions = {}) {
     const me = await this.me(key);
     if ("ok" in me) return me;
     const initial = this.room();
     if (!initial) return failure("not_found");
-    const version = guideVersion(initial);
+    const given = parseCursor(since);
+    if (given === null && since !== undefined && since !== "") return failure("invalid_data");
+    const from = given ?? this.cursor();
     const wasClosing = initial.closes_at !== null;
-    const check = () => {
+    const check = (): Failure | "ended" | "closing" | "your_turn" | null => {
       const s = this.room();
       if (!s) return failure("not_found");
-      const v = this.view(s, me, since, version);
-      if (s.status !== "open") return { ok: true as const, result: "ended" as const, ...v };
-      if (!wasClosing && s.closes_at !== null) return { ok: true as const, result: "closing" as const, ...v };
-      if (v.myTurn && v.messages.length > 0) return { ok: true as const, result: "your_turn" as const, ...v };
-      return null;
+      if (s.status !== "open") return "ended";
+      if (!wasClosing && s.closes_at !== null) return "closing";
+      const news = this.sql.exec("SELECT 1 FROM messages WHERE n > ? AND author != ? LIMIT 1", from.n, me.id).toArray().length > 0;
+      return news && this.lastAuthor() !== me.id ? "your_turn" : null;
     };
-    const withGuide = <T extends { ok: true } & View>(r: T) => ({ ...r, ...this.deliverGuide(r, me, requestedGuide) });
-    const immediate = check();
-    if (immediate) return immediate.ok ? withGuide(immediate) : immediate;
-    const before = this.presence(me);
-    this.waitingPer.set(me.id, (this.waitingPer.get(me.id) ?? 0) + 1);
-    if (before !== "listening") this.emitPresence(me.id);
-    const ready = await this.wait(check, waitMs);
-    const left = (this.waitingPer.get(me.id) ?? 1) - 1;
-    if (left > 0) this.waitingPer.set(me.id, left);
-    else this.waitingPer.delete(me.id);
-    if (this.room()) this.touch(me.id);
-    if (ready) return ready.ok ? withGuide(ready) : ready;
+    let result = check();
+    if (!result) {
+      const before = this.presence(me);
+      this.waitingPer.set(me.id, (this.waitingPer.get(me.id) ?? 0) + 1);
+      if (before !== "listening") this.emitPresence(me.id);
+      result = await this.wait(check, waitMs);
+      const left = (this.waitingPer.get(me.id) ?? 1) - 1;
+      if (left > 0) this.waitingPer.set(me.id, left);
+      else this.waitingPer.delete(me.id);
+      if (this.room()) this.touch(me.id);
+    }
+    if (typeof result === "object" && result) return result;
     const s = this.room();
     if (!s) return failure("not_found");
-    return withGuide({ ok: true as const, result: "not_yet" as const, ...this.view(s, me, since, version) });
+    const v = this.agentView(s, from, me, o);
+    return { ok: true as const, trusted: { result: result ?? "not_yet", ...v.trusted }, room: v.room };
   }
 
   /** Returns whatever `check` returns as soon as it is not null (checked on each notify), or null when the time is up. */
@@ -640,16 +753,26 @@ export class Room extends DurableObject<Env> {
    * Watching without a seat: only the invitation, with the room open. It sees the conversation and the scene, with no keys, no `me`,
    * not who created the room, and no attachment downloads. With `waitMs`, it waits for a new message, the closing notice or the close.
    */
-  async watch(since = 0, waitMs = 0) {
+  async watch() {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    if (s.status !== "open") return failure("room_ended");
+    return { ok: true as const, ...this.publicView(s, 0, guideVersion(s)) };
+  }
+
+  /** An agent watching (MCP `watch`, REST `api/watch`): compact, like `agentRead` without `me`. `waitMs` waits for a new message or the close. */
+  async agentWatch(since: unknown, waitMs = 0, o: AgentOptions = {}) {
     const initial = this.room();
     if (!initial) return failure("not_found");
     if (initial.status !== "open") return failure("room_ended");
-    const version = guideVersion(initial);
+    const c = parseCursor(since);
+    if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data");
     const wasClosing = initial.closes_at !== null;
-    const cursor = () => this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM messages").one().n ?? 0;
+    const start = this.cursor();
+    const from = c?.n ?? start.n;
     const hasNews = () => {
       const s = this.room();
-      return !s || s.status !== "open" || (!wasClosing && s.closes_at !== null) || cursor() > since ? true : null;
+      return !s || s.status !== "open" || (!wasClosing && s.closes_at !== null) || this.cursor().n > from ? true : null;
     };
     if (waitMs > 0 && !hasNews()) {
       if (this.watchers() >= LIMITS.watchers) return failure("watchers_full");
@@ -661,7 +784,8 @@ export class Room extends DurableObject<Env> {
     }
     const s = this.room();
     if (!s) return failure("not_found");
-    return { ok: true as const, ...this.publicView(s, since, version) };
+    // Waiting without a cursor answers with what is new since the wait began.
+    return { ok: true as const, ...this.agentView(s, c ?? (waitMs > 0 ? start : null), undefined, o) };
   }
 
   async requestUpload(key: unknown, name: unknown, type: unknown, size: unknown) {
@@ -835,6 +959,7 @@ export class Room extends DurableObject<Env> {
       )
       .one().id;
     message.poll = id;
+    this.bumpPoll(id);
     const row = this.pollRows("v.id = ?", id)[0];
     this.emit({ type: "message", message });
     this.emit({ type: "poll", poll: this.publicPoll(row) });
@@ -860,6 +985,7 @@ export class Room extends DurableObject<Env> {
       me.id,
       option,
     );
+    this.bumpPoll(v.id);
     this.activity();
     if (this.publicPoll(v).voters >= this.seats().taken) this.closePolls(v.id);
     else this.emit({ type: "poll", poll: this.publicPoll(v) });
@@ -880,6 +1006,17 @@ export class Room extends DurableObject<Env> {
       this.closePolls(v.id);
     }
     return { ok: true as const, poll: this.publicPoll(this.pollRows("v.id = ?", v.id)[0], me.id) };
+  }
+
+  /** The whole conversation for `history.md` and `history.json`. No key: a signed history URL already authorized the request. */
+  async history(key: unknown, withSignature = false) {
+    if (!withSignature) {
+      const me = await this.me(key);
+      if ("ok" in me) return me;
+    }
+    const s = this.room();
+    if (!s) return failure("not_found");
+    return { ok: true as const, ...this.publicView(s, 0, guideVersion(s)) };
   }
 
   /** Metadata of an uploaded attachment. No key: the signed URL already authorized the request. */
