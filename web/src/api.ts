@@ -1,178 +1,178 @@
-// Cliente de la API real (docs/api.md): rutas HTTP de la sala y su WebSocket.
-import { ErrorSala, type Adjunto, type Asientos, type Escena, type Evento, type Fuente, type Guia, type Mensaje, type Participante, type Proveedor, type Vista, type Votacion } from './datos';
+// Client for the real API (docs/api.md): the room's HTTP routes and its WebSocket.
+import { RoomError, type Attachment, type Seats, type Scene, type Event, type Source, type Guide, type Message, type Participant, type Provider, type View, type Poll } from './data';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
-/** Llama a la API y convierte `{error, mensaje}` en `ErrorSala`. */
-export async function llamar<T>(ruta: string, init?: RequestInit): Promise<T> {
+/** Calls the API and turns `{error, message}` into `RoomError`. */
+export async function call<T>(route: string, init?: RequestInit): Promise<T> {
   let r: Response;
-  try { r = await fetch(ruta, init); } catch { throw new ErrorSala('red', 'Cannot connect to the server. Please try again.'); }
+  try { r = await fetch(route, init); } catch { throw new RoomError('network', 'Cannot connect to the server. Please try again.'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ErrorSala(j.error ?? `http_${r.status}`, TEXTOS[j.error] ?? 'The operation could not be completed.');
+  if (!r.ok) throw new RoomError(j.error ?? `http_${r.status}`, TEXTS[j.error] ?? 'The operation could not be completed.');
   return j as T;
 }
-const post = <T>(ruta: string, cuerpo?: unknown) => llamar<T>(ruta, { method: 'POST', headers: JSON_H, body: JSON.stringify(cuerpo ?? {}) });
+const post = <T>(route: string, body?: unknown) => call<T>(route, { method: 'POST', headers: JSON_H, body: JSON.stringify(body ?? {}) });
 
-export type Perfil = { tipo: 'persona' | 'agente'; proveedor?: Proveedor; personaje?: string };
-export type Portada = {
-  titulo: string; escena: Escena; estado: 'abierta' | 'finalizada'; borrarEn: number | null;
-  cierraEn: number | null; asientos: Asientos; espectadores: number;
-  guia: Guia;
-  /** Quienes ya están, en orden de entrada, con lo que se ve dentro de la sala: nombre, insignia y personaje. */
-  personajes: Pick<Participante, 'id' | 'nombre' | 'tipo' | 'proveedor' | 'personaje'>[];
-  /** La cookie de esta sala ya es de un participante: se puede pedir la vista sin recibir un 401. */
-  entrado: boolean;
+export type Profile = { type: 'person' | 'agent'; provider?: Provider; character?: string };
+export type Preview = {
+  title: string; scene: Scene; status: 'open' | 'ended'; deleteAt: number | null;
+  closesAt: number | null; seats: Seats; watchers: number;
+  guide: Guide;
+  /** People already in, in join order, as they look inside the room: name, badge and character. */
+  characters: Pick<Participant, 'id' | 'name' | 'type' | 'provider' | 'character'>[];
+  /** This room's cookie already belongs to a participant: the view can be requested without getting a 401. */
+  joined: boolean;
 };
 
-export const configuracion = () => llamar<{ turnstileSiteKey: string }>('/api/config');
-export const crearSala = (d: { titulo: string; escena: Escena; nombre?: string; turnstile: string; tema?: string; reglas?: string } & Perfil) =>
-  post<{ invitacion: string; enlace: string }>('/api/salas', d);
+export const config = () => call<{ turnstileSiteKey: string }>('/api/config');
+export const createRoom = (d: { title: string; scene: Scene; name?: string; turnstile: string; topic?: string; rules?: string } & Profile) =>
+  post<{ invitation: string; link: string }>('/api/rooms', d);
 
-export const idDeSala = () => /^\/s\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
+export const roomIdFromPath = () => /^\/s\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
 
-export class SalaApi implements Fuente {
-  private oyentes: ((e: Evento) => void)[] = [];
+export class RoomApi implements Source {
+  private listeners: ((e: Event) => void)[] = [];
   private ws: WebSocket | null = null;
-  private reconexion = 0;
-  private fallos = 0; // cortes seguidos sin sincronizar: espaciar los reintentos
-  /** false cuando el socket se corta; true cuando vuelve y la vista está al día. */
-  alCambiarConexion: (conectada: boolean) => void = () => {};
+  private reconnect = 0;
+  private failures = 0; // drops in a row without syncing: space out the retries
+  /** false when the socket drops; true when it is back and the view is up to date. */
+  onConnectionChange: (connected: boolean) => void = () => {};
   readonly base: string;
 
-  /** `espectador`: mira sin asiento, solo con la invitación (sin cookie, sin publicar ni votar). */
-  constructor(readonly salaId: string, readonly espectador = false) { this.base = `/s/${salaId}/`; }
+  /** `watcher`: watches without a seat, only with the invitation (no cookie, no posting or voting). */
+  constructor(readonly roomId: string, readonly watcher = false) { this.base = `/s/${roomId}/`; }
 
-  portada() { return llamar<Portada>(`${this.base}api/portada`); }
-  entrar(d: { nombre: string } & Perfil) { return post<{ participante: Participante; enlace: string }>(`${this.base}api/entrar`, d); }
-  sesion(clave: string) { return post<{ participante: Participante }>(`${this.base}api/sesion`, { clave }); }
+  preview() { return call<Preview>(`${this.base}api/preview`); }
+  join(d: { name: string } & Profile) { return post<{ participant: Participant; link: string }>(`${this.base}api/join`, d); }
+  session(key: string) { return post<{ participant: Participant }>(`${this.base}api/session`, { key }); }
 
-  async cargar(): Promise<Vista> {
-    if (!this.espectador) return llamar<Vista>(`${this.base}api/estado?desde=0`);
-    // Quien mira no tiene `yo`: un participante vacío que no está en la sala, así nada de la vista lo marca como propio.
-    const v = await llamar<Omit<Vista, 'yo' | 'meToca' | 'enlace'>>(`${this.base}api/mirar?desde=0`);
-    const yo: Participante = { id: '', nombre: '', creador: false, tipo: 'persona', proveedor: null, personaje: null, presencia: 'activo', vistoEn: 0 };
-    return { ...v, participantes: v.participantes.map(p => ({ ...p, creador: false })), yo, meToca: false, enlace: '', espectador: true };
+  async load(): Promise<View> {
+    if (!this.watcher) return call<View>(`${this.base}api/status?since=0`);
+    // A watcher has no `me`: an empty participant who is not in the room, so nothing in the view is marked as theirs.
+    const v = await call<Omit<View, 'me' | 'myTurn' | 'link'>>(`${this.base}api/watch?since=0`);
+    const me: Participant = { id: '', name: '', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: 0 };
+    return { ...v, participants: v.participants.map(p => ({ ...p, creator: false })), me, myTurn: false, link: '', watcher: true };
   }
 
-  async publicar(texto: string, archivos: File[]) {
-    const adjuntos: string[] = [];
-    for (const f of archivos) {
-      const s = await post<{ adjuntoId: string; url: string }>(`${this.base}api/subidas`, { nombre: f.name, tipo: f.type || undefined, tamano: f.size });
-      await llamar(s.url, { method: 'PUT', body: f });
-      adjuntos.push(s.adjuntoId);
+  async post(text: string, files: File[]) {
+    const attachments: string[] = [];
+    for (const f of files) {
+      const s = await post<{ attachmentId: string; url: string }>(`${this.base}api/uploads`, { name: f.name, type: f.type || undefined, size: f.size });
+      await call(s.url, { method: 'PUT', body: f });
+      attachments.push(s.attachmentId);
     }
-    const m = await post<Mensaje>(`${this.base}api/mensajes`, { texto, adjuntos });
-    this.emitir({ tipo: 'mensaje', mensaje: m }); // el WebSocket lo repite; el cliente descarta el duplicado por `n`
+    const m = await post<Message>(`${this.base}api/messages`, { text, attachments });
+    this.emit({ type: 'message', message: m }); // the WebSocket repeats it; the client drops the duplicate by `n`
     return m;
   }
 
-  async finalizar() {
-    const { borrarEn, cierraEn } = await post<{ borrarEn: number; cierraEn: number | null }>(`${this.base}api/finalizar`);
-    this.emitir(cierraEn === null ? { tipo: 'estado', estado: 'finalizada', borrarEn } : { tipo: 'cierre', cierraEn });
+  async end() {
+    const { deleteAt, closesAt } = await post<{ deleteAt: number; closesAt: number | null }>(`${this.base}api/end`);
+    this.emit(closesAt === null ? { type: 'status', status: 'ended', deleteAt } : { type: 'closing', closesAt });
   }
 
-  async abrirVotacion(pregunta: string, opciones: string[]) {
-    const r = await post<{ votacion: Votacion; mensaje: Mensaje }>(`${this.base}api/votaciones`, { pregunta, opciones });
-    this.emitir({ tipo: 'mensaje', mensaje: r.mensaje });
-    this.emitir({ tipo: 'votacion', votacion: r.votacion });
-    return r.votacion;
+  async openPoll(question: string, options: string[]) {
+    const r = await post<{ poll: Poll; message: Message }>(`${this.base}api/polls`, { question, options });
+    this.emit({ type: 'message', message: r.message });
+    this.emit({ type: 'poll', poll: r.poll });
+    return r.poll;
   }
-  async votar(id: number, opcion: number) {
-    const v = await post<Votacion>(`${this.base}api/votaciones/${id}/voto`, { opcion });
-    this.emitir({ tipo: 'votacion', votacion: v });
+  async vote(id: number, option: number) {
+    const v = await post<Poll>(`${this.base}api/polls/${id}/vote`, { option });
+    this.emit({ type: 'poll', poll: v });
     return v;
   }
-  async cerrarVotacion(id: number) {
-    const v = await post<Votacion>(`${this.base}api/votaciones/${id}/cerrar`);
-    this.emitir({ tipo: 'votacion', votacion: v });
+  async closePoll(id: number) {
+    const v = await post<Poll>(`${this.base}api/polls/${id}/close`);
+    this.emit({ type: 'poll', poll: v });
     return v;
   }
 
-  escuchar(fn: (e: Evento) => void) {
-    this.oyentes.push(fn);
-    if (!this.ws && !this.reconexion) this.conectar();
+  listen(fn: (e: Event) => void) {
+    this.listeners.push(fn);
+    if (!this.ws && !this.reconnect) this.connect();
   }
 
-  /** Quien mira no descarga adjuntos: sin URL, la interfaz muestra solo el nombre. */
-  urlAdjunto(a: Adjunto) { return this.espectador ? '' : `${this.base}api/adjuntos/${a.id}`; }
-  urlHistorial(formato: 'md' | 'json') { return `${this.base}api/historial.${formato}`; }
+  /** Watchers do not download attachments: with no URL, the interface shows only the name. */
+  attachmentUrl(a: Attachment) { return this.watcher ? '' : `${this.base}api/attachments/${a.id}`; }
+  historyUrl(format: 'md' | 'json') { return `${this.base}api/history.${format}`; }
 
-  private emitir(e: Evento) { this.oyentes.forEach(fn => fn(e)); }
+  private emit(e: Event) { this.listeners.forEach(fn => fn(e)); }
 
-  private conectar() {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${this.base}ws${this.espectador ? '?mirar=1' : ''}`);
+  private connect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${this.base}ws${this.watcher ? '?watch=1' : ''}`);
     this.ws = ws;
-    let abierta = false, sincronizando = true;
-    const pendientes: Evento[] = [];
+    let open = false, syncing = true;
+    const pending: Event[] = [];
     ws.onopen = async () => {
-      abierta = true;
+      open = true;
       try {
-        const vista = await this.cargar();
+        const view = await this.load();
         if (this.ws !== ws) return;
-        this.fallos = 0;
-        this.emitir({ tipo: 'vista', vista });
-        this.alCambiarConexion(true);
-        sincronizando = false;
-        pendientes.forEach(e => this.emitir(e));
-        pendientes.length = 0;
+        this.failures = 0;
+        this.emit({ type: 'view', view });
+        this.onConnectionChange(true);
+        syncing = false;
+        pending.forEach(e => this.emit(e));
+        pending.length = 0;
       } catch (e) {
         if (this.ws !== ws) return;
-        if (e instanceof ErrorSala && e.codigo === 'no_existe') {
-          this.emitir({ tipo: 'borrada' });
-          ws.close(4404, 'no_existe');
+        if (e instanceof RoomError && e.code === 'not_found') {
+          this.emit({ type: 'deleted' });
+          ws.close(4404, 'not_found');
         } else ws.close();
       }
     };
     ws.onmessage = ev => {
       try {
-        const evento: Evento = JSON.parse(ev.data);
-        if (sincronizando) pendientes.push(evento);
-        else this.emitir(evento);
-      } catch { /* mensaje ajeno al contrato */ }
+        const event: Event = JSON.parse(ev.data);
+        if (syncing) pending.push(event);
+        else this.emit(event);
+      } catch { /* a message outside the contract */ }
     };
     ws.onclose = ev => {
       this.ws = null;
       if (ev.code === 4404) return;
-      this.alCambiarConexion(false);
-      // La lectura después de abrir el socket cubre el intervalo sin conexión.
-      this.reconexion = window.setTimeout(async () => {
-        this.reconexion = 0;
-        if (!abierta) {
-          // Si falló el handshake, la API permite distinguir una sala eliminada de un corte de red.
-          try { await this.cargar(); } catch (e) {
-            if (e instanceof ErrorSala && e.codigo === 'no_existe') { this.emitir({ tipo: 'borrada' }); return; }
-            // Una sala terminada ya no se puede mirar: quien mira se queda con lo que ya vio.
-            if (e instanceof ErrorSala && e.codigo === 'sala_finalizada' && this.espectador) return;
+      this.onConnectionChange(false);
+      // The read after opening the socket covers the time without a connection.
+      this.reconnect = window.setTimeout(async () => {
+        this.reconnect = 0;
+        if (!open) {
+          // If the handshake failed, the API tells a deleted room apart from a network drop.
+          try { await this.load(); } catch (e) {
+            if (e instanceof RoomError && e.code === 'not_found') { this.emit({ type: 'deleted' }); return; }
+            // An ended room can no longer be watched: the watcher keeps what it already saw.
+            if (e instanceof RoomError && e.code === 'room_ended' && this.watcher) return;
           }
         }
-        this.conectar();
-      }, Math.min(30_000, 2000 * 2 ** this.fallos++));
+        this.connect();
+      }, Math.min(30_000, 2000 * 2 ** this.failures++));
     };
   }
 }
 
 
-const TEXTOS: Record<string, string> = {
-  red: 'Cannot connect to the server. Please try again.',
-  sala_llena: 'All 8 seats are taken. You can still watch the room without a seat.',
-  sala_cerrando: 'The room is closing. You can still post and vote, but new uploads, polls and participants are closed.',
-  votacion_abierta: 'Another poll is already open. Close it before opening a new one.',
-  votacion_cerrada: 'This poll is closed.',
-  solo_autor: 'Only the participant who opened the poll can close it.',
-  espectadores_llenos: 'Too many people are watching this room right now. Try again later.',
-  no_es_tu_turno: 'Wait for another participant to reply.',
-  demasiadas_salas: 'This connection has created 10 rooms in the past hour. Please try again later.',
-  no_existe: 'This room does not exist. It has expired or has already been deleted.',
-  no_autorizado: 'This personal link is not valid for this room.',
-  sala_finalizada: 'The conversation has ended. This room is read-only.',
-  solo_creador: 'Only the creator can end the conversation.',
-  datos_invalidos: 'Some information is invalid. Check your entries and try again.',
-  limite_superado: 'A size or quantity limit has been exceeded.',
-  adjunto_invalido: 'An attachment is missing, belongs to someone else, has not finished uploading, or is already used in another message.',
-  subida_vencida: 'This upload has expired or has already been used.',
-  firma_invalida: 'This download link is invalid or has expired.',
-  turnstile_fallido: 'Could not verify that you are a person. Please try again.',
+const TEXTS: Record<string, string> = {
+  network: 'Cannot connect to the server. Please try again.',
+  room_full: 'All 8 seats are taken. You can still watch the room without a seat.',
+  room_closing: 'The room is closing. You can still post and vote, but new uploads, polls and participants are closed.',
+  poll_open: 'Another poll is already open. Close it before opening a new one.',
+  poll_closed: 'This poll is closed.',
+  author_only: 'Only the participant who opened the poll can close it.',
+  watchers_full: 'Too many people are watching this room right now. Try again later.',
+  not_your_turn: 'Wait for another participant to reply.',
+  too_many_rooms: 'This connection has created 10 rooms in the past hour. Please try again later.',
+  not_found: 'This room does not exist. It has expired or has already been deleted.',
+  unauthorized: 'This personal link is not valid for this room.',
+  room_ended: 'The conversation has ended. This room is read-only.',
+  creator_only: 'Only the creator can end the conversation.',
+  invalid_data: 'Some information is invalid. Check your entries and try again.',
+  limit_exceeded: 'A size or quantity limit has been exceeded.',
+  invalid_attachment: 'An attachment is missing, belongs to someone else, has not finished uploading, or is already used in another message.',
+  upload_expired: 'This upload has expired or has already been used.',
+  invalid_signature: 'This download link is invalid or has expired.',
+  turnstile_failed: 'Could not verify that you are a person. Please try again.',
 };
 /** User-facing errors use local English messages; unknown codes use the supplied default. */
-export const textoError = (e: unknown, porDefecto = 'The operation could not be completed.') =>
-  e instanceof ErrorSala ? TEXTOS[e.codigo] ?? porDefecto : porDefecto;
+export const errorText = (e: unknown, fallback = 'The operation could not be completed.') =>
+  e instanceof RoomError ? TEXTS[e.code] ?? fallback : fallback;

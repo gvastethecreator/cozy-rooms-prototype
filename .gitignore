@@ -4,8 +4,8 @@ node_modules/
 dist/
 *.log
 
-# Capturas de revisión y builds autocontenidos (se regeneran)
-web/capturas/
-assets/personajes/capturas/
+# Review captures and self-contained builds (regenerated)
+web/captures/
+assets/characters/captures/
 design/sala-iso.html
 __pycache__/

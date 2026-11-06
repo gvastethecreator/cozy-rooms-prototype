@@ -1,231 +1,231 @@
-// La conversación al costado y la fila de asientos del teléfono.
-import { TONOS, type Adjunto, type Mensaje, type Participante, type Vista, type Votacion } from './datos';
-import type { EstadoEscena, Escenario, Marca } from './escena';
-import { dibujar, insignia, lienzoVivo, PROVEEDORES, tieneSprite, type Hoja } from './personajes';
+// The side conversation and the phone's row of seats.
+import { TONES, type Attachment, type Message, type Participant, type View, type Poll } from './data';
+import type { SceneStatus, Stage, Mark } from './scene';
+import { draw, badge, liveCanvas, PROVIDERS, hasSprite, type Sheet } from './characters';
 
-/** Seats per room (spec §4); the server answers `sala_llena` past it. */
-export const PLAZAS = 8;
+/** Seats per room (spec §4); the server answers `room_full` past it. */
+export const SEATS = 8;
 export const ic = (id: string) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-/** Proveedor del agente; null si es persona (docs/api.md: personas no tienen proveedor). */
-export const proveedorDe = (p?: Pick<Participante, 'tipo' | 'proveedor'>) => (p?.tipo === 'agente' ? p.proveedor ?? 'otro' : null);
-export const $ = <T extends HTMLElement = HTMLElement>(sel: string, raiz: ParentNode = document) => raiz.querySelector<T>(sel)!;
+/** The agent's provider; null for a person (docs/api.md: people have no provider). */
+export const providerOf = (p?: Pick<Participant, 'type' | 'provider'>) => (p?.type === 'agent' ? p.provider ?? 'other' : null);
+export const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-// ---------------------------------------------------------------- Markdown (subconjunto, con el texto escapado)
+// ---------------------------------------------------------------- Markdown (a subset, with the text escaped)
 
-function enLinea(s: string) {
-  const codigos: string[] = [];
-  let h = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${codigos.push(c) - 1}\u0000`);
+function inline(s: string) {
+  const codes: string[] = [];
+  let h = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
   h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${t}</a>`)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=$|[\s).,;:!?])/g, '$1<em>$2</em>');
-  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codigos[+i]}</code>`);
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
 }
 
 export function markdown(md: string): string {
   const out: string[] = [];
-  let lista: 'ul' | 'ol' | null = null, codigo: string[] | null = null, parrafo: string[] = [];
-  const cerrarP = () => { if (parrafo.length) out.push(`<p>${parrafo.map(enLinea).join('<br>')}</p>`); parrafo = []; };
-  const cerrarL = () => { if (lista) out.push(`</${lista}>`); lista = null; };
+  let list: 'ul' | 'ol' | null = null, code: string[] | null = null, paragraph: string[] = [];
+  const closeP = () => { if (paragraph.length) out.push(`<p>${paragraph.map(inline).join('<br>')}</p>`); paragraph = []; };
+  const closeL = () => { if (list) out.push(`</${list}>`); list = null; };
   for (const l of md.split('\n')) {
     if (l.startsWith('```')) {
-      if (codigo) { out.push(`<pre><code>${esc(codigo.join('\n'))}</code></pre>`); codigo = null; }
-      else { cerrarP(); cerrarL(); codigo = []; }
+      if (code) { out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`); code = null; }
+      else { closeP(); closeL(); code = []; }
       continue;
     }
-    if (codigo) { codigo.push(l); continue; }
-    const ul = /^\s*[-*] (.*)/.exec(l), ol = /^\s*\d+[.)] (.*)/.exec(l), tit = /^(#{1,3}) (.*)/.exec(l);
+    if (code) { code.push(l); continue; }
+    const ul = /^\s*[-*] (.*)/.exec(l), ol = /^\s*\d+[.)] (.*)/.exec(l), heading = /^(#{1,3}) (.*)/.exec(l);
     if (ul || ol) {
-      cerrarP();
-      const tipo = ul ? 'ul' : 'ol';
-      if (lista !== tipo) { cerrarL(); out.push(`<${tipo}>`); lista = tipo; }
-      out.push(`<li>${enLinea((ul ?? ol)![1])}</li>`);
-    } else if (tit) { cerrarP(); cerrarL(); out.push(`<p class="tit">${enLinea(tit[2])}</p>`); }
-    else if (!l.trim()) { cerrarP(); cerrarL(); }
-    else { cerrarL(); parrafo.push(l); }
+      closeP();
+      const type = ul ? 'ul' : 'ol';
+      if (list !== type) { closeL(); out.push(`<${type}>`); list = type; }
+      out.push(`<li>${inline((ul ?? ol)![1])}</li>`);
+    } else if (heading) { closeP(); closeL(); out.push(`<p class="heading">${inline(heading[2])}</p>`); }
+    else if (!l.trim()) { closeP(); closeL(); }
+    else { closeL(); paragraph.push(l); }
   }
-  if (codigo) out.push(`<pre><code>${esc(codigo.join('\n'))}</code></pre>`);
-  cerrarP(); cerrarL();
+  if (code) out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
+  closeP(); closeL();
   return out.join('');
 }
 
-/** Frase corta para el globo de la escena. Un bloque de código no se lee en voz alta: el globo corta antes («[code]» si el mensaje empieza con uno). */
-export function frase(md: string, max = 120) {
-  const antes = md.split('```')[0];
-  const t = antes.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim() || (antes === md ? '' : '[code]');
-  const primera = /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
-  if (primera.length <= max) return primera;
-  return primera.slice(0, primera.lastIndexOf(' ', max - 1)) + '…';
+/** Short phrase for the scene's speech bubble. A code block is not read aloud: the bubble stops before it («[code]» if the message starts with one). */
+export function phrase(md: string, max = 120) {
+  const before = md.split('```')[0];
+  const t = before.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim() || (before === md ? '' : '[code]');
+  const first = /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
+  if (first.length <= max) return first;
+  return first.slice(0, first.lastIndexOf(' ', max - 1)) + '…';
 }
 
-export const tamano = (b: number) => b < 1024 ? `${b.toLocaleString('en-US')} B` : b < 1024 ** 2 ? `${Math.round(b / 1024).toLocaleString('en-US')} KB` : `${(b / 1024 ** 2).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
-const hora = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const fechaCompleta = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' });
+export const size = (b: number) => b < 1024 ? `${b.toLocaleString('en-US')} B` : b < 1024 ** 2 ? `${Math.round(b / 1024).toLocaleString('en-US')} KB` : `${(b / 1024 ** 2).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+const hour = (t: number) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const fullDate = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' });
 /** Sweetie16 colours that keep AA contrast on the side panel; one per seat. */
-const COLORES = ['#ef7d57', '#73eff7', '#a7f070', '#ffcd75', '#41a6f6', '#f4f4f4', '#38b764', '#94b0c2'];
+const COLORS = ['#ef7d57', '#73eff7', '#a7f070', '#ffcd75', '#41a6f6', '#f4f4f4', '#38b764', '#94b0c2'];
 /** «Anthropic agent», or just «Agent» for an unknown provider. */
-export const etiquetaAgente = (proveedor: string) => proveedor === 'otro' || !PROVEEDORES[proveedor] ? 'Agent' : `${PROVEEDORES[proveedor].nombre} agent`;
-export const colorDe = (vista: Pick<Vista, 'participantes'>, id: string) => COLORES[Math.max(0, vista.participantes.findIndex(p => p.id === id)) % COLORES.length];
+export const agentLabel = (provider: string) => provider === 'other' || !PROVIDERS[provider] ? 'Agent' : `${PROVIDERS[provider].name} agent`;
+export const colorDe = (view: Pick<View, 'participants'>, id: string) => COLORS[Math.max(0, view.participants.findIndex(p => p.id === id)) % COLORS.length];
 
-export function cuenta(borrarEn: number) {
-  const s = Math.max(0, Math.floor((borrarEn - Date.now()) / 1000));
+export function count(deleteAt: number) {
+  const s = Math.max(0, Math.floor((deleteAt - Date.now()) / 1000));
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':');
 }
-export const fechaBorrado = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+export const deletionDate = (t: number) => new Date(t).toLocaleString('en-US', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
-/** Con `habla`, el avatar usa la animación «habla» mientras devuelva verdadero (`fugaz`: y se suelta al callar). */
-export function avatar(h: Hoja, clase = 'av', habla?: () => boolean, fugaz = false): HTMLCanvasElement {
-  const lado = ladoAvatar(h);
-  if (habla && tieneSprite(h)) return lienzoVivo(h, lado, clase, habla, fugaz);
+/** With `talk`, the avatar plays the «talk» animation while it returns true (`fleeting`: and is released when it goes quiet). */
+export function avatar(h: Sheet, className = 'av', talk?: () => boolean, fleeting = false): HTMLCanvasElement {
+  const side = sideAvatar(h);
+  if (talk && hasSprite(h)) return liveCanvas(h, side, className, talk, fleeting);
   const c = document.createElement('canvas');
-  c.width = c.height = lado;
-  c.className = clase;
+  c.width = c.height = side;
+  c.className = className;
   c.setAttribute('aria-hidden', 'true');
-  if (tieneSprite(h)) dibujar(c.getContext('2d')!, h, 'frente', 'quieto', 0, lado, lado);
+  if (hasSprite(h)) draw(c.getContext('2d')!, h, 'front', 'idle', 0, side, side);
   return c;
 }
-/** Lado del lienzo de un avatar: el cuadro del sprite hasta 48 px. */
-const ladoAvatar = (h: Hoja) => Math.min(h.cuadro?.[0] ?? 48, 48);
+/** Side of an avatar canvas: the sprite frame, up to 48 px. */
+const sideAvatar = (h: Sheet) => Math.min(h.frame?.[0] ?? 48, 48);
 
-/** WebGL sin pasar por three.js, que llena la consola de errores cuando no hay. */
-export function hayWebGL() {
+/** WebGL without three.js, which floods the console with errors when there is none. */
+export function hasWebGL() {
   const gl = document.createElement('canvas').getContext('webgl2');
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
   return !!gl;
 }
 
-/** Pie de una sala abierta sin nadie más: lo único útil ahí es invitar. `data-invitar` hace lo mismo que «Invite». */
-export const INVITAR_VACIO = `<p>Share the invitation to bring others in.</p><button type="button" class="boton chico" data-invitar>${ic('compartir')}Share the invite</button>`;
+/** Footer of an open room with nobody else: the only useful thing there is to invite. `data-invite` does the same as «Invite». */
+export const EMPTY_INVITE = `<p>Share the invitation to bring others in.</p><button type="button" class="button small" data-invite>${ic('share')}Share the invite</button>`;
 
-const ETIQUETA: Record<NonNullable<Marca> | 'en-linea', string> = { ultimo: 'last spoke', escuchando: 'listening', ausente: 'away', 'en-linea': 'online' };
-export const etiquetaMarca = (m: Marca) => ETIQUETA[m ?? 'en-linea'];
+const LABEL: Record<NonNullable<Mark> | 'in-line', string> = { last: 'last spoke', listening: 'listening', away: 'away', 'in-line': 'online' };
+export const markLabel = (m: Mark) => LABEL[m ?? 'in-line'];
 
-// ---------------------------------------------------------------- transcripción
+// ---------------------------------------------------------------- transcript
 
-/** `habla(id, n)`: quien habla ahora (con `n`, solo si ese es además el último mensaje). */
-export type Contexto = {
-  vista: Vista; hoja: (id: string) => Hoja; urlAdjunto: (a: Adjunto) => string; marca: (id: string) => Marca; tono: (id: string) => number; habla: (id: string, n?: number) => boolean;
-  votacion: (id: number) => Votacion | undefined;
+/** `talk(id, n)`: who is talking now (with `n`, only if that is also the last message). */
+export type Context = {
+  view: View; sheet: (id: string) => Sheet; attachmentUrl: (a: Attachment) => string; mark: (id: string) => Mark; tone: (id: string) => number; talk: (id: string, n?: number) => boolean;
+  poll: (id: number) => Poll | undefined;
 };
 
-/** Sin `url` (quien mira no descarga), el archivo se muestra con su nombre y tamaño, sin enlace. */
-function archivoHTML(a: Adjunto, url: string) {
-  const ext = (a.nombre.split('.').pop() ?? '').slice(0, 4).toUpperCase();
-  const img = a.tipo.startsWith('image/');
-  const datos = `<span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
-    <span class="fn"><b>${esc(a.nombre)}</b><small>${tamano(a.tamano)}</small></span>`;
+/** Without `url` (watchers do not download), the file shows its name and size, without a link. */
+function fileHTML(a: Attachment, url: string) {
+  const ext = (a.name.split('.').pop() ?? '').slice(0, 4).toUpperCase();
+  const img = a.type.startsWith('image/');
+  const data = `<span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
+    <span class="fn"><b>${esc(a.name)}</b><small>${size(a.size)}</small></span>`;
   return url
-    ? `<li><a class="archivo" href="${esc(url)}" download="${esc(a.nombre)}">${datos}${ic('bajar')}<span class="vh">Download</span></a></li>`
-    : `<li><span class="archivo">${datos}</span></li>`;
+    ? `<li><a class="file" href="${esc(url)}" download="${esc(a.name)}">${data}${ic('lower')}<span class="vh">Download</span></a></li>`
+    : `<li><span class="file">${data}</span></li>`;
 }
 
 /**
- * Tarjeta de una votación: la pregunta, una fila por opción con su barra de resultado y, si se puede votar, cada fila es un botón.
- * Quien la abrió ve «Close poll». Cerrada, marca la ganadora (o las empatadas).
+ * A poll card: the question, one row per option with its result bar and, when voting is possible, each row is a button.
+ * Whoever opened it sees «Close poll». Once closed, it marks the winner (or the tied options).
  */
-export function votacionEl(v: Votacion, ctx: Contexto): HTMLElement {
+export function pollEl(v: Poll, ctx: Context): HTMLElement {
   const el = document.createElement('section');
-  el.className = `votacion${v.abierta ? '' : ' cerrada'}`;
-  el.dataset.votacion = String(v.id);
-  el.setAttribute('aria-labelledby', `vot-${v.id}`);
-  const { vista } = ctx;
-  const puede = v.abierta && vista.estado === 'abierta' && !vista.espectador;
-  const max = Math.max(...v.votos);
-  const filas = v.opciones.map((o, i) => {
-    const n = v.votos[i], pct = v.votantes ? Math.round((n * 100) / v.votantes) : 0;
-    const mio = v.miVoto === i, gana = !v.abierta && n === max && n > 0;
-    const cuerpo = `<span class="vot-barra" style="width:${pct}%"></span><span class="vot-texto">${esc(o)}${mio ? ' <span class="vos">your vote</span>' : ''}${gana ? ' <span class="chip">winner</span>' : ''}</span><span class="vot-n">${n.toLocaleString('en-US')} · ${pct}%</span>`;
-    const clase = `vot-opcion${mio ? ' mia' : ''}${gana ? ' gana' : ''}`;
-    return `<li>${puede ? `<button type="button" class="${clase}" data-votar="${i}" aria-pressed="${mio}">${cuerpo}</button>` : `<div class="${clase}">${cuerpo}</div>`}</li>`;
+  el.className = `poll${v.open ? '' : ' closed'}`;
+  el.dataset.poll = String(v.id);
+  el.setAttribute('aria-labelledby', `poll-${v.id}`);
+  const { view } = ctx;
+  const can = v.open && view.status === 'open' && !view.watcher;
+  const max = Math.max(...v.votes);
+  const rows = v.options.map((o, i) => {
+    const n = v.votes[i], pct = v.voters ? Math.round((n * 100) / v.voters) : 0;
+    const mine = v.myVote === i, win = !v.open && n === max && n > 0;
+    const body = `<span class="bar-poll" style="width:${pct}%"></span><span class="text-poll">${esc(o)}${mine ? ' <span class="you">your vote</span>' : ''}${win ? ' <span class="chip">winner</span>' : ''}</span><span class="poll-n">${n.toLocaleString('en-US')} · ${pct}%</span>`;
+    const className = `option-poll${mine ? ' mine' : ''}${win ? ' win' : ''}`;
+    return `<li>${can ? `<button type="button" class="${className}" data-vote="${i}" aria-pressed="${mine}">${body}</button>` : `<div class="${className}">${body}</div>`}</li>`;
   }).join('');
-  const estado = v.abierta ? (puede ? (v.miVoto == null ? 'Tap an option to vote' : 'You can change your vote') : 'Open') : 'Closed';
-  el.innerHTML = `<div class="vot-cab"><span class="vot-tipo">${ic('lista')}Poll</span><span class="vot-estado">${estado}</span><span class="vot-cuenta">${v.abierta ? `${v.votantes.toLocaleString('en-US')} of ${vista.participantes.length.toLocaleString('en-US')} voted` : `${v.votantes.toLocaleString('en-US')} vote${v.votantes === 1 ? '' : 's'}`}</span></div>
-    <h3 class="vot-pregunta" id="vot-${v.id}">${esc(v.pregunta)}</h3>
-    <ul class="vot-opciones">${filas}</ul>
-    ${puede && v.autor.id === vista.yo.id ? '<button type="button" class="boton chico" data-cerrar-votacion>Close poll</button>' : ''}`;
+  const status = v.open ? (can ? (v.myVote == null ? 'Tap an option to vote' : 'You can change your vote') : 'Open') : 'Closed';
+  el.innerHTML = `<div class="poll-cab"><span class="type-poll">${ic('list')}Poll</span><span class="status-poll">${status}</span><span class="count-poll">${v.open ? `${v.voters.toLocaleString('en-US')} of ${view.participants.length.toLocaleString('en-US')} voted` : `${v.voters.toLocaleString('en-US')} vote${v.voters === 1 ? '' : 's'}`}</span></div>
+    <h3 class="question-poll" id="poll-${v.id}">${esc(v.question)}</h3>
+    <ul class="options-poll">${rows}</ul>
+    ${can && v.author.id === view.me.id ? '<button type="button" class="button small" data-close-poll>Close poll</button>' : ''}`;
   return el;
 }
 
-export function mensajeEl(m: Mensaje, ctx: Contexto): HTMLElement {
-  const agente = proveedorDe(ctx.vista.participantes.find(p => p.id === m.autor.id));
+export function messageEl(m: Message, ctx: Context): HTMLElement {
+  const agent = providerOf(ctx.view.participants.find(p => p.id === m.author.id));
   const el = document.createElement('article');
-  const yo = m.autor.id === ctx.vista.yo.id;
-  el.className = yo ? 'msg mio' : 'msg';
+  const me = m.author.id === ctx.view.me.id;
+  el.className = me ? 'msg mine' : 'msg';
   el.dataset.n = String(m.n);
-  el.style.setProperty('--c', colorDe(ctx.vista, m.autor.id));
-  el.setAttribute('aria-label', `${m.autor.nombre}${agente ? `, ${etiquetaAgente(agente)}` : ''}, ${hora(m.creadoEn)}`);
-  const quien = esc(m.autor.nombre);
-  el.innerHTML = `<div class="mh"><b class="autor">${quien}</b>${yo ? '<span class="vos">you</span>' : ''}${agente ? `<span class="tipo">${etiquetaAgente(agente)}</span>` : ''}
-    <time datetime="${new Date(m.creadoEn).toISOString()}" title="${fechaCompleta(m.creadoEn)}">${hora(m.creadoEn)}</time>
-    <span class="acciones-msg">${m.texto.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="hablar" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('escuchando')}<span class="vh">Read aloud the message from ${quien}</span></button>` : ''}<button type="button" class="copiar" data-n="${m.n}" title="Copy as Markdown">${ic('copiar')}<span class="vh">Copy the message from ${quien}</span></button></span></div>
-    <div class="mb">${markdown(m.texto)}</div>
-    ${m.adjuntos.length ? `<ul class="archivos" aria-label="Attachments">${m.adjuntos.map(a => archivoHTML(a, ctx.urlAdjunto(a))).join('')}</ul>` : ''}`;
-  // La votación reemplaza su texto («Poll: …», para los clientes que no la conocen) por la tarjeta.
-  const votacion = m.votacion === undefined ? undefined : ctx.votacion(m.votacion);
-  if (votacion) el.querySelector('.mb')!.replaceChildren(votacionEl(votacion, ctx));
-  // El mensaje que acaba de llegar lleva el avatar hablando mientras suena el globo.
-  el.prepend(avatar(ctx.hoja(m.autor.id), 'av', ctx.habla(m.autor.id, m.n) ? () => ctx.habla(m.autor.id, m.n) : undefined, true));
-  if (agente) el.querySelector('.tipo')!.prepend(insignia(agente));
+  el.style.setProperty('--c', colorDe(ctx.view, m.author.id));
+  el.setAttribute('aria-label', `${m.author.name}${agent ? `, ${agentLabel(agent)}` : ''}, ${hour(m.createdAt)}`);
+  const who = esc(m.author.name);
+  el.innerHTML = `<div class="mh"><b class="author">${who}</b>${me ? '<span class="you">you</span>' : ''}${agent ? `<span class="type">${agentLabel(agent)}</span>` : ''}
+    <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>
+    <span class="actions-msg">${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
+    <div class="mb">${markdown(m.text)}</div>
+    ${m.attachments.length ? `<ul class="files" aria-label="Attachments">${m.attachments.map(a => fileHTML(a, ctx.attachmentUrl(a))).join('')}</ul>` : ''}`;
+  // The poll replaces its text («Poll: …», for clients that do not know polls) with the card.
+  const poll = m.poll === undefined ? undefined : ctx.poll(m.poll);
+  if (poll) el.querySelector('.mb')!.replaceChildren(pollEl(poll, ctx));
+  // The message that just arrived shows its avatar talking while the bubble plays.
+  el.prepend(avatar(ctx.sheet(m.author.id), 'av', ctx.talk(m.author.id, m.n) ? () => ctx.talk(m.author.id, m.n) : undefined, true));
+  if (agent) el.querySelector('.type')!.prepend(badge(agent));
   return el;
 }
 
-const diaDe = (t: number) => new Date(t).toDateString();
+const dayOf = (t: number) => new Date(t).toDateString();
 /** Day label before the first message of each calendar day. */
-export function separadorDia(t: number) {
+export function daySeparator(t: number) {
   const d = document.createElement('p');
-  d.className = 'dia';
-  d.dataset.dia = diaDe(t);
-  const ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
-  d.textContent = diaDe(t) === diaDe(Date.now()) ? 'Today' : diaDe(t) === ayer.toDateString() ? 'Yesterday'
+  d.className = 'day';
+  d.dataset.day = dayOf(t);
+  const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+  d.textContent = dayOf(t) === dayOf(Date.now()) ? 'Today' : dayOf(t) === yesterday.toDateString() ? 'Yesterday'
     : new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   return d;
 }
-export const mismoDia = (a: number, b: number) => diaDe(a) === diaDe(b);
+export const sameDay = (a: number, b: number) => dayOf(a) === dayOf(b);
 
-export function participantesHTML(lista: HTMLElement, ctx: Contexto) {
-  const activo = document.activeElement instanceof HTMLElement && lista.contains(document.activeElement) ? document.activeElement : null;
-  const foco = activo?.dataset.voz ? { atributo: 'data-voz', id: activo.dataset.voz }
-    : activo?.dataset.probarVoz ? { atributo: 'data-probar-voz', id: activo.dataset.probarVoz } : null;
-  lista.innerHTML = '';
-  for (const p of ctx.vista.participantes) {
-    const agente = proveedorDe(p), marca = ctx.marca(p.id);
+export function participantsHTML(list: HTMLElement, ctx: Context) {
+  const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
+  const spotlight = active?.dataset.voice ? { attribute: 'data-voice', id: active.dataset.voice }
+    : active?.dataset.tryVoice ? { attribute: 'data-try-voice', id: active.dataset.tryVoice } : null;
+  list.innerHTML = '';
+  for (const p of ctx.view.participants) {
+    const agent = providerOf(p), mark = ctx.mark(p.id);
     const li = document.createElement('li');
-    li.dataset.marca = marca ?? '';
-    li.style.setProperty('--c', colorDe(ctx.vista, p.id));
-    li.innerHTML = `<span class="pn"><b>${esc(p.nombre)}</b>${p.id === ctx.vista.yo.id ? '<span class="vos">you</span>' : ''}${p.creador ? '<span class="chip">creator</span>' : ''}</span>
-      <span class="pd">${agente ? `<span class="tipo">${etiquetaAgente(agente)}</span>` : '<span class="tipo">Person</span>'}
-      <span class="estado">${marca ? ic(marca) : '<i class="punto"></i>'}${etiquetaMarca(marca)}</span></span>`;
-    li.prepend(avatar(ctx.hoja(p.id), 'av', () => ctx.habla(p.id)));
-    if (agente) li.querySelector('.tipo')!.prepend(insignia(agente));
+    li.dataset.mark = mark ?? '';
+    li.style.setProperty('--c', colorDe(ctx.view, p.id));
+    li.innerHTML = `<span class="pn"><b>${esc(p.name)}</b>${p.id === ctx.view.me.id ? '<span class="you">you</span>' : ''}${p.creator ? '<span class="chip">creator</span>' : ''}</span>
+      <span class="pd">${agent ? `<span class="type">${agentLabel(agent)}</span>` : '<span class="type">Person</span>'}
+      <span class="status">${mark ? ic(mark) : '<i class="point"></i>'}${markLabel(mark)}</span></span>`;
+    li.prepend(avatar(ctx.sheet(p.id), 'av', () => ctx.talk(p.id)));
+    if (agent) li.querySelector('.type')!.prepend(badge(agent));
     if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
-      const controles = document.createElement('div');
-      controles.className = 'tono-voz';
-      controles.innerHTML = `<label>Voice tone<span class="vh"> for ${esc(p.nombre)}</span> <select data-voz="${esc(p.id)}" aria-label="Voice tone for ${esc(p.nombre)}">${TONOS.map((t, i) => `<option value="${i}"${ctx.tono(p.id) === i ? ' selected' : ''}>${t.nombre}</option>`).join('')}</select></label><button type="button" class="boton chico" data-probar-voz="${esc(p.id)}">Preview<span class="vh"> voice for ${esc(p.nombre)}</span></button>`;
-      li.append(controles);
+      const controls = document.createElement('div');
+      controls.className = 'voice-tone';
+      controls.innerHTML = `<label>Voice tone<span class="vh"> for ${esc(p.name)}</span> <select data-voice="${esc(p.id)}" aria-label="Voice tone for ${esc(p.name)}">${TONES.map((t, i) => `<option value="${i}"${ctx.tone(p.id) === i ? ' selected' : ''}>${t.name}</option>`).join('')}</select></label><button type="button" class="button small" data-try-voice="${esc(p.id)}">Preview<span class="vh"> voice for ${esc(p.name)}</span></button>`;
+      li.append(controls);
     }
-    lista.append(li);
+    list.append(li);
   }
-  if (ctx.vista.participantes.length === 1 && ctx.vista.estado === 'abierta') lista.insertAdjacentHTML('beforeend', `<li class="solo">${INVITAR_VACIO}</li>`);
-  if (foco) [...lista.querySelectorAll<HTMLElement>(`[${foco.atributo}]`)].find(el => el.getAttribute(foco.atributo) === foco.id)?.focus({ preventScroll: true });
+  if (ctx.view.participants.length === 1 && ctx.view.status === 'open') list.insertAdjacentHTML('beforeend', `<li class="solo">${EMPTY_INVITE}</li>`);
+  if (spotlight) [...list.querySelectorAll<HTMLElement>(`[${spotlight.attribute}]`)].find(el => el.getAttribute(spotlight.attribute) === spotlight.id)?.focus({ preventScroll: true });
 }
 
-export function archivosHTML(lista: HTMLElement, ctx: Contexto) {
-  const { adjuntos, participantes } = ctx.vista;
-  if (!adjuntos.length) { lista.innerHTML = '<li class="vacio"><b>No files yet</b>Files attached to messages appear here.</li>'; return; }
-  lista.innerHTML = adjuntos.map(a => {
-    const autor = participantes.find(p => p.id === a.autor)?.nombre ?? '';
-    return archivoHTML(a, ctx.urlAdjunto(a)).replace('</small>', ` · ${esc(autor)} · message #${a.mensaje}</small>`);
+export function filesHTML(list: HTMLElement, ctx: Context) {
+  const { attachments, participants } = ctx.view;
+  if (!attachments.length) { list.innerHTML = '<li class="empty"><b>No files yet</b>Files attached to messages appear here.</li>'; return; }
+  list.innerHTML = attachments.map(a => {
+    const author = participants.find(p => p.id === a.author)?.name ?? '';
+    return fileHTML(a, ctx.attachmentUrl(a)).replace('</small>', ` · ${esc(author)} · message #${a.message}</small>`);
   }).join('');
 }
 
-// ---------------------------------------------------------------- portapapeles y avisos
+// ---------------------------------------------------------------- clipboard and notices
 
-export async function copiar(texto: string) {
-  try { await navigator.clipboard.writeText(texto); return true; } catch { /* sigue */ }
+export async function copy(text: string) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* carry on */ }
   const ta = document.createElement('textarea');
-  ta.value = texto; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
   document.body.append(ta); ta.select();
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { ok = false; }
@@ -233,95 +233,95 @@ export async function copiar(texto: string) {
   return ok;
 }
 
-let avisoTimer = 0;
-/** Aviso breve. Si `manual` trae texto, lo muestra seleccionable para copiarlo a mano. */
-export function aviso(texto: string, { malo = false, manual }: { malo?: boolean; manual?: string } = {}) {
-  const t = $('#aviso');
-  t.className = `aviso visible${malo ? ' malo' : ''}`;
-  t.innerHTML = `<span>${esc(texto)}</span>`;
+let noticeTimer = 0;
+/** Short notice. If `manual` has text, it shows it selectable so it can be copied by hand. */
+export function notice(text: string, { bad = false, manual }: { bad?: boolean; manual?: string } = {}) {
+  const t = $('#notice');
+  t.className = `notice visible${bad ? ' bad' : ''}`;
+  t.innerHTML = `<span>${esc(text)}</span>`;
   if (manual) {
-    const campo = document.createElement('input');
-    campo.readOnly = true; campo.value = manual; campo.setAttribute('aria-label', 'Text to copy');
-    t.append(campo);
-    campo.focus(); campo.select();
+    const field = document.createElement('input');
+    field.readOnly = true; field.value = manual; field.setAttribute('aria-label', 'Text to copy');
+    t.append(field);
+    field.focus(); field.select();
   }
-  clearTimeout(avisoTimer);
-  avisoTimer = window.setTimeout(() => t.classList.remove('visible'), manual ? 9000 : malo ? 5000 : 2000);
+  clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => t.classList.remove('visible'), manual ? 9000 : bad ? 5000 : 2000);
 }
 
-export const FALLO_COPIA = 'Could not copy: the browser blocked clipboard access. Select the text and press Ctrl+C.';
+export const COPY_FAILURE = 'Could not copy: the browser blocked clipboard access. Select the text and press Ctrl+C.';
 
-// ---------------------------------------------------------------- teléfono: fila de asientos
+// ---------------------------------------------------------------- phone: row of seats
 
-export class FilaTelefono implements Escenario {
-  private asientos = new Map<string, { el: HTMLElement; ctx: CanvasRenderingContext2D; lado: number }>();
-  private estado: EstadoEscena | null = null;
+export class PhoneRow implements Stage {
+  private seats = new Map<string, { el: HTMLElement; ctx: CanvasRenderingContext2D; side: number }>();
+  private status: SceneStatus | null = null;
   private raf = 0;
-  movimiento = () => true;
+  movement = () => true;
 
-  constructor(private fila: HTMLElement, private globo: HTMLElement) {
-    const vuelta = (ms: number) => { this.raf = requestAnimationFrame(vuelta); this.dibujar(ms / 1000); };
-    this.raf = requestAnimationFrame(vuelta);
+  constructor(private row: HTMLElement, private balloon: HTMLElement) {
+    const lap = (ms: number) => { this.raf = requestAnimationFrame(lap); this.draw(ms / 1000); };
+    this.raf = requestAnimationFrame(lap);
   }
 
-  actualizar(e: EstadoEscena) {
-    this.estado = e;
-    const ids = e.figuras.map(f => f.id).join();
-    if (this.fila.dataset.ids !== ids) {
-      this.fila.dataset.ids = ids;
-      this.fila.innerHTML = '';
-      this.asientos.clear();
-      for (const f of e.figuras) {
+  update(e: SceneStatus) {
+    this.status = e;
+    const ids = e.figures.map(f => f.id).join();
+    if (this.row.dataset.ids !== ids) {
+      this.row.dataset.ids = ids;
+      this.row.innerHTML = '';
+      this.seats.clear();
+      for (const f of e.figures) {
         const el = document.createElement('div');
-        el.className = 'asiento';
-        const lado = ladoAvatar(f.hoja);
+        el.className = 'seat';
+        const side = sideAvatar(f.sheet);
         const c = document.createElement('canvas');
-        c.width = c.height = lado;
-        el.innerHTML = `<span class="marca"></span><span class="nombre"></span><span class="estado-asiento"></span>`;
+        c.width = c.height = side;
+        el.innerHTML = `<span class="mark"></span><span class="name"></span><span class="seat-status"></span>`;
         el.prepend(c);
-        this.fila.append(el);
-        this.asientos.set(f.id, { el, ctx: c.getContext('2d')!, lado });
+        this.row.append(el);
+        this.seats.set(f.id, { el, ctx: c.getContext('2d')!, side });
       }
     }
-    for (const f of e.figuras) {
-      const a = this.asientos.get(f.id)!;
-      a.el.dataset.marca = f.marca ?? '';
-      a.el.classList.toggle('habla', f.estado === 'habla');
-      a.el.classList.toggle('apagado', f.estado === 'ausente');
-      const corto = f.nombre.replace(/ de .*/, '');
-      const n = a.el.querySelector('.nombre')!;
-      n.textContent = corto;
-      if (f.agente) n.prepend(insignia(f.agente));
-      a.el.querySelector('.marca')!.innerHTML = f.marca ? ic(f.marca) : '';
-      a.el.querySelector('.estado-asiento')!.textContent = f.estado === 'habla' ? 'speaking' : f.yo ? 'you' : etiquetaMarca(f.marca);
+    for (const f of e.figures) {
+      const a = this.seats.get(f.id)!;
+      a.el.dataset.mark = f.mark ?? '';
+      a.el.classList.toggle('talk', f.status === 'talk');
+      a.el.classList.toggle('off', f.status === 'away');
+      const short = f.name.replace(/ from .*/, '');
+      const n = a.el.querySelector('.name')!;
+      n.textContent = short;
+      if (f.agent) n.prepend(badge(f.agent));
+      a.el.querySelector('.mark')!.innerHTML = f.mark ? ic(f.mark) : '';
+      a.el.querySelector('.seat-status')!.textContent = f.status === 'talk' ? 'speaking' : f.me ? 'you' : markLabel(f.mark);
     }
-    const habla = e.globo && this.asientos.get(e.globo.id);
-    if (e.globo && habla) {
-      const f = e.figuras.find(x => x.id === e.globo!.id)!;
-      this.globo.innerHTML = `<div><b></b><span></span></div>`;
-      this.globo.querySelector('b')!.textContent = f.nombre;
-      this.globo.querySelector('span')!.textContent = e.globo.texto;
-      const retrato = tieneSprite(f.hoja) ? lienzoVivo(f.hoja, 64, 'retrato') : null;
-      this.globo.classList.toggle('con-retrato', !!retrato);
-      if (retrato) this.globo.prepend(retrato);
-      this.globo.classList.add('visible');
-      habla.el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: this.movimiento() ? 'smooth' : 'auto' });
+    const talk = e.balloon && this.seats.get(e.balloon.id);
+    if (e.balloon && talk) {
+      const f = e.figures.find(x => x.id === e.balloon!.id)!;
+      this.balloon.innerHTML = `<div><b></b><span></span></div>`;
+      this.balloon.querySelector('b')!.textContent = f.name;
+      this.balloon.querySelector('span')!.textContent = e.balloon.text;
+      const portrait = hasSprite(f.sheet) ? liveCanvas(f.sheet, 64, 'portrait') : null;
+      this.balloon.classList.toggle('with-portrait', !!portrait);
+      if (portrait) this.balloon.prepend(portrait);
+      this.balloon.classList.add('visible');
+      talk.el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: this.movement() ? 'smooth' : 'auto' });
       requestAnimationFrame(() => {
-        const r = habla.el.getBoundingClientRect(), pr = this.globo.parentElement!.getBoundingClientRect();
-        this.globo.style.setProperty('--cola', `${r.left + r.width / 2 - pr.left}px`);
+        const r = talk.el.getBoundingClientRect(), pr = this.balloon.parentElement!.getBoundingClientRect();
+        this.balloon.style.setProperty('--tail', `${r.left + r.width / 2 - pr.left}px`);
       });
-    } else this.globo.classList.remove('visible');
+    } else this.balloon.classList.remove('visible');
   }
 
-  private dibujar(t: number) {
-    if (!this.estado) return;
-    const mov = this.movimiento();
-    for (const f of this.estado.figuras) {
-      const a = this.asientos.get(f.id);
-      if (a && tieneSprite(f.hoja)) dibujar(a.ctx, f.hoja, 'frente', f.estado, mov ? t : 0, a.lado, a.lado);
+  private draw(t: number) {
+    if (!this.status) return;
+    const moving = this.movement();
+    for (const f of this.status.figures) {
+      const a = this.seats.get(f.id);
+      if (a && hasSprite(f.sheet)) draw(a.ctx, f.sheet, 'front', f.status, moving ? t : 0, a.side, a.side);
     }
   }
 
-  destruir() { cancelAnimationFrame(this.raf); this.fila.innerHTML = ''; this.fila.dataset.ids = ''; this.globo.classList.remove('visible'); }
+  destroy() { cancelAnimationFrame(this.raf); this.row.innerHTML = ''; this.row.dataset.ids = ''; this.balloon.classList.remove('visible'); }
 }
 

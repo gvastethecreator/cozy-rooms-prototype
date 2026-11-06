@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { CRTShader } from './crt-shader-boss';
-import { CRT_INICIAL, type AjustesCRT } from './ajustes-crt';
+import { INITIAL_CRT, type CrtSettings } from './crt-settings';
 
 export { CRTShader } from './crt-shader-boss';
 
 // The complete Shader Boss pass consumes one opaque, nearest-filtered low-resolution
 // picture. Output resolution and media dimensions belong to the renderer.
-export function crearMaterialCRT(textura: THREE.Texture) {
+export function createCrtMaterial(texture: THREE.Texture) {
   const uniforms: Record<string, THREE.IUniform> = THREE.UniformsUtils.clone(CRTShader.uniforms);
-  uniforms.tDiffuse.value = textura;
+  uniforms.tDiffuse.value = texture;
   uniforms.uDisplayScale = { value: 1 };
   uniforms.maskScaleLock.value = 1;
   uniforms.macroZoom.value = 1;
@@ -20,87 +20,87 @@ export function crearMaterialCRT(textura: THREE.Texture) {
     uniforms, vertexShader: CRTShader.vertexShader, fragmentShader: CRTShader.fragmentShader,
     depthTest: false, depthWrite: false, toneMapped: false,
   });
-  aplicarCRT(material, CRT_INICIAL);
+  applyCRT(material, INITIAL_CRT);
   return material;
 }
 
-const MAPEO_CRT: Partial<Record<keyof AjustesCRT, string>> = {
-  opacidad: "uCrtOpacity",
-  brillo: "uCrtBrightness",
-  contraste: "uCrtContrast",
-  saturacion: "uCrtSaturation",
-  tipoMascara: "maskType",
-  fuerzaMascara: "maskStrength",
-  mascara: "uCrtMask",
-  lineas: "uCrtScanline",
-  espaciadoLineas: "scanlineSpacing",
-  radioHaz: "beamRadius",
-  caidaHaz: "beamFalloff",
-  expansionHaz: "beamSpread",
-  exposicionHaz: "beamExposure",
-  frecuenciaHaz: "scanRate",
-  persistencia: "uCrtPhosphorPersistence",
-  curvatura: "uCrtWarp",
-  vineta: "uCrtVignette",
+const CRT_MAPPING: Partial<Record<keyof CrtSettings, string>> = {
+  opacity: "uCrtOpacity",
+  shine: "uCrtBrightness",
+  contrast: "uCrtContrast",
+  saturation: "uCrtSaturation",
+  maskType: "maskType",
+  maskStrength: "maskStrength",
+  mask: "uCrtMask",
+  lines: "uCrtScanline",
+  lineSpacing: "scanlineSpacing",
+  beamRadius: "beamRadius",
+  beamFalloff: "beamFalloff",
+  beamExpansion: "beamSpread",
+  beamExposure: "beamExposure",
+  beamFrequency: "scanRate",
+  persistence: "uCrtPhosphorPersistence",
+  curvature: "uCrtWarp",
+  vignette: "uCrtVignette",
   color: "uCrtChromaticAberration",
-  resplandor: "uCrtHalation",
-  emision: "uCrtEmissionStrength",
-  suavidadBorde: "edgeSoftness",
-  ruido: "uCrtNoise",
-  parpadeo: "uCrtFlicker",
-  temblor: "uCrtJitter",
-  arrastreColor: "uCrtDotCrawl",
-  velocidad: "motionSpeed",
-  fase: "motionPhase",
-  semilla: "motionSeed",
-  barrido: "beamRoll",
-  respiracion: "phosphorBreath",
-  velocidadLineas: "scanlineSpeed",
-  estela: "phosphorMotionBlur",
-  anchoRanura: "slotWidth",
-  radioPunto: "dotRadius",
-  matrizNegra: "blackMatrix",
-  negroEntreFosforos: "maskNegativeSpaceBlackness",
-  separacion: "maskGap",
-  suavidadPunto: "dotSoftness",
-  rellenoX: "slotDutyX",
-  rellenoY: "slotDutyY",
-  suavizadoFosforo: "phosphorFeather",
-  tinteFosforo: "phosphorTint",
-  redondez: "phosphorRoundness",
-  aspecto: "phosphorAspect",
-  convergencia: "convergence",
-  enfoque: "beamFocus",
+  glow: "uCrtHalation",
+  emission: "uCrtEmissionStrength",
+  edgeSoftness: "edgeSoftness",
+  noise: "uCrtNoise",
+  blink: "uCrtFlicker",
+  tremble: "uCrtJitter",
+  dragColor: "uCrtDotCrawl",
+  speed: "motionSpeed",
+  phase: "motionPhase",
+  seed: "motionSeed",
+  sweep: "beamRoll",
+  breathing: "phosphorBreath",
+  lineSpeed: "scanlineSpeed",
+  trail: "phosphorMotionBlur",
+  slotWidth: "slotWidth",
+  pointRadius: "dotRadius",
+  blackMatrix: "blackMatrix",
+  blackBetweenPhosphors: "maskNegativeSpaceBlackness",
+  separation: "maskGap",
+  pointSoftness: "dotSoftness",
+  fillX: "slotDutyX",
+  fillY: "slotDutyY",
+  phosphorSmoothing: "phosphorFeather",
+  phosphorTint: "phosphorTint",
+  roundness: "phosphorRoundness",
+  appearance: "phosphorAspect",
+  convergence: "convergence",
+  focus: "beamFocus",
   cable: "supportWire",
-  grano: "phosphorGrain",
-  faseTriada: "triadPhase",
-  desfaseFilas: "columnBrickShift",
+  grain: "phosphorGrain",
+  triadPhase: "triadPhase",
+  rowsOffset: "columnBrickShift",
   moire: "moireStrength",
   colorMoire: "moireChroma",
-  suavidadMoire: "moireFeather",
-  umbralMoire: "moireThreshold",
+  moireSoftness: "moireFeather",
+  moireThreshold: "moireThreshold",
 };
 
-export function aplicarCRT(material: THREE.ShaderMaterial, a: AjustesCRT) {
+export function applyCRT(material: THREE.ShaderMaterial, a: CrtSettings) {
   const u = material.uniforms;
-  for (const [clave, uniforme] of Object.entries(MAPEO_CRT)) {
-    u[uniforme].value = a[clave as keyof AjustesCRT];
+  for (const [key, uniform] of Object.entries(CRT_MAPPING)) {
+    u[uniform].value = a[key as keyof CrtSettings];
   }
   const dpr = Math.max(0.0001, Number(u.uDisplayScale.value));
-  u.maskPitch.value = a.tamanoMascara * dpr;
-  u.scanlineSpacing.value = a.espaciadoLineas / dpr;
+  u.maskPitch.value = a.maskSize * dpr;
+  u.scanlineSpacing.value = a.lineSpacing / dpr;
   // Overall strength scales the tube effects without ever mixing in an HD source.
-  for (const nombre of ['uCrtWarp', 'uCrtScanline', 'uCrtMask', 'uCrtNoise', 'uCrtVignette', 'uCrtChromaticAberration', 'uCrtPhosphorPersistence', 'uCrtFlicker', 'uCrtJitter', 'uCrtHalation', 'uCrtDotCrawl', 'uCrtEmissionStrength', 'moireStrength']) {
-    u[nombre].value *= a.intensidad;
+  for (const name of ['uCrtWarp', 'uCrtScanline', 'uCrtMask', 'uCrtNoise', 'uCrtVignette', 'uCrtChromaticAberration', 'uCrtPhosphorPersistence', 'uCrtFlicker', 'uCrtJitter', 'uCrtHalation', 'uCrtDotCrawl', 'uCrtEmissionStrength', 'moireStrength']) {
+    u[name].value *= a.intensity;
   }
-  u.uCrtBrightness.value = 1 + (a.brillo - 1) * a.intensidad;
-  u.uCrtContrast.value = 1 + (a.contraste - 1) * a.intensidad;
-  u.uCrtSaturation.value = 1 + (a.saturacion - 1) * a.intensidad;
+  u.uCrtBrightness.value = 1 + (a.shine - 1) * a.intensity;
+  u.uCrtContrast.value = 1 + (a.contrast - 1) * a.intensity;
+  u.uCrtSaturation.value = 1 + (a.saturation - 1) * a.intensity;
 }
 
-export function animarCRT(material: THREE.ShaderMaterial, tiempo: number, movimiento: boolean, activo: boolean, a: AjustesCRT) {
+export function animateCRT(material: THREE.ShaderMaterial, time: number, movement: boolean, active: boolean, a: CrtSettings) {
   const u = material.uniforms;
-  u.uCrtEffect.value = activo && a.intensidad > 0 ? 1 : 0;
-  u.time.value = movimiento ? tiempo : 0;
-  u.motionEnabled.value = movimiento ? 1 : 0;
+  u.uCrtEffect.value = active && a.intensity > 0 ? 1 : 0;
+  u.time.value = movement ? time : 0;
+  u.motionEnabled.value = movement ? 1 : 0;
 }

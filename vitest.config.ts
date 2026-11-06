@@ -6,14 +6,14 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
-        // Plazos cortos para la prueba de la sección 8 (en segundos).
+        // Short timeouts for the section 8 test (in seconds).
         bindings: {
-          PLAZO_RETENCION: "3",
-          PLAZO_INACTIVIDAD: "5",
-          PLAZO_AUSENTE: "1",
-          ESPERA_TURNO: "2",
-          PLAZO_CIERRE: "1",
-          FIRMA_SECRETA: "secreto-de-prueba",
+          RETENTION_PERIOD: "3",
+          INACTIVITY_TIMEOUT: "5",
+          AWAY_TIMEOUT: "1",
+          TURN_WAIT: "2",
+          CLOSE_DELAY: "1",
+          SIGNING_SECRET: "test-secret",
           TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
         },
       },

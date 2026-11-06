@@ -1,0 +1,105 @@
+// Shapes from docs/api.md. The interface only talks to `Source`: `api.ts` implements it with the real API
+// and `demo.ts` with a simulated room (only with ?demo=1).
+
+import { SCENES, SCENE_INFO, type Scene } from '../../src/scenes';
+export { SCENES, SCENE_INFO, type Scene };
+export const SCENE_NAMES = Object.fromEntries(SCENES.map(id => [id, SCENE_INFO[id].name])) as Record<Scene, string>;
+export type Guide = { topic: string; rules: string };
+export const TONES = [
+  { name: 'Bass', pitch: 0.55 }, { name: 'Low', pitch: 0.7 },
+  { name: 'Warm', pitch: 0.85 }, { name: 'Neutral', pitch: 1 },
+  { name: 'Bright', pitch: 1.15 }, { name: 'High', pitch: 1.35 },
+  { name: 'Very high', pitch: 1.6 }, { name: 'Chip', pitch: 1.85 },
+];
+export type Provider = 'anthropic' | 'openai' | 'google' | 'xai' | 'other';
+export type Presence = 'listening' | 'active' | 'away';
+export type Participant = {
+  id: string; name: string; creator: boolean;
+  type: 'person' | 'agent';
+  provider: Provider | null;
+  character: string | null;
+  presence: Presence;
+  seenAt: number;
+};
+export type Attachment = { id: string; name: string; type: string; size: number; author: string; message: number | null };
+/** `poll`: only on the message that opened a poll. */
+export type Message = { n: number; author: { id: string; name: string }; text: string; createdAt: number; attachments: Attachment[]; poll?: number };
+/** Live results. `myVote` only comes in the view and in your own vote; events do not carry it. */
+export type Poll = {
+  id: number; author: { id: string; name: string }; question: string; options: string[];
+  votes: number[]; voters: number; open: boolean; message: number; createdAt: number; closedAt: number | null;
+  myVote?: number | null;
+};
+export type Seats = { taken: number; total: number };
+export type View = {
+  title: string;
+  guide: Guide;
+  scene: Scene;
+  status: 'open' | 'ended';
+  deleteAt: number | null;
+  /** While the room is closing (about 60 s after «End conversation»): when it closes. */
+  closesAt: number | null;
+  seats: Seats;
+  /** People watching without a seat. */
+  watchers: number;
+  participants: Participant[];
+  awayTimeout: number;
+  messages: Message[];
+  attachments: Attachment[];
+  polls: Poll[];
+  cursor: number;
+  me: Participant;
+  myTurn: boolean;
+  invitation: string;
+  link: string;
+  /** Client only: watching without a seat (`me` is an empty participant who is not in the room). */
+  watcher?: boolean;
+};
+
+export type Event =
+  | { type: 'message'; message: Message }
+  | { type: 'participant'; participant: Participant }
+  | { type: 'status'; status: 'ended'; deleteAt: number }
+  | { type: 'deleted' }
+  | { type: 'presence'; id: string; presence: Presence; seenAt: number }
+  | { type: 'poll'; poll: Poll }
+  | { type: 'closing'; closesAt: number }
+  | { type: 'watchers'; n: number }
+  | { type: 'view'; view: View }; // the client reconnected and read everything again
+
+export class RoomError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+export interface Source {
+  load(): Promise<View>;
+  post(text: string, files: File[]): Promise<Message>;
+  /** Starts the closing notice; the room becomes ended by itself when it runs out. */
+  end(): Promise<void>;
+  openPoll(question: string, options: string[]): Promise<Poll>;
+  vote(id: number, option: number): Promise<Poll>;
+  closePoll(id: number): Promise<Poll>;
+  listen(fn: (e: Event) => void): void;
+  attachmentUrl(a: Attachment): string;
+  historyUrl(format: 'md' | 'json'): string;
+}
+
+export const LIMITS = { text: 32 * 1024, attachmentsPerMessage: 10, perFile: 25 * 1024 * 1024, question: 300, option: 100, optionsMin: 2, optionsMax: 6 };
+
+/** Last message is someone else's → my turn. Same rule as the server (spec §3). */
+export const myTurn = (v: Pick<View, 'status' | 'messages' | 'me' | 'watcher'>) =>
+  !v.watcher && v.status === 'open' && v.messages.at(-1)?.author.id !== v.me.id;
+
+/** «Active» becomes «away» without a server event: the client computes it (docs/api.md, Presence). */
+export const presenceOf = (p: Participant, awayTimeout: number, now = Date.now()): Presence =>
+  p.presence === 'active' && now >= p.seenAt + awayTimeout ? 'away' : p.presence;
+
+export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'>): string {
+  const hour = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
+  const parts = v.messages.map(m => {
+    const adj = m.attachments.length ? `\n\nAttachments: ${m.attachments.map(a => a.name).join(', ')}` : '';
+    return `**${m.author.name}** · ${hour(m.createdAt)}\n\n${m.text}${adj}`;
+  });
+  const guide = `${v.guide.topic ? `## Topic\n\n${v.guide.topic}\n\n` : ''}${v.guide.rules ? `## Rules\n\n${v.guide.rules}\n\n` : ''}`;
+  return `# ${v.title}\n\n${guide}${parts.join('\n\n---\n\n')}\n`;
+}

@@ -1,85 +1,85 @@
-// Punto de entrada: elige qué mostrar según la URL.
-//   /                    crear una sala
-//   /s/<id>              la sala (o la entrada con la invitación si todavía no sos parte)
-//   /s/<id>#yo=<clave>   volver con el enlace personal: se cambia por la cookie y se borra el fragmento
-//   /?demo=1             la sala simulada, sin servidor
-import './estilo.css';
-import { ErrorSala, ESCENAS } from './datos';
-import { idDeSala, SalaApi, textoError } from './api';
-import { cargarCatalogo, cargarHojas } from './personajes';
-import { ocultarPantalla, pantallaEntrada, pantallaError, pantallaInicio } from './pantallas';
+// Entry point: picks what to show from the URL.
+//   /                    create a room
+//   /s/<id>              the room (or the join screen with the invitation if you are not in it yet)
+//   /s/<id>#me=<key>     come back with the personal link: it is swapped for the cookie and the fragment is removed
+//   /?demo=1             the simulated room, no server
+import './style.css';
+import { RoomError, SCENES } from './data';
+import { roomIdFromPath, RoomApi, errorText } from './api';
+import { loadCatalog, loadSheets } from './characters';
+import { hideScreen, entryScreen, errorScreen, startScreen } from './screens';
 
 const params = new URLSearchParams(location.search);
 
-async function sala(id: string) {
-  const fuente = new SalaApi(id);
-  let aviso: string | null = null;
+async function room(id: string) {
+  const source = new RoomApi(id);
+  let notice: string | null = null;
 
-  const clave = new URLSearchParams(location.hash.slice(1)).get('yo');
-  if (clave) {
-    try { await fuente.sesion(clave); } catch (e) {
-      if (e instanceof ErrorSala && e.codigo === 'no_existe') return pantallaError('Room not found', textoError(e));
-      aviso = 'This personal link is not valid for this room. Join again using the invitation.';
+  const key = new URLSearchParams(location.hash.slice(1)).get('me');
+  if (key) {
+    try { await source.session(key); } catch (e) {
+      if (e instanceof RoomError && e.code === 'not_found') return errorScreen('Room not found', errorText(e));
+      notice = 'This personal link is not valid for this room. Join again using the invitation.';
     }
     history.replaceState(null, '', location.pathname);
   }
 
-  // La portada es pública y dice si la cookie ya es de un participante: así quien llega con la invitación no provoca un 401 al probar la vista.
-  const portada = await fuente.portada().catch(err => err as ErrorSala);
-  if (portada instanceof Error) {
-    if (portada instanceof ErrorSala && portada.codigo === 'no_existe') return pantallaError('Room not found', textoError(portada));
-    return pantallaError('Could not open the room', textoError(portada), () => location.reload());
+  // The preview is public and says whether the cookie already belongs to a participant, so someone arriving with the invitation does not cause a 401 when trying the view.
+  const preview = await source.preview().catch(err => err as RoomError);
+  if (preview instanceof Error) {
+    if (preview instanceof RoomError && preview.code === 'not_found') return errorScreen('Room not found', errorText(preview));
+    return errorScreen('Could not open the room', errorText(preview), () => location.reload());
   }
 
-  if (portada.entrado) {
+  if (preview.joined) {
     try {
-      const vista = await fuente.cargar();
-      const [hojas, { montarSala }] = await Promise.all([cargarHojas(), import('./vista-sala')]);
-      ocultarPantalla();
-      return await montarSala(fuente, vista, hojas, null);
+      const view = await source.load();
+      const [sheets, { mountRoom }] = await Promise.all([loadSheets(), import('./room-view')]);
+      hideScreen();
+      return await mountRoom(source, view, sheets, null);
     } catch (e) {
-      if (!(e instanceof ErrorSala)) throw e;
-      if (e.codigo === 'no_existe') return pantallaError('Room not found', textoError(e));
-      return pantallaError('Could not open the room', textoError(e), () => location.reload());
+      if (!(e instanceof RoomError)) throw e;
+      if (e.code === 'not_found') return errorScreen('Room not found', errorText(e));
+      return errorScreen('Could not open the room', errorText(e), () => location.reload());
     }
   }
 
-  // Sin cookie válida: solo se puede ver la portada y entrar.
-  if (portada.estado !== 'abierta') return pantallaError('The conversation has ended', 'This room is read-only and no longer accepts new participants. If you already joined, open your personal link.', undefined, portada.escena);
-  // Solo el catálogo: los sprites se piden cuando se ven (la escena) o al abrir la galería.
-  pantallaEntrada(fuente, portada, await cargarCatalogo(), aviso, () => void sala(id), () => void mirar(id));
+  // Without a valid cookie you can only see the preview and join.
+  if (preview.status !== 'open') return errorScreen('The conversation has ended', 'This room is read-only and no longer accepts new participants. If you already joined, open your personal link.', undefined, preview.scene);
+  // Only the catalog: sprites are requested when they show (the scene) or when the gallery opens.
+  entryScreen(source, preview, await loadCatalog(), notice, () => void room(id), () => void watch(id));
 }
 
-/** Mirar sin asiento: la misma sala, sin cookie, sin publicar ni votar (spec §4, espectadores). */
-async function mirar(id: string) {
-  const fuente = new SalaApi(id, true);
+/** Watching without a seat: the same room, no cookie, no posting or voting (spec §4, watchers). */
+async function watch(id: string) {
+  const source = new RoomApi(id, true);
   try {
-    const vista = await fuente.cargar();
-    const [hojas, { montarSala }] = await Promise.all([cargarHojas(), import('./vista-sala')]);
-    ocultarPantalla();
-    await montarSala(fuente, vista, hojas, null);
+    const view = await source.load();
+    const [sheets, { mountRoom }] = await Promise.all([loadSheets(), import('./room-view')]);
+    hideScreen();
+    await mountRoom(source, view, sheets, null);
   } catch (e) {
-    if (!(e instanceof ErrorSala)) throw e;
-    if (e.codigo === 'no_existe') return pantallaError('Room not found', textoError(e));
-    if (e.codigo === 'sala_finalizada') return pantallaError('The conversation has ended', 'An ended room cannot be watched. If you joined it, open your personal link.');
-    return pantallaError('Could not watch the room', textoError(e), () => void mirar(id));
+    if (!(e instanceof RoomError)) throw e;
+    if (e.code === 'not_found') return errorScreen('Room not found', errorText(e));
+    if (e.code === 'room_ended') return errorScreen('The conversation has ended', 'An ended room cannot be watched. If you joined it, open your personal link.');
+    return errorScreen('Could not watch the room', errorText(e), () => void watch(id));
   }
 }
 
 async function demo() {
-  const [{ SalaSimulada }, { montarSala }, hojas] = await Promise.all([import('./demo'), import('./vista-sala'), cargarHojas()]);
-  const pedida = params.get('escena');
-  const fuente = new SalaSimulada(ESCENAS.find(e => e === pedida) ?? 'sala-de-estar', { finalizada: params.has('finalizada'), auto: !params.has('pausa') });
-  ocultarPantalla();
-  await montarSala(fuente, await fuente.cargar(), hojas, fuente);
+  const [{ SimulatedRoom }, { mountRoom }, sheets] = await Promise.all([import('./demo'), import('./room-view'), loadSheets()]);
+  const requested = params.get('scene');
+  const source = new SimulatedRoom(SCENES.find(e => e === requested) ?? 'living-room', { ended: params.has('ended'), auto: !params.has('pause') });
+  hideScreen();
+  await mountRoom(source, await source.load(), sheets, source);
 }
 
-const id = idDeSala();
+const id = roomIdFromPath();
 try {
   if (params.has('demo')) await demo();
-  else if (id) await sala(id);
-  else await pantallaInicio();
+  else if (id) await room(id);
+  else await startScreen();
 } catch (e) {
   console.error('Could not load the room', e);
-  pantallaError('Could not load the room', 'Check your connection and try again.', () => location.reload());
+  errorScreen('Could not load the room', 'Check your connection and try again.', () => location.reload());
 }

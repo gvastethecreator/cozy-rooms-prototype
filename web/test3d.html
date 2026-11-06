@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>3D characters · bench</title>
+<style>
+  body { margin: 0; background: #1a141c; color: #f0e6d0; font: 14px system-ui, sans-serif; }
+  #title { margin: 8px 12px; font-weight: 600; }
+  .row { display: flex; gap: 16px; padding: 0 12px 12px; align-items: flex-start; }
+  #labels { display: flex; flex-direction: column; width: 110px; margin-top: 22px; }
+  #labels span, #views span { display: flex; align-items: center; justify-content: center; }
+  #views { display: flex; height: 22px; }
+  canvas { display: block; }
+  #room { width: 960px; height: 240px; image-rendering: pixelated; margin-left: 110px; }
+  #sheet { width: 900px; height: 900px; }
+</style></head>
+<body>
+  <div id="title"></div>
+  <div class="row">
+    <div id="labels"></div>
+    <div><div id="views"></div><canvas id="c"></canvas></div>
+    <img id="sheet" alt="original sheet">
+  </div>
+  <div class="row"><div><div style="margin-left:110px">at room size, 240p (Soft CRT without the tube)</div><canvas id="room"></canvas></div></div>
+  <script type="module" src="/src/characters3d/test.ts"></script>
+</body></html>

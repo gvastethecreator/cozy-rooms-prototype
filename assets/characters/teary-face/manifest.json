@@ -1,0 +1,214 @@
+{
+  "id": "teary-face",
+  "name": "Teary Face",
+  "charm": "Yellow emoji crying buckets on a small pink body.",
+  "origin": "page-pet",
+  "license": "MIT, gvastethecreator/page-pet-skill",
+  "sheet": "sheet.png",
+  "frame": [
+    64,
+    64
+  ],
+  "pivot": [
+    0.5,
+    0.953
+  ],
+  "pose": "seated",
+  "views": {
+    "front": {
+      "idle": {
+        "fps": 2,
+        "frames": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "talk": {
+        "fps": 6,
+        "frames": [
+          [
+            2,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "listen": {
+        "fps": 2,
+        "frames": [
+          [
+            3,
+            0
+          ],
+          [
+            4,
+            0
+          ]
+        ]
+      }
+    },
+    "back": {
+      "idle": {
+        "fps": 2,
+        "frames": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      "talk": {
+        "fps": 6,
+        "frames": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      "listen": {
+        "fps": 2,
+        "frames": [
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            1
+          ]
+        ]
+      }
+    },
+    "left": {
+      "idle": {
+        "fps": 2,
+        "frames": [
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "talk": {
+        "fps": 6,
+        "frames": [
+          [
+            2,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "listen": {
+        "fps": 2,
+        "frames": [
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            2
+          ]
+        ]
+      }
+    },
+    "right": {
+      "mirror": "left"
+    }
+  },
+  "base": {
+    "repo": "gvastethecreator/page-pet-skill",
+    "route": "SKILLS/page-pet/assets/carita-llorona-full-v3",
+    "used_frames": [
+      "gaze-2-0 (front, neutral)",
+      "gaze-0-0 (looking left)"
+    ],
+    "note": "Page Pet only has the front; the back, side and seated pose were generated from that reference."
+  },
+  "generation": {
+    "tool": "Cozy Studio (cozy-studio-mcp)",
+    "provider": "chatgpt",
+    "model": "gpt-image-2.5-flare",
+    "recipe": "character-lab",
+    "recipe_params": {
+      "mode": "spritesheets",
+      "task": "sprite_sheet",
+      "mediaType": "spritesheet",
+      "frames": 9,
+      "actionId": "spritesheets:seated-turnaround",
+      "actionLabel": "Seated turnaround: idle, talking, listening",
+      "category": "Idle",
+      "backgroundColor": "#FF00FF",
+      "labAspectRatio": "1:1",
+      "hasSource": true,
+      "referencesCount": 1
+    },
+    "task": "sprite_sheet",
+    "aspect": "1:1",
+    "imageSize": "2K",
+    "references": [
+      {
+        "studioImageId": "f999b324-abde-4432-be59-f0031ca6b22a",
+        "file": "reference-teary-face.png"
+      }
+    ],
+    "requestId": "batch-cozy-rooms-carita-llorona-v1",
+    "workspace": "Cozy Rooms",
+    "collection": "Character gallery",
+    "studioImageId": "c8b2c8a3-4e6b-4e62-aca1-c0521fa83913",
+    "studioJobId": "6bf5fc25-9ed8-4cc7-9acd-eede2c44cbad",
+    "date": "2026-11-02T18:16:18.470Z",
+    "prompt": "CHARACTER: Carita Llorona, exactly the character in the reference image: a round yellow emoji-like crying face with huge teary eyes and a wobbly mouth, rosy cheeks, on a small pink body with thin pink legs. Keep the reference's art style and colors. The back view shows the round yellow head from behind and the pink body.\n\nCharacter sprite sheet: a 3x3 grid of the SAME character SITTING on an invisible stool (thighs horizontal toward the viewer's side, lower legs hanging straight down, feet just above an imaginary ground line, hands resting on the knees). Columns, left to right: column 1 FRONT view facing the viewer; column 2 BACK view seen from directly behind (no face visible); column 3 SIDE PROFILE view, the character faces the LEFT edge of the image. Rows, top to bottom: row 1 IDLE (calm, mouth closed, eyes open); row 2 TALKING (mouth wide open, one hand raised in a lively gesture; in the back view the raised hand and tilted head show it is talking); row 3 LISTENING (eyes half closed, head tilted slightly, small attentive smile, hands still on the knees). Camera slightly above eye level, like a cozy isometric pixel game. Every cell: same character scale, same seat height, figure centered in its cell with generous empty margin; figures never touch or overlap. Flat solid magenta #FF00FF background everywhere. No floor, no stool or chair drawn, no cast shadows, no text, no labels, no numbers, no grid lines, no borders. Bold clean black outlines, flat colors with one shade, chunky simple shapes and a big expressive face so it stays readable when shrunk to 48 pixels tall.",
+    "post": "tools/pixelate.py <source> <folder> 48 18 (3x3 crop, magenta->alpha, BOX reduction to 48 px, 18 colors, 1 px outline, loose specks under 6 px removed)"
+  }
+}

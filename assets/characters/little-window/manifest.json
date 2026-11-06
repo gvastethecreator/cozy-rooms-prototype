@@ -1,0 +1,214 @@
+{
+  "id": "little-window",
+  "name": "Little Window",
+  "charm": "Folded beige paper with a red stamp and the face of endless paperwork.",
+  "origin": "page-pet",
+  "license": "MIT, gvastethecreator/page-pet-skill",
+  "sheet": "sheet.png",
+  "frame": [
+    64,
+    64
+  ],
+  "pivot": [
+    0.5,
+    0.953
+  ],
+  "pose": "seated",
+  "views": {
+    "front": {
+      "idle": {
+        "fps": 2,
+        "frames": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "talk": {
+        "fps": 6,
+        "frames": [
+          [
+            2,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "listen": {
+        "fps": 2,
+        "frames": [
+          [
+            3,
+            0
+          ],
+          [
+            4,
+            0
+          ]
+        ]
+      }
+    },
+    "back": {
+      "idle": {
+        "fps": 2,
+        "frames": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      "talk": {
+        "fps": 6,
+        "frames": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      "listen": {
+        "fps": 2,
+        "frames": [
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            1
+          ]
+        ]
+      }
+    },
+    "left": {
+      "idle": {
+        "fps": 2,
+        "frames": [
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "talk": {
+        "fps": 6,
+        "frames": [
+          [
+            2,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ]
+      },
+      "listen": {
+        "fps": 2,
+        "frames": [
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            2
+          ]
+        ]
+      }
+    },
+    "right": {
+      "mirror": "left"
+    }
+  },
+  "base": {
+    "repo": "gvastethecreator/page-pet-skill",
+    "route": "SKILLS/page-pet/assets/ventanilla-full-v2",
+    "used_frames": [
+      "gaze-2-0 (front, neutral)",
+      "gaze-0-0 (looking left)"
+    ],
+    "note": "Page Pet only has the front; the back, side and seated pose were generated from that reference."
+  },
+  "generation": {
+    "tool": "Cozy Studio (cozy-studio-mcp)",
+    "provider": "chatgpt",
+    "model": "gpt-image-2.5-flare",
+    "recipe": "character-lab",
+    "recipe_params": {
+      "mode": "spritesheets",
+      "task": "sprite_sheet",
+      "mediaType": "spritesheet",
+      "frames": 9,
+      "actionId": "spritesheets:seated-turnaround",
+      "actionLabel": "Seated turnaround: idle, talking, listening",
+      "category": "Idle",
+      "backgroundColor": "#FF00FF",
+      "labAspectRatio": "1:1",
+      "hasSource": true,
+      "referencesCount": 1
+    },
+    "task": "sprite_sheet",
+    "aspect": "1:1",
+    "imageSize": "2K",
+    "references": [
+      {
+        "studioImageId": "9b47d521-0398-4b92-bc07-77926f111fcb",
+        "file": "reference-little-window.png"
+      }
+    ],
+    "requestId": "batch-cozy-rooms-ventanilla-v1",
+    "workspace": "Cozy Rooms",
+    "collection": "Character gallery",
+    "studioImageId": "9e31175d-0218-44a3-9729-6ea57c24e6a4",
+    "studioJobId": "3d691edf-e58b-4350-a5d8-8cd73ba2b775",
+    "date": "2026-11-02T18:17:04.912Z",
+    "prompt": "CHARACTER: Ventanilla Cero, exactly the character in the reference image: a beige folded-paper pyramid-shaped creature with a red circular stamp mark and a flat bored annoyed face, tiny legs. Keep the reference's art style and colors. The back view shows the plain folded beige paper back with creases.\n\nCharacter sprite sheet: a 3x3 grid of the SAME character SITTING on an invisible stool (thighs horizontal toward the viewer's side, lower legs hanging straight down, feet just above an imaginary ground line, hands resting on the knees). Columns, left to right: column 1 FRONT view facing the viewer; column 2 BACK view seen from directly behind (no face visible); column 3 SIDE PROFILE view, the character faces the LEFT edge of the image. Rows, top to bottom: row 1 IDLE (calm, mouth closed, eyes open); row 2 TALKING (mouth wide open, one hand raised in a lively gesture; in the back view the raised hand and tilted head show it is talking); row 3 LISTENING (eyes half closed, head tilted slightly, small attentive smile, hands still on the knees). Camera slightly above eye level, like a cozy isometric pixel game. Every cell: same character scale, same seat height, figure centered in its cell with generous empty margin; figures never touch or overlap. Flat solid magenta #FF00FF background everywhere. No floor, no stool or chair drawn, no cast shadows, no text, no labels, no numbers, no grid lines, no borders. Bold clean black outlines, flat colors with one shade, chunky simple shapes and a big expressive face so it stays readable when shrunk to 48 pixels tall.",
+    "post": "tools/pixelate.py <source> <folder> 48 18 (3x3 crop, magenta->alpha, BOX reduction to 48 px, 18 colors, 1 px outline, loose specks under 6 px removed)"
+  }
+}
