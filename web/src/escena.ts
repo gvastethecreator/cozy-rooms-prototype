@@ -7,7 +7,10 @@ import { animarCRT, aplicarCRT, crearMaterialCRT } from './crt';
 import { CRT_INICIAL, type AjustesCRT } from './ajustes-crt';
 import { PALETA_GLSL, uniformesPaleta, aplicarPaleta } from './procesado';
 import { calentar, crearPersonaje3D, fijarContorno, Rutinas, type Personaje3D } from './personajes3d';
+import { RELLENO } from './personajes3d/armador';
 import { Director, paredTapa, type TipoPlano } from './camara-cine';
+import { momento } from './salas/comun';
+import { horaLocal } from './salas/hora';
 
 export type Marca = 'ultimo' | 'escuchando' | 'ausente' | null;
 export type Figura = { id: string; nombre: string; agente: string | null; hoja: Hoja; marca: Marca; estado: Estado; yo: boolean };
@@ -62,7 +65,8 @@ void main() {
   gl_FragColor = vec4(reducirPaleta(col, gl_FragCoord.xy), 1.0);
 }`;
 
-type Personaje = { figura: Figura; lugar: Lugar | null; placa: HTMLElement; modelo: Personaje3D | null };
+/** `corto`: lo que muestra la placa en el teléfono. `ancho` y `alto`: medida de la placa (0 = medir). `corrida`: cuánto sube para no pisar otra. */
+type Personaje = { figura: Figura; lugar: Lugar | null; placa: HTMLElement; modelo: Personaje3D | null; corto: string; ancho: number; alto: number; abierta: boolean; corrida: number };
 
 // Un solo renderizador por lienzo: three.js no libera al hacer dispose() sus 4 texturas vacías, 3 framebuffers
 // de trabajo ni las variantes de programa de sombra, y el contexto del lienzo sigue vivo al rearmar la escena.
@@ -99,7 +103,7 @@ export class Escena3D implements Escenario {
   private globo: HTMLElement;
   private giro = 0;                 // vista objetivo, en cuartos de vuelta
   private az = Math.PI / 4;         // azimut actual (animado)
-  private resolucion = { w: 1, h: 1, escala: 1, mitad: 1 };
+  private resolucion = { w: 1, h: 1, escala: 1, mitad: 1, crt: true };
   private previo = 0;
   private ultimaSombra = -1;
   private cuadros: number[] = [];
@@ -169,6 +173,7 @@ export class Escena3D implements Escenario {
   }
 
   get vista() { return ((this.giro % 4) + 4) % 4; }
+  get modelos() { return [...this.personajes.values()].flatMap(p => (p.modelo ? [p.modelo] : [])); } // para el sonido de sus momentos
 
   /** Para revisar: fps, draw calls del último cuadro, el cuadro más largo de los últimos 2 s (ms) y el plano de la cinemática. */
   get rendimiento() {
@@ -204,11 +209,22 @@ export class Escena3D implements Escenario {
     this.director.aspecto = this.persp.aspect;
   }
 
+  private get crtActivo() { return this.crt && this.ajustesCRT.intensidad > 0; }
+  /** Con el CRT la imagen es de 240 filas: pasado el 250 % solo se agrandan sus píxeles. */
+  private get zoomMaximo() { return this.crtActivo ? 2.5 : 4; }
+
   configurarCRT(ajustes: AjustesCRT) {
     this.ajustesCRT = { ...ajustes };
+    const activo = this.crtActivo;
+    // Sin CRT el lienzo se dibuja a la resolución de la pantalla (ver `medir`): cambia el tamaño.
+    if (activo !== this.resolucion.crt) { this.medir(); return; }
     aplicarCRT(this.crtMaterial, ajustes);
     const { w, h } = this.resolucion;
-    const activo = this.crt && ajustes.intensidad > 0;
+    if (this.camara.zoom > this.zoomMaximo) {
+      this.camara.zoom = this.zoomMaximo;
+      this.camara.updateProjectionMatrix();
+      if (this.modo === 'isometrica') this.cambioVista(this.zoomMaximo);
+    }
     const filas = activo ? Math.min(h, Math.round(ajustes.resolucion)) : h;
     const columnas = Math.max(1, Math.round(filas * w / h));
     this.rtPost.setSize(columnas, filas);
@@ -226,7 +242,7 @@ export class Escena3D implements Escenario {
     const rect = this.lienzo.getBoundingClientRect();
     const { x, y } = punto ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     const antes = this.puntoSuelo(x, y);
-    this.camara.zoom = THREE.MathUtils.clamp(this.camara.zoom * factor, 0.65, 4);
+    this.camara.zoom = THREE.MathUtils.clamp(this.camara.zoom * factor, 0.65, this.zoomMaximo);
     this.camara.updateProjectionMatrix();
     const despues = this.puntoSuelo(x, y);
     if (antes && despues) this.moverPan(antes.x - despues.x, antes.z - despues.z);
@@ -328,7 +344,8 @@ export class Escena3D implements Escenario {
   private orbitar(daz: number, del: number) {
     const l = this.libre;
     l.az += daz;
-    l.el = THREE.MathUtils.clamp(l.el + del, THREE.MathUtils.degToRad(6), THREE.MathUtils.degToRad(85));
+    // Desde 18° para arriba: más bajo, al alejar la sala se ve de canto con medio cuadro negro.
+    l.el = THREE.MathUtils.clamp(l.el + del, THREE.MathUtils.degToRad(18), THREE.MathUtils.degToRad(85));
   }
 
   /** Desplaza el punto de órbita sobre el piso, en la dirección del arrastre en pantalla. */
@@ -357,7 +374,7 @@ export class Escena3D implements Escenario {
   actualizar(e: EstadoEscena) {
     if (!this.sala || this.sala.escena !== e.escena) this.ponerSala(e.escena);
     if (this.estado?.finalizada !== e.finalizada) this.sala!.finalizar(e.finalizada);
-    const vivos = new Set(e.figuras.map(f => f.id));
+    const vivos = new Set(e.figuras.map(f => f.id)), cortos = siglas(e.figuras.map(f => f.nombre));
     for (const [id, p] of this.personajes) if (!vivos.has(id)) { this.quitarPersonaje(p); this.personajes.delete(id); }
     e.figuras.forEach((f, i) => {
       let p = this.personajes.get(f.id);
@@ -367,6 +384,7 @@ export class Escena3D implements Escenario {
         this.personajes.set(f.id, p);
       }
       p.figura = f;
+      p.corto = cortos[i];
       p.lugar = this.lugarPara(i);
       p.modelo?.sentar(p.lugar);
       this.pintarPlaca(p);
@@ -452,10 +470,11 @@ export class Escena3D implements Escenario {
 
   private crearPersonaje(f: Figura): Personaje {
     const placa = document.createElement('div');
-    placa.className = 'placa';
+    // Sin cuerpo todavía (el modelo se arma aparte): la placa no flota sola, aparece con un fundido cuando él llega.
+    placa.className = 'placa sin-cuerpo';
     this.capa.append(placa);
     const semilla = [...f.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
-    const p: Personaje = { figura: f, lugar: null, placa, modelo: null };
+    const p: Personaje = { figura: f, lugar: null, placa, modelo: null, corto: '', ancho: 0, alto: 0, abierta: false, corrida: 0 };
     crearPersonaje3D(f.hoja.id, semilla).then(m => {
       if (this.destruida || this.personajes.get(f.id) !== p) { m.liberar(); return; }
       p.modelo = m;
@@ -464,15 +483,17 @@ export class Escena3D implements Escenario {
     }).catch(error => {
       if (this.destruida || this.personajes.get(f.id) !== p) return;
       placa.textContent = `${f.nombre} · character unavailable`;
+      placa.dataset.fallo = ''; // sin cuerpo para siempre: la placa avisa
       console.error(error);
     });
     return p;
   }
 
   private pintarPlaca(p: Personaje) {
-    const f = p.figura, clave = `${f.nombre}|${f.marca}|${f.agente}|${f.yo}`;
+    const f = p.figura, clave = `${f.nombre}|${p.corto}|${f.marca}|${f.agente}|${f.yo}`;
     if (p.placa.dataset.clave === clave) return;
     p.placa.dataset.clave = clave;
+    p.ancho = 0;
     p.placa.dataset.marca = f.marca ?? '';
     // Mi placa: la portada y la sala la resaltan desde CSS.
     if (f.yo) p.placa.dataset.yo = 'true';
@@ -482,6 +503,7 @@ export class Escena3D implements Escenario {
     const n = document.createElement('span');
     n.className = 'nombre';
     n.textContent = corto(f.nombre);
+    n.dataset.corto = p.corto;
     p.placa.append(n);
     if (f.marca) p.placa.insertAdjacentHTML('beforeend', `<svg class="ic" aria-hidden="true"><use href="#i-${f.marca}"/></svg>`);
   }
@@ -491,10 +513,13 @@ export class Escena3D implements Escenario {
     const controles = caja.querySelector<HTMLElement>('.controles');
     const reserva = controles && window.innerWidth <= 700 ? controles.offsetHeight + 14 : 0;
     const alto = Math.max(64, caja.clientHeight - reserva);
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(1_500_000 / Math.max(1, caja.clientWidth * alto)));
+    // Con CRT la imagen final es de 240 filas: 1,5 millones de píxeles sobran. Sin CRT y en calidad alta, hasta la
+    // resolución real de la pantalla (4 millones: 2560 × 1440 a 1×), para que no se vea blanda.
+    const crt = this.crtActivo, nitida = !crt && !this.calidad.baja;
+    const dpr = Math.min(window.devicePixelRatio || 1, nitida ? 2 : 1.5, Math.sqrt((nitida ? 4_000_000 : 1_500_000) / Math.max(1, caja.clientWidth * alto)));
     const w = Math.max(64, Math.round(caja.clientWidth * dpr));
     const h = Math.max(64, Math.round(alto * dpr));
-    this.resolucion = { ...this.resolucion, w, h, escala: dpr };
+    this.resolucion = { ...this.resolucion, w, h, escala: dpr, crt };
     this.renderer.setSize(w, h, false);
     this.rtColor.setSize(w, h);
     this.rtNormal.setSize(w, h);
@@ -504,6 +529,7 @@ export class Escena3D implements Escenario {
     this.post.uniforms.uRes.value.set(w, h);
     this.marco.style.width = `${w / dpr}px`;
     this.marco.style.height = `${h / dpr}px`;
+    for (const p of this.personajes.values()) p.ancho = 0; // el teléfono cambia el tamaño de las placas
     const e = THREE.MathUtils.degToRad(CONFIG.elevacion);
     const R = 5.22 * Math.SQRT2;
     const altoNecesario = (3.5 * Math.cos(e) + 2 * R * Math.sin(e)) / 2 * 1.06;
@@ -550,10 +576,12 @@ export class Escena3D implements Escenario {
       this.director.cuadro(this.persp, sujetos, { par: this.rutinas?.par ?? null, grupo: this.rutinas?.grupo ?? [], reaccionan: this.rutinas?.reaccionan ?? [] }, t, dt, mov);
     }
     this.bajarParedes(dt, mov);
+    // Relleno de noche solo en los personajes (ver `RELLENO` en el armador): la sala sigue a oscuras, ellos se leen.
+    RELLENO.value = RELLENO_NOCHE * momento(horaLocal()).noche * (this.estado?.finalizada ? 0.6 : 1);
     animarCRT(this.crtMaterial, t, mov, this.crt, this.ajustesCRT);
     this.render();
     this.calor?.esconder();
-    this.ubicarCapa();
+    this.ubicarCapa(dt, mov);
   }
 
   /**
@@ -592,7 +620,9 @@ export class Escena3D implements Escenario {
   }
 
   private ponerCalidad(baja: boolean) {
+    const cambia = this.calidad.baja !== baja;
     this.calidad.baja = baja;
+    if (cambia && !this.crtActivo) this.medir(); // sin CRT, la calidad baja también baja la resolución
     this.lienzo.dataset.calidad = baja ? 'baja' : 'alta';
     // Se apaga con su intensidad y sin rehacer el mapa (ver `render`): cambiar castShadow recompila todos los
     // materiales, un tirón de medio segundo justo en el equipo lento.
@@ -634,7 +664,10 @@ export class Escena3D implements Escenario {
     r.clear();
     cam.layers.set(0);
     this.mundo.overrideMaterial = this.normalMat;
+    // Las matrices ya quedaron al día en el pase de color: recorrer la escena otra vez es el mayor gasto del cuadro.
+    this.mundo.matrixWorldAutoUpdate = false;
     r.render(this.mundo, cam);
+    this.mundo.matrixWorldAutoUpdate = true;
     this.mundo.overrideMaterial = null;
     cam.layers.enableAll();
     this.mundo.background = fondo;
@@ -646,7 +679,7 @@ export class Escena3D implements Escenario {
     this.llamadas = r.info.render.calls;
   }
 
-  private ubicarCapa() {
+  private ubicarCapa(dt: number, mov: boolean) {
     const { w, h, escala } = this.resolucion, paso = 1 / escala, W = w * paso, H = h * paso;
     const v = new THREE.Vector3(), q = new THREE.Vector3(), cam = this.cam;
     /** Punto del mundo a píxel de la capa; null si queda detrás de la cámara. */
@@ -669,41 +702,77 @@ export class Escena3D implements Escenario {
     // Planos cercanos de una persona: el globo al costado de su cara para no taparla.
     const cerca = plano && CERCANOS.includes(plano.tipo) ? plano.quienes[0] : null;
     const habla = this.globo.classList.contains('visible') ? this.globo.dataset.id : null;
-    this.globo.hidden = true;
+    // Se mide visible y sin modo subtítulo: oculto ([hidden] es display: none) mediría 0 y no se acomodaría al cuadro.
     delete this.globo.dataset.suelto;
+    this.globo.hidden = false;
+    const ancho = habla ? this.globo.offsetWidth : 0, alto = habla ? this.globo.offsetHeight : 0;
+    this.globo.hidden = true;
+    this.capa.classList.toggle('con-globo', !!habla);
+    const placas: { p: Personaje; x: number; y: number; abajo: number }[] = [];
     for (const p of this.personajes.values()) {
       if (!p.lugar) { p.placa.hidden = true; continue; }
+      p.placa.classList.toggle('sin-cuerpo', !p.modelo && !('fallo' in p.placa.dataset));
       if (p.modelo) p.modelo.cima(q);
       else q.set(0, 0.72, 0).add(p.lugar.pos); // todavía armándose: sobre el asiento
       const s = enPantalla(q);
       const fuera = !s || s[0] < 0 || s[0] > W || s[1] < 0 || s[1] > H;
       p.placa.hidden = fuera || (enPlano !== null && !enPlano.includes(p.modelo!));
       p.placa.classList.toggle('callada', p.figura.id === habla);
-      if (s) p.placa.style.transform = `translate(${s[0]}px, ${s[1] - 4}px) translate(-50%, -100%)`;
+      if (s) placas.push({ p, x: s[0], y: s[1] - 4, abajo: s[1] - 4 });
       if (p.figura.id !== habla) continue;
-      const ancho = this.globo.offsetWidth, alto = this.globo.offsetHeight;
       const cara = cerca && p.modelo === cerca ? enPantalla(q.setY(q.y - 0.16)) : null;
       let x: number, y: number, cola: number;
-      // Al costado de la cara, del lado con más aire (la cola apunta a la cabeza); si no entra, arriba de la cabeza.
+      // Al costado de la cara, del lado con más aire (la cola apunta a la cabeza); si no, arriba de la cabeza; si
+      // tampoco entra (plano cercano, cabeza contra el borde de arriba, fuera de cuadro o un teléfono), abajo como
+      // un subtítulo: nunca cortado ni tapando media escena.
       const radio = cara && s ? Math.max(14, Math.abs(cara[1] - s[1]) * 1.4) : 0;
       const lado = cara && cara[0] < W / 2 ? 1 : -1, lados = cara ? [lado, -lado].map(l => cara[0] + l * (radio + 10 + ancho / 2)) : [];
       const costado = cara && cara[1] > 0 && cara[1] < H ? lados.find(gx => gx >= ancho / 2 + 6 && gx <= W - ancho / 2 - 6) : undefined;
-      if (costado !== undefined) {
+      if (costado !== undefined && W >= ANCHO_SUBTITULO) {
         x = costado;
         y = THREE.MathUtils.clamp(cara![1] - radio * 0.3, alto + 6, H - 6);
         cola = THREE.MathUtils.clamp(cara![0] - x, -ancho / 2 + 14, ancho / 2 - 14);
-      } else if ((fuera || (cara && s![1] - 8 < alto + 6)) && plano) {
-        // Quien habla quedó fuera de cuadro: el globo va abajo, como un subtítulo.
-        this.globo.dataset.suelto = '';
-        x = W / 2; y = H - 10; cola = 0;
-      } else if (!fuera) {
+      } else if (!fuera && s![1] - 8 >= alto + 6 && W >= ANCHO_SUBTITULO) {
         x = Math.min(W - ancho / 2 - 6, Math.max(ancho / 2 + 6, s![0]));
         y = s![1] - 8; cola = s![0] - x;
-      } else continue;
+      } else {
+        this.globo.dataset.suelto = '';
+        x = W / 2; y = H - 8 - this.pie(); cola = 0;
+      }
       this.globo.hidden = false;
       this.globo.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
       this.globo.style.setProperty('--cola', `${cola}px`);
     }
+    // Placas que se tocan (un grupo junto al metegol): la de más arriba en pantalla sube hasta no pisar a la otra.
+    const visibles = placas.filter(({ p }) => !p.placa.hidden && p.figura.id !== habla && !p.placa.classList.contains('sin-cuerpo')).sort((a, b) => b.y - a.y);
+    for (let i = 0; i < visibles.length; i++) {
+      const a = visibles[i], abierta = a.p.placa.classList.contains('abierta');
+      if (abierta !== a.p.abierta) { a.p.abierta = abierta; a.p.ancho = 0; }
+      if (!a.p.ancho) { a.p.ancho = a.p.placa.offsetWidth; a.p.alto = a.p.placa.offsetHeight; }
+      const { ancho: wa, alto: ha } = a.p;
+      for (let vuelta = 0; vuelta < 2 * i; vuelta++) {
+        const tapa = visibles.slice(0, i).find(b => Math.abs(a.x - b.x) < (wa + b.p.ancho) / 2 + 2 && a.abajo > b.abajo - b.p.alto - 1 && a.abajo - ha < b.abajo + 1);
+        if (!tapa) break;
+        // Si subir la saca del cuadro por arriba (el teléfono), va al costado de la otra, del lado en que estaba.
+        if (tapa.abajo - tapa.p.alto - 2 - ha >= 0) a.abajo = tapa.abajo - tapa.p.alto - 2;
+        else a.x = THREE.MathUtils.clamp(tapa.x + (a.x >= tapa.x ? 1 : -1) * ((tapa.p.ancho + wa) / 2 + 3), wa / 2, W - wa / 2);
+      }
+    }
+    for (const { p, x, y, abajo } of placas) {
+      p.corrida = mov ? p.corrida + (abajo - y - p.corrida) * Math.min(1, dt * 12) : abajo - y;
+      p.placa.style.transform = `translate(${x}px, ${y + p.corrida}px) translate(-50%, -100%)`;
+    }
+  }
+
+  /** Lo que tapan abajo del lienzo el selector de escena y los controles (en px de la capa): el subtítulo va encima. */
+  private pie() {
+    const m = this.marco.getBoundingClientRect();
+    let pie = 0;
+    for (const el of this.marco.parentElement!.querySelectorAll<HTMLElement>('.elegir-escena, .controles > *')) {
+      const r = el.getBoundingClientRect();
+      if (r.height && r.top < m.bottom && r.bottom > m.top + m.height / 2 && r.right > m.left + m.width * 0.2 && r.left < m.right - m.width * 0.2) pie = Math.max(pie, m.bottom - r.top);
+    }
+    return pie;
   }
 }
 
@@ -734,3 +803,23 @@ function encuadreLibre(aspecto: number) {
 }
 
 const corto = (n: string) => n.length > 14 ? n.slice(0, 13) + '…' : n;
+
+/** Ancho de lienzo (px) debajo del cual el globo va siempre abajo, como subtítulo: en el teléfono taparía media escena. */
+const ANCHO_SUBTITULO = 560;
+/** Relleno de los personajes a la noche cerrada, en fracción de su color (de día, 0). */
+const RELLENO_NOCHE = 0.5;
+
+/**
+ * Lo que muestran las placas en el teléfono: la inicial, o dos letras cuando se repite («Lucía» y «Lucía’s Claude»
+ * pasan a «Lu» y «LC»): las dos primeras letras de un nombre de una palabra; si no, la inicial de la primera y la última.
+ */
+function siglas(nombres: string[]) {
+  const inicial = (n: string) => ([...n.trim()][0] ?? '?').toUpperCase();
+  const veces = new Map<string, number>();
+  for (const n of nombres) veces.set(inicial(n), (veces.get(inicial(n)) ?? 0) + 1);
+  return nombres.map(n => {
+    if (veces.get(inicial(n)) === 1) return inicial(n);
+    const palabras = n.trim().split(/\s+/);
+    return palabras.length > 1 ? inicial(palabras[0]) + inicial(palabras[palabras.length - 1]) : [...n.trim()].slice(0, 2).join('');
+  });
+}

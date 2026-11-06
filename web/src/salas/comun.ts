@@ -17,7 +17,7 @@ export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2; frente: number; b
 /** Qué hace de pie un personaje 3D junto a un objeto de la sala (ver `personajes3d/acciones.ts`). */
 export type AccionDePie = 'mirar' | 'manos' | 'alcanzar' | 'beber' | 'regar' | 'oler' | 'calentarse' | 'dardos'
   | 'pinball' | 'mando' | 'guitarra' | 'acariciar' | 'golf' | 'ajedrez' | 'hockey' | 'bailar' | 'bochas' | 'brindar' | 'charlar' | 'servir'
-  | 'pool' | 'metegol' | 'pingpong' | 'pizarra' | 'prestar' | 'sentarse';
+  | 'pool' | 'metegol' | 'pingpong' | 'pizarra' | 'prestar' | 'sentarse' | 'gramofono';
 /**
  * Punto de interés: el objeto en el mundo (x, z), desde dónde buscar lugar para pararse (`pie`) y lo que se hace
  * ahí. La celda libre exacta la elige la grilla del piso. `uso`: cuántos lo están usando ahora (lo escriben las
@@ -49,6 +49,8 @@ export type Sala = {
   interes: Interes[];
   /** Lo que se toma sentado en esta sala. */
   bebida: 'vaso' | 'taza';
+  /** Asientos con alguien (asignados, aunque ande de pie): lo llenan las rutinas en cada cuadro. */
+  ocupados: Set<Lugar>;
   /** `poco`: calidad baja automática, la mitad de las partículas. */
   animar(t: number, movimiento: boolean, poco: boolean): void;
   finalizar(si: boolean): void;
@@ -75,10 +77,11 @@ const mezcla = (a: THREE.Color, b: THREE.Color, f: number, out = new THREE.Color
 
 /** Colores del exterior según la hora: cielo arriba, horizonte, tierra lejana y cercana. */
 export function exterior(h: Hora) {
-  const cielo = mezcla(C('#0e1430'), C('#6fb4ea'), h.dia).lerp(C('#e2875f'), h.dorado * 0.75);
-  const horizonte = mezcla(C('#1d2552'), C('#cfe8f4'), h.dia).lerp(C('#ffc27a'), h.dorado * 0.85);
-  const lejos = mezcla(C('#161d3a'), C('#7fa6a0'), h.dia).lerp(C('#9a5a6a'), h.dorado * 0.5);
-  const cerca = mezcla(C('#0f1428'), C('#4f7c4a'), h.dia).lerp(C('#5a3a48'), h.dorado * 0.45);
+  // Amanecer y atardecer: cielo de arriba lila, horizonte naranja y colinas en contraluz, frías.
+  const cielo = mezcla(C('#0e1430'), C('#6fb4ea'), h.dia).lerp(C('#7a74c0'), h.dorado * 0.7);
+  const horizonte = mezcla(C('#1d2552'), C('#cfe8f4'), h.dia).lerp(C('#ffb060'), h.dorado * 0.9);
+  const lejos = mezcla(C('#161d3a'), C('#7fa6a0'), h.dia).lerp(C('#6a5a8a'), h.dorado * 0.6);
+  const cerca = mezcla(C('#0f1428'), C('#4f7c4a'), h.dia).lerp(C('#3a3050'), h.dorado * 0.55);
   return { cielo, horizonte, lejos, cerca };
 }
 
@@ -97,6 +100,8 @@ export class Kit {
   bebida: 'vaso' | 'taza' = 'taza';
   /** Lugares libres para sentarse un rato al lado de otro (ver `Sala.extras`). */
   extras: Lugar[] = [];
+  /** Ver `Sala.ocupados`. */
+  readonly ocupados = new Set<Lugar>();
   fin = false;
   hora = momento(horaLocal());
 
@@ -244,7 +249,7 @@ export class Kit {
     for (const p of this.paredes) this.fundir(p.grupo, 2);
     this.fundir(this.grupo, 0);
     return {
-      escena, grupo: this.grupo, fondo, asientos, extras: this.extras, paredes: this.paredes, interes: this.interes, bebida: this.bebida,
+      escena, grupo: this.grupo, fondo, asientos, extras: this.extras, paredes: this.paredes, interes: this.interes, bebida: this.bebida, ocupados: this.ocupados,
       animar: (t, mov, poco) => this.animar(t, mov, poco),
       finalizar: si => { this.fin = si; },
     };
@@ -339,15 +344,17 @@ export class Luces {
     const apagar = fin ? 0.55 : 1;
     const { dia, noche } = this.cfg;
     const d = hora.dia;
-    this.hemi.color.copy(mezcla(C(noche[0]), C(dia[0]), d));
-    this.hemi.groundColor.copy(mezcla(C(noche[1]), C(dia[1]), d));
-    this.hemi.color.lerp(C('#ffb878'), hora.dorado * 0.45); // atardecer y amanecer: relleno dorado
-    this.hemi.intensity = THREE.MathUtils.lerp(noche[2], dia[2], d) * apagar;
-    // Sol más bajo y dorado al amanecer y al atardecer; luna azul de noche.
+    // Al amanecer y al atardecer el dorado va en el sol, el haz y el rebote del piso; la luz del cielo se enfría hacia
+    // el lila, así lo que mira arriba contrasta con lo que toca el sol y la sala no queda de un solo tono.
+    this.hemi.color.copy(mezcla(C(noche[0]), C(dia[0]), d)).lerp(C('#9aa4e0'), hora.dorado * 0.35);
+    this.hemi.groundColor.copy(mezcla(C(noche[1]), C(dia[1]), d)).lerp(C('#a0603a'), hora.dorado * 0.3);
+    this.hemi.intensity = THREE.MathUtils.lerp(noche[2], dia[2], d) * (1 - hora.dorado * 0.15) * apagar;
+    // Sol más bajo, dorado y casi tan fuerte como al mediodía al amanecer y al atardecer; luna azul de noche.
     const [x, y, z] = this.cfg.sol.dir;
     this.sol.position.set(x, y * (1 - hora.dorado * 0.45), z);
-    mezcla(C('#8ea4d8'), C('#fff0d8'), d, this.sol.color).lerp(C('#ffa060'), hora.dorado * 0.8);
-    this.sol.intensity = (this.cfg.sol.i * d + (this.cfg.sol.luna ?? 0.35) * (1 - d)) * apagar;
+    mezcla(C('#8ea4d8'), C('#fff0d8'), d, this.sol.color).lerp(C('#ffa050'), hora.dorado * 0.85);
+    const s = Math.max(d, hora.dorado * 0.85);
+    this.sol.intensity = (this.cfg.sol.i * s + (this.cfg.sol.luna ?? 0.35) * (1 - s)) * apagar;
     const encendido = Math.max(hora.noche, hora.dorado * 0.7);
     for (const q of this.practicas) {
       let f = q.deDia + (1 - q.deDia) * encendido;
@@ -446,9 +453,9 @@ export function particulas(k: Kit, padre: THREE.Object3D, n: number, o: ConfigPa
   return m;
 }
 
-/** Vapor de una taza o tetera. */
+/** Vapor de una taza o tetera: motas chicas y tenues (aditivas, se ve a través); de 4,5 cm y blancas, de cerca parecían cubos. */
 export const vapor = (k: Kit, padre: THREE.Object3D, x: number, y: number, z: number, n = 6) => particulas(k, padre, n, {
-  color: '#f4ead8', tam: 0.045, vida: 2.4, brillo: true,
+  color: '#948f86', tam: 0.02, vida: 2.4, brillo: true,
   pos: (r, u, t, out) => out.set(x + Math.sin(u * 5 + r[2] * 6 + t * 0.8) * 0.04 * u, y + u * 0.45, z + Math.cos(u * 4 + r[1] * 6) * 0.03 * u),
 });
 
@@ -569,20 +576,23 @@ export function ventana(k: Kit, padre: THREE.Object3D, o: OpcionesVentana) {
     const s = o.haz;
     const hz = k.vivo(new THREE.Group()); g.add(hz);
     const x0 = -w / 2, x1 = w / 2;
-    // Rayos: de cada borde del vidrio al piso, z = altura · pendiente.
-    const v = [
-      [x0, y1, 0], [x1, y1, 0], [x1, 0.02, y1 * s], [x0, 0.02, y1 * s], // techo del haz
-      [x0, y0, 0], [x1, y0, 0], [x1, 0.02, y0 * s], [x0, 0.02, y0 * s], // piso del haz
-    ];
-    const caras = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 4, 7, 3], [1, 5, 6, 2]];
+    // Rayos: de cada borde del vidrio al piso, z = altura · pendiente. Sin caras laterales ni aristas: dos láminas
+    // (la de arriba y la de abajo del haz) que se apagan hacia los costados y hacia el piso, para que no parezca
+    // un prisma de plástico ni aclare a quien está sentado adentro.
     const pos: number[] = [], alfa: number[] = [];
-    for (const c of caras) for (const i of [c[0], c[1], c[2], c[0], c[2], c[3]]) {
-      pos.push(...v[i]); const a = v[i][2] === 0 ? 1 : 0.25; alfa.push(a, a, a);
+    for (const yv of [y1, y0]) {
+      const borde = (x: number, arriba: boolean) => [x, arriba ? yv : 0.02, arriba ? 0 : yv * s];
+      const fuerza = (x: number, arriba: boolean) => (x !== x0 && x !== x1 && arriba ? 1 : 0);
+      const xs = [x0, x0 + w * 0.3, x1 - w * 0.3, x1];
+      for (const [xa, xb] of [[xs[0], xs[1]], [xs[1], xs[2]], [xs[2], xs[3]]]) {
+        const q: [number, boolean][] = [[xa, true], [xb, true], [xb, false], [xa, false]];
+        for (const i of [0, 1, 2, 0, 2, 3]) { const [x, arriba] = q[i], a = fuerza(x, arriba); pos.push(...borde(x, arriba)); alfa.push(a, a, a); }
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(alfa, 3));
-    const volumen = new THREE.MeshBasicMaterial({ color: '#ffe2a8', vertexColors: true, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const volumen = new THREE.MeshBasicMaterial({ color: '#ffe2a8', vertexColors: true, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     hz.add(k.efecto(new THREE.Mesh(geo, volumen)));
     // Mancha en el piso con la sombra de las cruces.
     const lienzo = document.createElement('canvas'); lienzo.width = 64; lienzo.height = 64;
@@ -626,10 +636,12 @@ export function ventana(k: Kit, padre: THREE.Object3D, o: OpcionesVentana) {
       estrellas.instanceMatrix.needsUpdate = true;
     }
     if (ventanitas) ventanitas.visible = hora.noche > 0.4 || hora.dorado > 0.6;
-    for (const mat of hazMats) mat.visible = hora.dia > 0.02;
+    // Al amanecer y al atardecer el sol entra casi tan fuerte como al mediodía (ver `Luces`), y más dorado.
+    const sol = Math.max(hora.dia, hora.dorado * 0.85);
+    for (const mat of hazMats) mat.visible = sol > 0.02;
     hazMats.forEach((mat, i) => {
-      mat.opacity = (i ? 0.32 : 0.1) * hora.dia * (fin ? 0.5 : 1);
-      mat.color.set('#ffe2a8').lerp(C('#ff9a50'), hora.dorado * 0.7);
+      mat.opacity = (i ? 0.32 + hora.dorado * 0.1 : 0.08 + hora.dorado * 0.06) * sol * (fin ? 0.5 : 1);
+      mat.color.set('#ffe2a8').lerp(C('#ff9a50'), hora.dorado * 0.8);
     });
     if (polvoGrupo) polvoGrupo.scale.z = 1 + hora.dorado * 0.6; // sol bajo: haz más largo
     brilloVidrio.opacity = 0.025 + hora.dia * 0.035;

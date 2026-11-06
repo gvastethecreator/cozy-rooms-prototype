@@ -37,6 +37,8 @@
     "PLAZO_INACTIVIDAD": "2592000",
     "PLAZO_AUSENTE": "600",
     "ESPERA_TURNO": "45",
+    // Aviso antes de cerrar: segundos entre «End conversation» y el cierre.
+    "PLAZO_CIERRE": "60",
     // Production Turnstile site key. Local development overrides it in .dev.vars.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFxSKHf_-DaBe816"
   }

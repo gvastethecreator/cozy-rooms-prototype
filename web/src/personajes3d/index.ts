@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export { calentar } from './armador';
 import { construir, instanciar, liberarModelo, liberarPlantilla, CONTORNO, CONTORNO_Z, PIXEL, type Descripcion, type Modelo, type Plantilla } from './armador';
 import { Animador, type Estado, type Gesto } from './animacion';
-import type { Emocion } from './cara';
+import { pintarCara, type Emocion, type Expresion } from './cara';
 import { ACCIONES, TRAMO, crearObjeto, hablaEnCharla, ubicar, type Accion, type Objeto, type Sentada } from './acciones';
 import type { AccionDePie, Lugar } from '../salas';
 import type { Grilla } from './rutinas';
@@ -87,7 +87,90 @@ const VELOCIDAD = 0.8;    // unidades de la sala por segundo
 const ZANCADA = { pasos: 0.2, salta: 0.3, desliza: 0.25, flota: 0.5 }; // avance por medio ciclo del paso
 const suave = (k: number) => k * k * (3 - 2 * k);
 const angulo = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const Q = { a: new THREE.Quaternion(), b: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector2(), h: new THREE.Vector3(), o: new THREE.Vector3(), d: new THREE.Vector3() };
+const M = { a: new THREE.Matrix4(), b: new THREE.Matrix4() };
+/** Medio largo de cada objeto de mano (en la sala, con la escala del personaje), medido una vez. */
+const RADIOS = new WeakMap<THREE.Object3D, number>();
+const radioDe = (g: THREE.Object3D) => {
+  if (!RADIOS.has(g)) RADIOS.set(g, new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).length() / 2);
+  return RADIOS.get(g)!;
+};
+const Q = { v3: new THREE.Vector3(), a: new THREE.Quaternion(), b: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector2(), h: new THREE.Vector3(), o: new THREE.Vector3(), d: new THREE.Vector3() };
+/**
+ * Dónde pinta la boca cada plantilla, en fracciones del lienzo [u, v, medio ancho]: el centro de lo que cambia al
+ * abrirla y la mitad de su ancho. Se mide una vez, pintando la cara cerrada y abierta. Null si la cara no pinta boca
+ * (un pico 3D, una pantalla sin boca).
+ */
+const BOCAS = new WeakMap<Plantilla, [number, number, number] | null>();
+function bocaPintada(d: Descripcion, pl: Plantilla) {
+  if (BOCAS.has(pl)) return BOCAS.get(pl)!;
+  const c = d.cara, l = pl.cara?.lienzo;
+  let r: [number, number, number] | null = null;
+  if (c && l && (c.pintar || c.estilo)) {
+    const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    [g.canvas.width, g.canvas.height] = l;
+    const pinta = (boca: number) => {
+      const e: Expresion = { boca, parpado: 0, ceja: 0, mirada: 0, propio: 0, estado: 'quieto', t: 0, emocion: null, fuerza: 0, chico: false };
+      g.clearRect(0, 0, l[0], l[1]);
+      if (c.pintar) c.pintar(g, l[0], l[1], e); else pintarCara(c.estilo!, g, l[0], l[1], e);
+      return g.getImageData(0, 0, l[0], l[1]).data;
+    };
+    const a = pinta(0), b = pinta(1);
+    let n = 0, su = 0, sv = 0, u0 = Infinity, u1 = -Infinity;
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) + Math.abs(a[i + 3] - b[i + 3]) < 60) continue;
+      const x = (i / 4) % l[0];
+      su += x; sv += Math.floor(i / 4 / l[0]); n++; u0 = Math.min(u0, x); u1 = Math.max(u1, x);
+    }
+    if (n > 4) r = [su / n / l[0], sv / n / l[1], (u1 - u0) / 2 / l[0]];
+  }
+  BOCAS.set(pl, r);
+  return r;
+}
+/**
+ * Cuánto sobresale la cabeza delante de la ventana de la cara (ojos saltones, bigote, nariz): una grilla de RN × RN
+ * sobre la ventana agrandada a 1,5 veces, con la z más adelantada de cada celda menos la de la ventana, en medidas
+ * del modelo (−∞ donde no hay nada). Cuentan el hueso de la cara y los que cuelgan de él, salvo los brazos (los de
+ * Clanky cuelgan de la caja). Se mide una vez por plantilla, en la pose de reposo.
+ */
+const RN = 8, RELIEVES = new WeakMap<Plantilla, Float32Array | null>();
+function relieve(d: Descripcion, pl: Plantilla) {
+  if (RELIEVES.has(pl)) return RELIEVES.get(pl)!;
+  const c = d.cara;
+  let r: Float32Array | null = null;
+  const raiz = c ? pl.huesos.findIndex(h => h.nombre === c.en) : -1;
+  if (c && pl.cara && raiz >= 0) {
+    const vale = pl.huesos.map((_, i) => {
+      for (let k = i; k >= 0; k = pl.huesos[k].padre) { if (/^(brazo|antebrazo|mano)/.test(pl.huesos[k].nombre)) return false; if (k === raiz) return true; }
+      return false;
+    });
+    const k = pl.cara.ancho / c.t[0], x0 = (c.pos[0] - c.t[0] * 0.75) * k, y1 = (c.pos[1] + c.t[1] * 0.75) * k, z0 = c.pos[2] * k;
+    const pos = pl.geo.attributes.position, si = pl.geo.attributes.skinIndex;
+    r = new Float32Array(RN * RN).fill(-Infinity);
+    for (let i = 0; i < pos.count; i++) {
+      if (!vale[si.getX(i)]) continue;
+      const cu = Math.floor((pos.getX(i) - x0) / (c.t[0] * 1.5 * k) * RN), cv = Math.floor((y1 - pos.getY(i)) / (c.t[1] * 1.5 * k) * RN);
+      if (cu >= 0 && cv >= 0 && cu < RN && cv < RN) r[cv * RN + cu] = Math.max(r[cv * RN + cu], pos.getZ(i) - z0);
+    }
+  }
+  RELIEVES.set(pl, r);
+  return r;
+}
+/** Lo más adelantado del relieve (≥ 0) entre [u0, u1] × [v0, v1] de la ventana de la cara (fracciones; pueden salirse). */
+function sobresale(r: Float32Array | null, u0: number, u1: number, v0: number, v1: number) {
+  if (!r) return 0;
+  const g = (x: number) => Math.min(RN - 1, Math.max(0, Math.floor((x + 0.25) / 1.5 * RN)));
+  let m = 0;
+  for (let cv = g(v0); cv <= g(v1); cv++) for (let cu = g(u0); cu <= g(u1); cu++) m = Math.max(m, r[cv * RN + cu]);
+  return m;
+}
+/**
+ * La mano con el objeto, respecto de la boca [arriba, adelante] en medidas de la mano: sostenido abajo y en el sorbo o
+ * el mordisco (el vaso se inclina hacia la cara, así que el borde queda detrás de la mano).
+ */
+const A_LA_BOCA: Partial<Record<Objeto, [[number, number], [number, number]]>> = {
+  vaso: [[-0.2, 0.12], [-0.07, 0.11]], taza: [[-0.17, 0.12], [-0.05, 0.1]], galleta: [[-0.15, 0.1], [-0.05, 0.03]],
+};
+
 /** Dos que se acercan en un encuentro no quedan a menos de esto (centro a centro). */
 const JUNTOS = 0.46;
 
@@ -97,6 +180,8 @@ export class Personaje3D {
   private animador: Animador;
   private sitio: Lugar | null = null;
   private yaw = 0;
+  /** Velocidad del giro del cuerpo (rad/s). */
+  private giro = 0;
   private y = 0;
   private asiento = { pos: new THREE.Vector3(), yaw: 0 };
 
@@ -139,6 +224,13 @@ export class Personaje3D {
   private acerca = 0;
   private haciaOtro = new THREE.Vector2();
   private alcancePunto = new THREE.Vector3();
+  private bocaPunto = new THREE.Vector3();
+  private apartado = new THREE.Vector3();
+  private apartarPeso = 0;
+  private apartadoSuave = new THREE.Vector3();
+  /** Dónde va el objeto de mano desde la muñeca, en el espacio del personaje (lo pone `objetosDeMano`). */
+  private puntaLocal = new THREE.Vector3();
+  private dtCuadro = 0;
 
   constructor(readonly id: string, private d: Descripcion, private pl: Plantilla, readonly semilla: number) {
     this.modelo = instanciar(pl, d);
@@ -146,6 +238,7 @@ export class Personaje3D {
     this.grupo.name = id;
     this.grupo.visible = false;
     this.animador = new Animador(this.modelo, d, pl, semilla);
+    this.animador.apartar = mano => this.apartar(mano);
     this.animador.gesto('saludar', performance.now() / 1000 + 0.6); // llega y saluda
     this.tieneMano = !!this.modelo.juntas.manoD;
     this.tienePropio = !!d.caracter.gestoPropio;
@@ -186,7 +279,7 @@ export class Personaje3D {
     this.fase = 'sentado'; this.s = 0; this.destino = null; this.tarea = null; this.prestado = null;
     this.grupo.position.copy(this.asiento.pos);
     this.y = this.asiento.pos.y;
-    this.yaw = this.asiento.yaw;
+    this.yaw = this.asiento.yaw; this.giro = 0;
     this.grupo.rotation.y = this.yaw;
     this.posicion.set(this.asiento.pos.x, this.asiento.pos.z);
     this.animador.pie = this.animador.marcha = 0;
@@ -361,8 +454,12 @@ export class Personaje3D {
         if (this.s <= 0) { this.alAsiento(); return; }
         break;
     }
-    // Gira con su resorte, pero nunca más de 6 rad/s: dar media vuelta de golpe (le toca hablar) no es un salto.
-    if (meta !== null) this.yaw += THREE.MathUtils.clamp(angulo(meta - this.yaw) * Math.min(1, dt * 7), -6 * dt, 6 * dt);
+    // Gira con su resorte, nunca a más de 6 rad/s y acelerando de a poco (en 0,2 s llega a lo máximo): dar media
+    // vuelta de golpe (le toca hablar, se va de un juego) no es un salto, tampoco de la mano de un brazo largo.
+    const quiere = meta === null ? 0 : THREE.MathUtils.clamp(angulo(meta - this.yaw) * 7, -6, 6);
+    this.giro += THREE.MathUtils.clamp(quiere - this.giro, -30 * dt, 30 * dt);
+    if (meta !== null && dt > 0 && Math.abs(angulo(meta - this.yaw)) < Math.abs(this.giro * dt)) { this.yaw = meta; this.giro = 0; }
+    else this.yaw += this.giro * dt;
     const a = this.animador;
     a.marcha += ((moviendo ? 1 : 0) - a.marcha) * Math.min(1, dt * 6);
     a.pie = suave(this.s);
@@ -436,6 +533,7 @@ export class Personaje3D {
 
   animar(estado: Estado, t: number, dt: number, mov: boolean, fin: boolean, haciaQuien: THREE.Vector3 | null) {
     this.t = t;
+    this.dtCuadro = mov ? dt : 0;
     this.animador.propios = !this.dirigido;
     this.andar(estado, t, dt, mov, fin);
     // Hacia quién gira la cabeza: quien habla o, mientras contempla, el punto de interés. Haciendo algo de pie, a lo suyo.
@@ -468,8 +566,88 @@ export class Personaje3D {
       this.alcancePunto.addVectors(yo, el).multiplyScalar(0.5).addScaledVector(dir, al.hueco).y += al.alto;
       this.animador.alcance = { punto: this.alcancePunto, peso: al.peso(seg / ac.dur, seg) };
     } else this.animador.alcance = null;
+    // Beber o comer: la mano lleva el objeto a la boca (si no está yendo al encuentro del otro).
+    if (ac && mov && !(this.animador.alcance && this.animador.alcance.peso > 0.001)) this.animador.alcance = this.aLaBoca(ac, t) ?? this.animador.alcance;
     this.animador.animar(estado, t, dt, mov, fin, objetivo);
     this.objetosDeMano(t, mov);
+  }
+
+  /** La mano derecha a la boca con lo que bebe o come (`Def.boca`), o null. */
+  private aLaBoca(ac: { a: Accion; inicio: number; dur: number }, t: number) {
+    const def = ACCIONES[ac.a], mano = this.modelo.juntas.manoD, seg = t - ac.inicio;
+    const o = def.objeto === 'bebida' ? this.bebida : def.objeto, lugar = o && A_LA_BOCA[o];
+    if (!def.boca || !mano || !lugar) return null;
+    const [peso, toca] = def.boca(seg / ac.dur, seg);
+    if (peso <= 0.001) return null;
+    // La boca con la pose del cuadro anterior, pero con el grupo ya donde está ahora (anduvo o se paró).
+    this.grupo.updateMatrixWorld(true);
+    if (!this.boca(this.bocaPunto)) return null;
+    const s = mano.getWorldScale(Q.o).x, [lejos, cerca] = lugar;
+    // Lo que sobresale alrededor de la boca (un bigote, una nariz) corre el objeto adelante: no lo atraviesa.
+    const [bu, bv, bm] = bocaPintada(this.d, this.pl) ?? [0.5, 0.75, 0.15], frente = sobresale(relieve(this.d, this.pl), bu - 0.2, bu + 0.2, bv - 0.25, bv + 0.1);
+    const adelante = Q.d.set(0, 0, 1).applyQuaternion(this.grupo.quaternion).setY(0).normalize();
+    this.bocaPunto.addScaledVector(adelante, (THREE.MathUtils.lerp(lejos[1], cerca[1], toca) + frente) * s).y += THREE.MathUtils.lerp(lejos[0], cerca[0], toca) * s;
+    // Brazo corto (Pacman): si no llega al medio de la boca, va hacia la comisura de su lado, lo justo para llegar.
+    const j = this.modelo.juntas, hombro = j.brazoD?.getWorldPosition(Q.h), largo = ((j.antebrazoD?.position.length() ?? 0) + mano.position.length()) * s * 0.95;
+    if (hombro && this.bocaPunto.distanceTo(hombro) > largo) {
+      const lado = Q.o.set(-1, 0, 0).applyQuaternion(this.grupo.quaternion), max = bm * this.pl.cara!.ancho * s;
+      for (let k = 1; k <= 4 && this.bocaPunto.distanceTo(hombro) > largo; k++) this.bocaPunto.addScaledVector(lado, max / 4);
+    }
+    return { punto: this.bocaPunto, peso };
+  }
+
+  /**
+   * La boca en el mundo (ver `bocaPintada`); sin boca pintada (un pico o una boca 3D), abajo en la ventana de la cara,
+   * que está sobre la superficie: la mandíbula queda adentro de la cabeza. Null sin cara.
+   */
+  private boca(v: THREE.Vector3) {
+    const c = this.d.cara, pc = this.pl.cara;
+    if (!c || !pc) return null;
+    const [bu, bv] = bocaPintada(this.d, this.pl) ?? [0.5, 0.75], sk = this.modelo.malla.skeleton;
+    const i = sk.bones.indexOf(this.modelo.juntas[c.en] ?? this.modelo.juntas.cuerpo);
+    return v.set(c.pos[0] + (bu - 0.5) * c.t[0], c.pos[1] + (0.5 - bv) * c.t[1], c.pos[2]).multiplyScalar(pc.ancho / c.t[0])
+      .applyMatrix4(sk.boneInverses[i]).applyMatrix4(sk.bones[i].matrixWorld);
+  }
+
+  /**
+   * La mano no atraviesa la cara: si, con la pose de la acción, lo que tiene en la mano (o la mano) queda dentro de la
+   * cabeza o pegado a ella delante de la ventana de la cara, la corre hacia adelante hasta su superficie (`relieve`:
+   * los ojos saltones de la rana, el bigote de la tostadora). Lo pide `Animador.alcanzar` cuando no hay otro alcance,
+   * con la mano en la pose de la acción, antes de moverla. Null si no hace falta.
+   */
+  private apartar(mano: THREE.Bone) {
+    const meta = this.metaApartar(mano), dt = this.dtCuadro;
+    // El peso sube y baja de a poco (en ~0,2 s): la pose del brazo y la del alcance no son iguales, y de golpe salta.
+    this.apartarPeso = dt > 0 ? this.apartarPeso + THREE.MathUtils.clamp(meta - this.apartarPeso, -5 * dt, 5 * dt) : meta;
+    if (meta <= 0) mano.getWorldPosition(this.apartado); // saliendo: hacia donde ya está la mano
+    // El punto también se suaviza: el relieve va por celdas y, al pasar de una a otra, el límite cambia de golpe.
+    if (this.apartarPeso <= 0.001 || dt <= 0) this.apartadoSuave.copy(this.apartado);
+    else this.apartadoSuave.lerp(this.apartado, Math.min(1, dt * 10));
+    return this.apartarPeso > 0.001 ? { punto: this.apartadoSuave, peso: this.apartarPeso } : null;
+  }
+
+  /** Cuánto hace falta apartar (0 a 1) y adónde (`apartado`, la muñeca corrida). */
+  private metaApartar(mano: THREE.Bone) {
+    const c = this.d.cara, r = relieve(this.d, this.pl), sk = this.modelo.malla.skeleton;
+    const i = c ? sk.bones.indexOf(this.modelo.juntas[c.en] ?? this.modelo.juntas.cuerpo) : -1;
+    if (!c || !r || i < 0) return 0;
+    sk.bones[i].updateWorldMatrix(true, false);
+    // La punta: el objeto donde lo pone `objetosDeMano` (en el espacio del personaje desde la muñeca), o la mano.
+    const k = this.pl.cara!.ancho / c.t[0], obj = [...this.objetos.values()].find(g => g.visible), muneca = mano.getWorldPosition(Q.h);
+    const punta = Q.d.copy(this.puntaLocal).multiplyScalar(obj ? 1 : 0).applyQuaternion(this.grupo.getWorldQuaternion(Q.b)).multiplyScalar(this.grupo.getWorldScale(Q.o).x).add(muneca);
+    const ag = this.d.caracter.agarre;
+    if (obj && ag) punta.add(Q.o.set(...ag).applyQuaternion(mano.getWorldQuaternion(Q.b)).multiplyScalar(mano.getWorldScale(Q.v3).x));
+    const m = M.a.multiplyMatrices(sk.bones[i].matrixWorld, sk.boneInverses[i]), p = Q.o.copy(punta).applyMatrix4(M.b.copy(m).invert());
+    const u = (p.x / k - c.pos[0]) / c.t[0] + 0.5, v = 0.5 - (p.y / k - c.pos[1]) / c.t[1];
+    if (u < -0.25 || u > 1.25 || v < -0.25 || v > 1.25) return 0;
+    // Lo que tiene en la mano, como una bola de su tamaño alrededor del centro.
+    const radio = obj ? radioDe(obj) / mano.getWorldScale(Q.v3).x : 0.03;
+    const du = radio / k / c.t[0], dv = radio / k / c.t[1], z0 = c.pos[2] * k;
+    const limite = z0 + sobresale(r, u - du, u + du, v - dv, v + dv) + radio + 0.01;
+    if (p.z >= limite || p.z < z0 - c.t[1] * k) return 0; // delante de la cara, o muy atrás (rascándose la nuca)
+    const corre = Q.v3.set(p.x, p.y, limite).applyMatrix4(m).sub(punta);
+    this.apartado.copy(muneca).add(corre);
+    return Math.min(1, (limite - p.z) / 0.04);
   }
 
   /** El objeto de la acción en curso: aparece cuando la mano sube y se va antes de que baje. */
@@ -495,7 +673,10 @@ export class Personaje3D {
     for (let b: THREE.Object3D | null = j.manoD; b && b !== this.grupo; b = b.parent) inv.premultiply(b.quaternion);
     inv.invert();
     ubicar(o, u, seg, g.position, Q.e, ac!.a);
+    this.puntaLocal.copy(g.position);
     g.position.applyQuaternion(inv);
+    const ag = this.d.caracter.agarre;
+    if (ag) g.position.add(Q.h.set(...ag));
     g.quaternion.copy(inv).multiply(Q.b.setFromEuler(Q.e));
   }
 

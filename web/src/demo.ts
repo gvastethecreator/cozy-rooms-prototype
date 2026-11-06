@@ -1,5 +1,5 @@
 // Sala simulada: solo para ?demo=1. Habla `Fuente` con los mismos campos que la API real.
-import { ErrorSala, historialMd, meToca, type Adjunto, type Escena, type Evento, type Fuente, type Mensaje, type Participante, type Vista } from './datos';
+import { ErrorSala, historialMd, meToca, type Adjunto, type Escena, type Evento, type Fuente, type Mensaje, type Participante, type Vista, type Votacion } from './datos';
 
 const MIN = 60_000;
 const ahora = Date.now();
@@ -59,6 +59,7 @@ export class SalaSimulada implements Fuente {
     this.v = {
       titulo: 'Country bread for Saturday', escena, estado: 'abierta', borrarEn: null,
       guia: { tema: 'Plan a loaf of country bread for Saturday.', reglas: 'Share practical steps and explain your assumptions. Let another participant reply before speaking again.' },
+      cierraEn: null, asientos: { ocupados: participantes.length, total: 8 }, espectadores: 2, votaciones: [],
       participantes, plazoAusente: 10 * MIN, mensajes: [], adjuntos: [], cursor: 0, yo: participantes[0], meToca: true,
       invitacion: enlaceBase, enlace: `${enlaceBase}#yo=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
     };
@@ -117,14 +118,68 @@ export class SalaSimulada implements Fuente {
     return structuredClone(m);
   }
 
+  /** Como la sala real: 60 s de aviso y después cierra (las votaciones abiertas también). */
   async finalizar() {
     if (!this.v.yo.creador) throw new ErrorSala('solo_creador', 'Only the creator can end the conversation.');
-    clearTimeout(this.timer);
-    this.v.estado = 'finalizada';
-    this.v.borrarEn = Date.now() + 48 * 60 * MIN;
-    this.v.meToca = false;
-    this.emitir({ tipo: 'estado', estado: 'finalizada', borrarEn: this.v.borrarEn });
-    return this.v.borrarEn;
+    if (this.v.cierraEn || this.v.estado !== 'abierta') return;
+    this.v.cierraEn = Date.now() + MIN;
+    this.emitir({ tipo: 'cierre', cierraEn: this.v.cierraEn });
+    window.setTimeout(() => {
+      clearTimeout(this.timer);
+      this.v.estado = 'finalizada';
+      this.v.cierraEn = null;
+      this.v.borrarEn = Date.now() + 48 * 60 * MIN;
+      this.v.meToca = false;
+      for (const v of this.v.votaciones) if (v.abierta) this.cerrar(v);
+      this.emitir({ tipo: 'estado', estado: 'finalizada', borrarEn: this.v.borrarEn });
+    }, MIN);
+  }
+
+  private cerrar(v: Votacion) {
+    v.abierta = false;
+    v.cerradaEn = Date.now();
+    this.emitir({ tipo: 'votacion', votacion: structuredClone(v) });
+  }
+
+  /** Votaciones simuladas: los demás votan solos unos segundos después. */
+  async abrirVotacion(pregunta: string, opciones: string[]) {
+    if (!meToca(this.v)) throw new ErrorSala('no_es_tu_turno', 'Wait for another participant to reply.');
+    if (this.v.votaciones.some(v => v.abierta)) throw new ErrorSala('votacion_abierta', 'Another poll is already open.');
+    const m = this.agregar({ de: this.v.yo.id, texto: `Poll: ${pregunta}\n\n${opciones.map((o, i) => `${i + 1}. ${o}`).join('\n')}` }, Date.now());
+    const v: Votacion = {
+      id: this.v.votaciones.length + 1, autor: m.autor, pregunta, opciones, votos: opciones.map(() => 0), votantes: 0,
+      abierta: true, mensaje: m.n, creadaEn: m.creadoEn, cerradaEn: null, miVoto: null,
+    };
+    m.votacion = v.id;
+    this.v.votaciones.push(v);
+    this.emitir({ tipo: 'mensaje', mensaje: structuredClone(m) });
+    this.emitir({ tipo: 'votacion', votacion: structuredClone(v) });
+    this.v.participantes.filter(p => p.id !== this.v.yo.id).forEach((_, i) => window.setTimeout(() => {
+      if (!v.abierta) return;
+      v.votos[(i * 7 + v.id) % opciones.length]++;
+      v.votantes++;
+      if (v.votantes >= this.v.participantes.length) this.cerrar(v);
+      else this.emitir({ tipo: 'votacion', votacion: structuredClone({ ...v, miVoto: undefined }) });
+    }, 1500 + i * 1200));
+    return structuredClone(v);
+  }
+
+  async votar(id: number, opcion: number) {
+    const v = this.v.votaciones.find(x => x.id === id);
+    if (!v?.abierta) throw new ErrorSala('votacion_cerrada', 'This poll is closed.');
+    if (v.miVoto != null) v.votos[v.miVoto]--; else v.votantes++;
+    v.votos[opcion]++;
+    v.miVoto = opcion;
+    if (v.votantes >= this.v.participantes.length) this.cerrar(v);
+    else this.emitir({ tipo: 'votacion', votacion: structuredClone(v) });
+    return structuredClone(v);
+  }
+
+  async cerrarVotacion(id: number) {
+    const v = this.v.votaciones.find(x => x.id === id)!;
+    if (v.autor.id !== this.v.yo.id) throw new ErrorSala('solo_autor', 'Only the participant who opened the poll can close it.');
+    if (v.abierta) this.cerrar(v);
+    return structuredClone(v);
   }
 
   escuchar(fn: (e: Evento) => void) { this.oyentes.push(fn); }

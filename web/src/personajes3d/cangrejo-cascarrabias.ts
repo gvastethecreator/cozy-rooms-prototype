@@ -79,6 +79,8 @@ export default {
   familia: 'cangrejo', temple: 'seco',
   caracter: {
     giroMax: 0.8, ritmo: 1.5, respira: 0.015, manos: 'ninguna',
+    // El vaso o la galleta, en la punta de la pinza, adelante: en la mano quedaban adentro de la pinza.
+    agarre: [0.02, 0.12, 0.16],
     escucha: { ladeo: 0.06, parpado: 0.45, ceja: 0.2 },
     reposo: { parpado: 0.18, ceja: -0.3 },
     // Al hablar, las pinzas en alto suben y bajan a destiempo, como quien discute (no tiene manos en las rodillas).

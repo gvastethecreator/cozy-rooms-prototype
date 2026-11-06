@@ -45,20 +45,38 @@ const JUEGOS = new Set(['dardos', 'pinball', 'mando', 'guitarra', 'golf', 'ajedr
 type Pedido = { tipo: TipoPlano; quienes: Personaje3D[]; otro: Personaje3D | null; clave: string; esquina?: number; objeto?: THREE.Vector2 };
 type Toma = { pos: THREE.Vector3; mira: THREE.Vector3; fov: number };
 /** `ignora`: personajes que pueden estar cerca de la lente. `tapan`: de esos, los que igual no pueden tapar lo que se ve. */
-type Candidata = Toma & { puntos: number; ve: THREE.Vector3[]; ignora: Personaje3D[]; tapan?: Personaje3D[] };
+type Candidata = Toma & Extra & { puntos: number; ve: THREE.Vector3[]; ignora: Personaje3D[]; tapan?: Personaje3D[] };
 /**
  * `acerca`: cuánto se acerca la cámara a lo que encuadra durante el plano (0 a 1); `arco`: cuánto gira alrededor
- * (rad). Los dos ya probados con `sirve`. `espalda` y `tapado`: cuánto hace que se ve la espalda de quien encuadra o
- * que alguien quedó pegado a la lente.
+ * (rad). Los dos ya probados con `sirve`. `espalda`, `tapado` y `vacio`: cuánto hace que se ve la espalda de quien
+ * encuadra, que alguien quedó pegado a la lente o que no queda ninguna cara de los del plano en el cuadro. `urgente`:
+ * entró por un corte urgente.
  */
-type Plano = Pedido & Toma & { desde: number; base: THREE.Vector3; caraInicio: THREE.Vector3; espalda: number; tapado: number; acerca: number; arco: number };
+type Plano = Pedido & Toma & { desde: number; base: THREE.Vector3; caraInicio: THREE.Vector3; espalda: number; tapado: number; vacio: number; acerca: number; arco: number; urgente: boolean };
+/**
+ * Lo que una candidata pide además de `sirve`: `limpio`, cuánto del cuadro puede tapar otro personaje más cerca que
+ * el sujeto, mire adonde mire; `mesa`, cuánto pueden ocupar los muebles más cerca que el sujeto; `dentro`, puntos
+ * que tienen que caer en el cuadro; `contra`, personajes cuyas mallas no pueden tapar ningún punto de `ve`.
+ */
+type Extra = { limpio?: number; mesa?: number; dentro?: THREE.Vector3[]; contra?: Personaje3D[] };
 /** Línea entre dos personajes (ordenados por id) y el lado en que quedó la cámara la última vez (0: ninguno aún). */
 type Eje = { clave: string; a: THREE.Vector2; b: THREE.Vector2; lado: number };
 
 /** Ningún plano dura menos que esto. */
 const MINIMO = 4;
 /** Quien empieza a hablar o reacciona fuerte se muestra ya (el plano anterior dura al menos esto). */
-const AL_HABLAR = 1.2;
+const AL_HABLAR = 1.5;
+/**
+ * Ningún plano dura menos que esto, aunque la toma se arruine (de espaldas, tapada, vacía): hasta acá, la mira la sigue
+ * reencuadrando. Solo un plano que se quedó sin nadie corta antes.
+ */
+const MIN_PLANO = 1.5;
+/** Un plano que entró por un corte urgente dura al menos esto, aunque llegue otro urgente: no se encadenan. */
+const ENTRE_URGENTES = 2.5;
+/** Un plano general dura esto: solo reubica. */
+const GENERAL = 4;
+/** Sin nada que mostrar, un plano general recién pasado esto desde el anterior. */
+const ENTRE_GENERALES = 25;
 /** Un seguimiento cede a uno general pasado este tiempo. */
 const LARGO = 11;
 /** Un corte que no es urgente espera, a lo sumo esto más, a que termine de caminar quien está en el plano. */
@@ -114,6 +132,12 @@ function centroCaras(ms: Personaje3D[], v = new THREE.Vector3()) {
   for (const m of ms) v.add(cara(m, V.g));
   return ms.length ? v.divideScalar(ms.length) : v;
 }
+/** Dónde cae `v` en el alto del cuadro (-1 abajo, 1 arriba) con la cámara en `pos` mirando a `mira`. */
+function alturaEnCuadro(pos: THREE.Vector3, mira: THREE.Vector3, fov: number, v: THREE.Vector3) {
+  const f = O.a.subVectors(mira, pos).normalize(), arr = O.b.crossVectors(O.b.crossVectors(f, ARRIBA).normalize(), f);
+  const q = V.f.subVectors(v, pos);
+  return q.dot(arr) / (Math.max(0.01, q.dot(f)) * Math.tan(rad(fov) / 2));
+}
 const enPiso = (m: Personaje3D) => new THREE.Vector2(m.grupo.position.x, m.grupo.position.z);
 const enPiso3 = (v: THREE.Vector3) => new THREE.Vector2(v.x, v.z);
 /** Hacia dónde mira el cuerpo, en el piso. */
@@ -143,25 +167,44 @@ function caja(m: Personaje3D) {
 }
 /**
  * Qué parte del cuadro (0 a 1) tapa `m` visto desde `pos` (su caja proyectada), a qué profundidad está su centro y
- * dónde cae ese centro en el ancho del cuadro (-1 a 1). `f`, `der` y `arr`: los ejes de la cámara; `tx` y `ty`:
- * tangentes de medio campo. Si la caja cruza el plano de la cámara, tapa todo.
+ * dónde cae ese centro en el ancho del cuadro (-1 a 1); `borde`: si el borde del cuadro lo corta. `f`, `der` y `arr`:
+ * los ejes de la cámara; `tx` y `ty`: tangentes de medio campo.
  */
 function ocupa(m: Personaje3D, pos: THREE.Vector3, f: THREE.Vector3, der: THREE.Vector3, arr: THREE.Vector3, tx: number, ty: number) {
   const b = caja(m), z = b.getCenter(O.b).sub(pos).dot(f);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, atras = 0;
   for (let i = 0; i < 8; i++) {
-    const q = O.a.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(pos), zq = q.dot(f);
-    if (zq < 0.05) { atras++; continue; }
+    const q = O.a.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(pos);
+    let zq = q.dot(f);
+    // Una esquina detrás de la cámara se proyecta como si estuviera justo delante: se va lejos de su lado del cuadro
+    // (alguien al costado de la cámara, fuera de cuadro, no tapa nada; alguien pegado delante, todo).
+    if (zq < 0.05) { atras++; zq = 0.05; }
     const x = q.dot(der) / (zq * tx), y = q.dot(arr) / (zq * ty);
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
-  if (atras === 8) return { parte: 0, z, cx: 0 };
-  if (atras) return { parte: 1, z, cx: 0 };
+  if (atras === 8) return { parte: 0, z, cx: 0, borde: false };
   const ox = Math.max(0, Math.min(1, x1) - Math.max(-1, x0)), oy = Math.max(0, Math.min(1, y1) - Math.max(-1, y0));
-  return { parte: (ox * oy) / 4, z, cx: (x0 + x1) / 2 };
+  return { parte: (ox * oy) / 4, z, cx: (x0 + x1) / 2, borde: ox * oy > 0 && (atras > 0 || x0 < -1 || x1 > 1 || y0 < -1 || y1 > 1) };
+}
+/**
+ * Lo más alto de la cabeza: la coronilla o, si sus mallas pasan de ella (la tele de Clanky, un sombrero), su caja, a lo
+ * sumo un 35 % del alto más arriba (unos brazos en alto no cuentan).
+ */
+function techo(m: Personaje3D) {
+  const c = m.cima(new THREE.Vector3()).y;
+  return Math.max(c, Math.min(caja(m).max.y, c + alto(m) * 0.35));
 }
 /** Cuánto del cuadro puede tapar alguien de espaldas en primer término. */
 const ESTORBO = 0.15;
+/**
+ * Lo más alto de la cabeza, a lo sumo a esta altura del cuadro (-1 abajo, 1 arriba). `AIRE`, en los planos medios y de
+ * conjunto: deja lugar para el globo arriba de la cabeza (unos 95 px en un cuadro de 730). `CORONA`, en los primeros
+ * planos y por encima del hombro, donde el globo va al costado de la cara.
+ */
+const AIRE = 0.68;
+const CORONA = 0.85;
+/** La mesa delante del sujeto: nunca más de la mitad del cuadro (lo normal es un tercio, ver `uno`). */
+const MESA_MAX = 0.5;
 /** Dirección en el piso de `de` hacia `a`, normalizada. */
 const hacia = (de: THREE.Vector2, a: THREE.Vector3) => new THREE.Vector2(a.x - de.x, a.z - de.y).normalize();
 /** ¿`m` le da la espalda a una cámara en `pos`? La cara a más de 100° o el cuerpo a más de 115°. */
@@ -194,8 +237,6 @@ export class Director {
   private hablaba: Personaje3D | null = null;
   /** El último que habló, aunque después haya habido silencio. */
   private ultimo: Personaje3D | null = null;
-  /** Cuándo terminó el último turno de la ronda (aunque ya se haya mostrado su contraplano). */
-  private finTurno = -Infinity;
   /** Fin del último turno: el contraplano se muestra una vez. */
   private fin: { quien: Personaje3D; t: number; visto: boolean } | null = null;
   /** Desde cuándo cada uno hace algo junto a un objeto (para el plano detalle). */
@@ -216,6 +257,8 @@ export class Director {
   private ultimosGenerales = [0, 0];
   /** Cuándo terminó el último seguimiento: dos seguidos de gente suelta cansan. */
   private finSeguir = -Infinity;
+  /** Cuándo empezó el último plano general (o la entrada). */
+  private ultimoGeneral = -Infinity;
   private todos: Personaje3D[] = [];
   private vista = new THREE.Vector3();
   private rayo = new THREE.Raycaster();
@@ -243,7 +286,7 @@ export class Director {
     const habla = sujetos.find(s => s.habla)?.modelo ?? null;
     if (habla !== this.hablaba) {
       if (habla && this.ultimo && this.ultimo !== habla) this.previo = this.ultimo;
-      if (this.hablaba && !habla) { this.fin = { quien: this.hablaba, t, visto: false }; this.finTurno = t; }
+      if (this.hablaba && !habla) { this.fin = { quien: this.hablaba, t, visto: false }; }
       this.hablaba = habla;
       if (habla) this.ultimo = habla;
     }
@@ -261,27 +304,35 @@ export class Director {
     for (const [clave, hasta] of this.rechazos) if (t > hasta) this.rechazos.delete(clave);
 
     const p = this.plano, edad = p ? t - p.desde : 0;
-    let quiero = this.pedir(sujetos, ctx, habla, t);
-    // Lo pedido no tiene toma: el general; si el general ya lleva 6 s, otra cosa del reposo (no se queda ahí).
-    if (this.rechazos.has(quiero.clave)) quiero = p?.tipo === 'general' && edad > 6 ? this.reposo([...sujetos].sort((a, b) => (a.id < b.id ? -1 : 1)).map(s => s.modelo), true) : this.general(quiero.clave);
+    const orden = [...sujetos].sort((a, b) => (a.id < b.id ? -1 : 1)).map(s => s.modelo);
     const perdido = !p || p.quienes.some(m => !presentes.has(m)) || (!!p.otro && !presentes.has(p.otro));
+    let quiero = this.pedir(sujetos, ctx, habla, t);
+    // Lo pedido no tiene toma: otra cosa del reposo que no sea un general; si tampoco hay, sigue el plano en curso
+    // (un general solo si no queda otra). Mientras alguien habla, nunca un plano de otro: el plano en curso si lo
+    // incluye y, si no, el general (se ve quién habla y su globo entra arriba).
+    if (this.rechazos.has(quiero.clave)) {
+      if (habla) quiero = p && !perdido && p.quienes.includes(habla) ? p : this.general(quiero.clave);
+      else quiero = this.reposo(orden, t, true) ?? (p && !perdido ? p : this.general(quiero.clave));
+    }
     // Cortes motivados: quien empieza a hablar o reacciona fuerte entra enseguida. Los demás esperan lo suyo y,
     // si alguien del plano está a mitad de camino, a que llegue (salvo que el plano sea justo seguirlo).
     const aHablar = !!habla && quiero.quienes[0] === habla && p?.quienes[0] !== habla;
-    const urgente = aHablar || quiero.clave.startsWith('fuerte|') || quiero.clave.startsWith('momento|');
+    const urgente = aHablar || /^(fuerte|fuertes|momento)\|/.test(quiero.clave);
     // Si se van todos los del plano, el plano ya no tiene a nadie: no espera.
     const caminando = !!p && p.tipo !== 'seguir' && p.tipo !== 'general' && p.tipo !== 'entrada' && p.quienes.some(m => m.caminando) && !p.quienes.every(m => m.caminando);
     const llego = p?.tipo === 'seguir' && !p.quienes[0].caminando;
-    const minimo = p?.tipo !== 'entrada' && urgente ? AL_HABLAR : llego ? 2 : MINIMO;
+    // Dos urgentes seguidos no se pisan: el segundo espera a que el primero dure lo suyo.
+    const minimo = p?.tipo !== 'entrada' && urgente ? (p?.urgente ? ENTRE_URGENTES : AL_HABLAR) : llego ? 2 : MINIMO;
     const espera = !urgente && caminando && edad < MINIMO + ESPERA;
-    // Un plano de una persona que la dejó de espaldas (se dio vuelta, se fue caminando) o con alguien pegado a la
-    // lente se cambia. Si la escena sigue pidiendo a la misma persona (habla, camina), otra toma; si no, lo que pida.
-    const malo = !!p && ((p.espalda > 0.7 && edad >= 1.5) || p.tapado > 0.4);
+    // Un plano de una persona que la dejó de espaldas (se dio vuelta, se fue caminando), con alguien pegado a la lente
+    // o sin ninguna cara de los suyos en el cuadro se cambia. Si la escena sigue pidiendo a la misma persona (habla,
+    // camina), otra toma; si no, lo que pida.
+    const malo = !!p && edad >= MIN_PLANO && (p.espalda > 0.7 || p.tapado > 0.4 || p.vacio > 0.6);
     // Una toma rehecha lleva «@» en la clave: sigue siendo el mismo pedido.
     const actual = p?.clave.split('@')[0], mismo = quiero.clave.split('@')[0] === actual;
     if (malo && mismo && !p.clave.includes('@')) quiero = { ...quiero, clave: `${actual}@${Math.round(t)}` };
-    else if (malo) { this.rechazos.set(actual!, t + 6); if (mismo) quiero = this.general(actual!); }
-    if (perdido || malo || (quiero.clave !== actual && quiero.clave !== p.clave && edad >= minimo && !espera)) this.cortar(quiero, t);
+    else if (malo) { this.rechazos.set(actual!, t + 6); if (mismo) quiero = this.reposo(orden, t, true) ?? this.general(actual!); }
+    if (perdido || malo || (quiero.clave !== actual && quiero.clave !== p.clave && edad >= minimo && !espera)) this.cortar(quiero, t, perdido || malo, urgente);
     this.mover(cam, t, dt, mov);
   }
 
@@ -294,9 +345,9 @@ export class Director {
     if (habla) {
       // Mientras habla no se corta: la frase dura a lo sumo 7 s.
       if (DE_HABLA.includes(p.tipo) && p.quienes[0] === habla) return p;
-      // El otro de la charla: si responde enseguida (menos de 8 s desde el turno anterior), quien acaba de hablar
-      // (así sale el contraplano); si no, a quien le habla (`oyente`, lo fijan las rutinas) o quien habló antes.
-      const cand = (this.previo && t - this.finTurno < 8 ? this.previo : null) ?? habla.oyente ?? this.previo, otro = cand && cand !== habla && cand.posicion.distanceTo(habla.posicion) < 6.5 ? cand : null;
+      // El otro de la charla: a quien le habla (`oyente`, lo fijan las rutinas: es adonde gira la cabeza, así que por
+      // encima de su hombro se le ve la cara) o, si no hay, quien habló antes.
+      const cand = this.aQuienMira(habla) ?? habla.oyente ?? this.previo, otro = cand && cand !== habla && cand.posicion.distanceTo(habla.posicion) < 6.5 ? cand : null;
       // Con alguien a quien responde: casi siempre por encima de su hombro, y si el plano anterior de la charla
       // era el contraplano de esta misma dupla, sigue del otro lado. Si no, plano medio o primer plano (por el id y
       // el reloj; el primer plano no se repite).
@@ -319,7 +370,13 @@ export class Director {
     // Alguien reacciona fuerte (festeja, se lamenta, se sorprende): se le corta, salvo que ya esté en su plano.
     let fuerte: Personaje3D | null = null, desde = -Infinity;
     for (const [m, d] of this.fuerte) if (t - d < 1.5 && d > desde) { fuerte = m; desde = d; }
-    if (fuerte && !(DE_UNO.includes(p.tipo) && p.quienes[0] === fuerte)) {
+    if (fuerte && !(DE_UNO.includes(p.tipo) && p.quienes[0] === fuerte) && !(p.clave.startsWith('fuertes|') && p.quienes.includes(fuerte))) {
+      // Dos reacciones fuertes seguidas (el plano de la primera todavía está): los dos juntos, en vez de otro corte.
+      const ya = p.clave.startsWith('fuerte|') ? p.quienes[0] : null;
+      if (ya && ya !== fuerte && ya.posicion.distanceTo(fuerte.posicion) < 3) {
+        const [x, y] = ya.id < fuerte.id ? [ya, fuerte] : [fuerte, ya];
+        return { tipo: 'oyentes', quienes: [x, y], otro: null, clave: `fuertes|${x.id}|${y.id}|${desde}` };
+      }
       const otro = ctx.grupo.find(m => m !== fuerte) ?? ctx.par?.quienes.find(m => m !== fuerte) ?? null;
       return { tipo: 'reaccion', quienes: [fuerte], otro, clave: `fuerte|${fuerte.id}|${desde}` };
     }
@@ -341,7 +398,7 @@ export class Director {
       if (t - desde < 3.5 && m.destino) return { tipo: 'detalle', quienes: [m], otro: null, clave: `detalle|${m.id}|${desde}`, objeto: m.destino.clone() };
     }
     const cansado = p.tipo === 'seguir' && edad > LARGO;
-    const recien = (p.tipo === 'general' || p.tipo === 'entrada') && edad < 6;
+    const recien = (p.tipo === 'general' || p.tipo === 'entrada') && edad < GENERAL;
     const par = ctx.par;
     if (par && !recien) {
       const [a] = par.quienes;
@@ -352,7 +409,7 @@ export class Director {
     // Seguimientos de gente suelta: el en curso sigue; otro, recién 8 s después del anterior (encadenados cansan).
     if (anda && !cansado && !recien && (p.tipo === 'seguir' ? p.quienes[0] === anda : t - this.finSeguir > 8)) return this.siguiendo(anda);
     if (recien) return p;
-    return this.reposo(orden);
+    return this.reposo(orden, t)!;
   }
 
   /**
@@ -399,6 +456,18 @@ export class Director {
     return { tipo, quienes: [a], otro: b, clave: `${tipo}|${a.id}|${b.id}|${ids}|${i}` };
   }
 
+  /** A quién mira `m` ahora: el más cercano a su mirada, a menos de 30° y de 6,5 m. */
+  private aQuienMira(m: Personaje3D) {
+    const mi = mirada(m).clone(), p = enPiso(m);
+    let mejor: Personaje3D | null = null, ang = rad(30);
+    for (const o of this.todos) {
+      if (o === m || o.posicion.distanceTo(m.posicion) > 6.5) continue;
+      const a = Math.acos(clamp(mi.dot(hacia(p, o.grupo.position)), -1, 1));
+      if (a < ang) { ang = a; mejor = o; }
+    }
+    return mejor;
+  }
+
   /** Seguir a `m`: el plano en curso si ya lo sigue (aunque se haya rehecho desde otro lado). */
   private siguiendo(m: Personaje3D): Pedido {
     const p = this.plano;
@@ -407,21 +476,29 @@ export class Director {
 
   /**
    * Sin nada que mostrar: por ventanas del reloj, la sala entera, el retrato de alguien sentado o dos que están
-   * sentados al lado. Dos ventanas seguidas no repiten la misma opción ni dos planos generales.
+   * sentados al lado. Dos ventanas seguidas no repiten la misma opción, y un general sale recién `ENTRE_GENERALES`
+   * después del anterior. Salta lo rechazado; con `sinGeneral`, null si no queda nada.
    */
-  private reposo(orden: Personaje3D[], sinGeneral = false): Pedido {
+  private reposo(orden: Personaje3D[], t: number, sinGeneral = false): Pedido | null {
     const w = ventana(), sentados = orden.filter(m => m.sentado);
-    const esGeneral = (k: number) => hash(k, 3) < 0.2;
-    if (!sentados.length || (!sinGeneral && esGeneral(w) && !esGeneral(w - 1))) return this.general(String(w));
+    if (!sinGeneral && (!sentados.length || (hash(w, 3) < 0.2 && t - this.ultimoGeneral > ENTRE_GENERALES))) return this.general(String(w));
+    if (!sentados.length) return null;
     const opciones: Pedido[] = sentados.map(m => ({ tipo: 'retrato', quienes: [m], otro: null, clave: `retrato|${m.id}` }));
     sentados.forEach((a, i) => {
       const b = sentados.slice(i + 1).find(x => x.posicion.distanceTo(a.posicion) < 1.7);
       if (b) opciones.push({ tipo: 'oyentes', quienes: [a, b], otro: null, clave: `oyentes|${a.id}|${b.id}` });
     });
-    const elegir = (k: number) => Math.floor(hash(k, 5) * opciones.length);
+    // Si no hay retrato ni dos sentados que sirvan, por encima del hombro de a quien mira cada uno (antes que un general).
+    const n = opciones.length;
+    for (const a of sentados) {
+      const b = this.aQuienMira(a);
+      if (b) opciones.push({ tipo: 'hombro', quienes: [a], otro: b, clave: `hombro|${a.id}|${b.id}|reposo` });
+    }
+    const elegir = (k: number) => Math.floor(hash(k, 5) * n);
     let i = elegir(w);
-    if (i === elegir(w - 1)) i = (i + 1) % opciones.length;
-    return opciones[i];
+    if (i === elegir(w - 1)) i = (i + 1) % n;
+    for (let k = 0; k < opciones.length; k++) { const o = opciones[k < n ? (i + k) % n : k]; if (!this.rechazos.has(o.clave)) return o; }
+    return sinGeneral ? null : this.general(String(w));
   }
 
   /**
@@ -447,8 +524,11 @@ export class Director {
     return { clave, a: enPiso(a), b: enPiso(b), lado: this.ejes.get(clave) ?? 0 };
   }
 
-  /** Corte seco: los movimientos de cámara van dentro de cada plano (ver `mover`). Si no hay toma que sirva, general. */
-  private cortar(q: Pedido, t: number) {
+  /**
+   * Corte seco: los movimientos de cámara van dentro de cada plano (ver `mover`). Si no hay toma que sirva, sigue el
+   * plano en curso; si hay que cortar sí o sí (`forzado`: el plano se quedó sin nadie, de espaldas o tapado), general.
+   */
+  private cortar(q: Pedido, t: number, forzado: boolean, urgente: boolean) {
     const t0 = performance.now();
     this.hasta = t0 + 12;
     this.prepararCorte();
@@ -461,18 +541,30 @@ export class Director {
     // En un encuentro, si nada de eso sirve, el plano de todos.
     const enc = this.enc && this.enc.miembros.includes(a) ? this.enc : null;
     const todos: Pedido[] = enc && !habla && (q.tipo === 'hombro' || q.tipo === 'reaccion') ? [{ ...q, tipo: enc.miembros.length > 2 ? 'grupo' : 'dos', quienes: enc.miembros, otro: null, objeto: this.objetoDe(enc.miembros, enc.juego) }] : [];
-    const otras: Pedido[] = q.tipo === 'hombro' ? [...(habla ? ['habla', 'primer'] : ['reaccion']).map(tipo => ({ ...q, tipo: tipo as TipoPlano })), ...todos]
+    // El plano de todos (o de dos) sin toma: por encima del hombro de cada uno hacia el otro, y si no, cada uno solo.
+    // Quien habla siempre en cuadro: si ninguna toma suya sirve, con quien le habla en un plano de dos, si están cerca
+    // (más lejos, los dos salen chicos: mejor el general).
+    const deDos: Pedido[] = habla && q.otro && a.posicion.distanceTo(q.otro.posicion) < 2.5 ? [{ ...q, tipo: 'dos', quienes: [a, q.otro], otro: null }] : [];
+    const otras: Pedido[] = q.tipo === 'hombro' ? [...(habla ? ['habla', 'primer'] : ['reaccion']).map(tipo => ({ ...q, tipo: tipo as TipoPlano })), ...todos, ...deDos]
       : q.tipo === 'reaccion' && todos.length ? todos
-      : q.tipo === 'habla' ? [{ ...q, tipo: 'primer' }] : q.tipo === 'primer' ? [{ ...q, tipo: 'habla' }]
-      : (q.tipo === 'dos' || q.tipo === 'grupo') && b ? [{ ...q, tipo: 'reaccion', quienes: [a], otro: b }, { ...q, tipo: 'reaccion', quienes: [b], otro: a }] : [];
+      : q.tipo === 'habla' ? [{ ...q, tipo: 'primer' }, ...deDos] : q.tipo === 'primer' ? [{ ...q, tipo: 'habla' }, ...deDos]
+      : (q.tipo === 'dos' || q.tipo === 'grupo' || q.tipo === 'oyentes') && b ? [{ ...q, tipo: 'hombro', quienes: [a], otro: b }, { ...q, tipo: 'hombro', quienes: [b], otro: a }, { ...q, tipo: 'reaccion', quienes: [a], otro: b }, { ...q, tipo: 'reaccion', quienes: [b], otro: a }] : [];
     for (const otra of otras) {
       if (toma) break;
       toma = this.componer(otra);
       if (toma) q = otra;
     }
     if (!toma) {
-      this.rechazos.set(q.clave, t + 6);
-      q = this.general(q.clave);
+      // Quien habla se mueve (gira la cabeza, cambia a quien le habla): su plano se vuelve a probar enseguida.
+      this.rechazos.set(q.clave, t + (habla ? 2 : 6));
+      if (!forzado) return;
+      // Hay que cortar: algo del reposo (un retrato, dos sentados) y, si nada sirve, el general.
+      const r = this.reposo([...this.todos].sort((x, y) => (x.id < y.id ? -1 : 1)), t, true);
+      toma = r && r.clave !== q.clave ? this.componer(r) : null;
+      if (toma) q = r!;
+      else q = this.general(q.clave);
+    }
+    if (!toma) {
       if (q === this.plano) return; // ya está en el general: sigue igual
       toma = this.componer(q)!;
     }
@@ -487,16 +579,30 @@ export class Director {
       if (!this.sirve(fin, toma.mira, toma.fov, ve, q.quienes)) arco = 0;
     }
     this.costo = Math.max(this.costo, performance.now() - t0);
-    this.plano = { ...q, ...toma, desde: t, base: toma.pos, caraInicio: centroCaras(q.quienes), espalda: 0, tapado: 0, acerca: libre ? acerca : 0, arco };
+    this.plano = { ...q, ...toma, desde: t, base: toma.pos, caraInicio: centroCaras(q.quienes), espalda: 0, tapado: 0, vacio: 0, acerca: libre ? this.sinCortarCabeza(q, toma, acerca) : 0, arco, urgente: urgente && q.tipo !== 'general' };
     this.paseo = null;
     // Regla de 180°: la dupla queda de este lado del eje hasta el próximo plano general.
     const d = this.dupla(q);
     if (d) { const e = this.eje(d[0], d[1]); this.ejes.set(e.clave, ladoDe(e, toma.pos) || 1); }
-    if (q.tipo === 'general' || q.tipo === 'entrada') { this.ejes.clear(); this.ultimosGenerales = [q.esquina ?? 0, this.ultimosGenerales[0]]; }
+    if (q.tipo === 'general' || q.tipo === 'entrada') { this.ejes.clear(); this.ultimosGenerales = [q.esquina ?? 0, this.ultimosGenerales[0]]; this.ultimoGeneral = t; }
     if ((q.tipo === 'dos' || q.tipo === 'grupo') && this.enc && q.quienes.length === this.enc.miembros.length) this.enc.abierto = true;
     if (this.fin && (q.tipo === 'reaccion' || q.tipo === 'oyentes')) this.fin.visto = true;
     if (habla && DE_HABLA.includes(q.tipo)) { this.fin = null; this.ultimaCharla = { tipo: q.tipo, quien: q.quienes[0], otro: q.otro }; } // el plano de quien sigue ya es el contraplano
     this.vista.copy(toma.mira);
+  }
+
+  /**
+   * Cuánto puede acercarse la cámara (de 0 a `acerca`) sin que lo más alto de la cabeza de quien encuadra pase de
+   * `AIRE` (en el plano medio que se acerca hablando, el globo sigue entrando arriba): la cámara avanza por la línea
+   * hacia la mira, así que solo cambia la profundidad.
+   */
+  private sinCortarCabeza(q: Pedido, toma: Toma, acerca: number) {
+    if (!acerca || !DE_UNO.includes(q.tipo)) return acerca;
+    const m = q.quienes[0], f = cara(m), arriba = V.a.set(f.x, techo(m), f.z).sub(toma.pos);
+    const fw = V.b.subVectors(toma.mira, toma.pos), D = fw.length();
+    fw.divideScalar(D);
+    const arr = V.c.crossVectors(V.d.crossVectors(fw, ARRIBA).normalize(), fw), ty = Math.tan(rad(toma.fov) / 2);
+    return clamp((arriba.dot(fw) - arriba.dot(arr) / (AIRE * ty)) / D, 0, acerca);
   }
 
   /** Posición, punto de mira y campo de cada plano, desde donde están los personajes ahora; null si ninguna sirve. */
@@ -514,7 +620,7 @@ export class Director {
         const alta = { pos: new THREE.Vector3(Math.sin(az) * 7.6, 3.9, Math.cos(az) * 7.6), mira: new THREE.Vector3(0, 0.45, 0), fov: 46 };
         if (k % 2 === 0 || q.tipo === 'entrada') return alta;
         const b = az + 0.25, baja = { pos: new THREE.Vector3(Math.sin(b) * 5.2, 2.1, Math.cos(b) * 5.2), mira: new THREE.Vector3(0, 0.7, 0), fov: 52 };
-        return this.sirve(baja.pos, baja.mira, baja.fov, [new THREE.Vector3(0, 1.4, 0)], []) ? baja : alta;
+        return this.sirve(baja.pos, baja.mira, baja.fov, [new THREE.Vector3(0, 1.4, 0)], []) && !this.cortaAlguien(baja) ? baja : alta;
       }
       // El número es cuántos altos del personaje entran en el cuadro, de arriba abajo.
       case 'habla': return this.uno(a, q.otro, 2.1, 32, true);
@@ -529,51 +635,111 @@ export class Director {
   }
 
   /**
-   * Prueba las tomas de menor a mayor puntaje y devuelve la primera que sirve. Deja de probar pasado `hasta`: el
-   * corte no puede pasar el cuadro (sin toma, el corte cae en otro plano o en el general).
+   * Prueba las tomas de menor a mayor puntaje y devuelve la primera que sirve. Si ninguna deja la mesa en su límite,
+   * otra vuelta con la mesa hasta la mitad del cuadro (detrás de un escritorio con monitor, si no, no hay retrato).
+   * Deja de probar pasado `hasta`: el corte no puede pasar el cuadro (sin toma, el corte cae en otro plano o en el
+   * general).
    */
   private primera(tomas: Candidata[]) {
     tomas.sort((x, y) => x.puntos - y.puntos);
-    for (const x of tomas) {
-      if (this.sirve(x.pos, x.mira, x.fov, x.ve, x.ignora, x.tapan)) return { pos: x.pos, mira: x.mira, fov: x.fov };
-      if (performance.now() > this.hasta) break;
+    for (const estricta of [true, false]) for (const x of tomas) {
+      if (!estricta && x.mesa === undefined) continue;
+      if (this.adentro(x) && this.sirve(x.pos, x.mira, x.fov, x.ve, x.ignora, x.tapan, x.limpio) && this.despejada(x, estricta ? x.mesa : MESA_MAX) && this.sinTapar(x)) return { pos: x.pos, mira: x.mira, fov: x.fov };
+      if (performance.now() > this.hasta) return null;
     }
     return null;
   }
 
+  /** ¿Ningún punto de `ve` lo tapan las mallas de los de `contra`? */
+  private sinTapar(x: Candidata) {
+    if (!x.contra?.length) return true;
+    const r = this.rayo, dir = this.q2;
+    return x.ve.every(v => {
+      const d = x.pos.distanceTo(v) - 0.05;
+      r.set(x.pos, dir.subVectors(v, x.pos).normalize()); r.near = 0; r.far = d;
+      return !x.contra!.some(m => r.intersectObject(m.grupo, true).length);
+    });
+  }
+
+  /** ¿Caen en el cuadro (con un 10 % de margen) los puntos de `dentro` de la candidata? */
+  private adentro(x: Candidata) {
+    if (!x.dentro) return true;
+    const f = V.a.subVectors(x.mira, x.pos).normalize(), der = V.b.crossVectors(f, ARRIBA).normalize(), arr = V.c.crossVectors(der, f);
+    const ty = Math.tan(rad(x.fov) / 2), tx = ty * this.aspecto;
+    return x.dentro.every(v => {
+      const q = V.d.subVectors(v, x.pos), z = q.dot(f);
+      return z > 0.3 && Math.abs(q.dot(der)) < 0.9 * z * tx && Math.abs(q.dot(arr)) < 0.9 * z * ty;
+    });
+  }
+
   /**
-   * Plano de una persona, desde adelante: la cámara va como mucho a 60° del frente de su cuerpo, que es adonde vuelve
-   * la cabeza cuando nadie más habla (quien habla de pie lejos de su asiento se gira hacia el centro). Con `otro`, la
+   * ¿Lo que hay entre la cámara y el sujeto (la mesa, el respaldo) ocupa a lo sumo `mesa` del cuadro? Una grilla de
+   * 5 × 4 rayos hasta 30 cm antes de la cara (`ve[0]`); el piso no cuenta.
+   */
+  private despejada(x: Candidata, mesa = x.mesa) {
+    if (mesa === undefined) return true;
+    const f = V.e.subVectors(x.mira, x.pos).normalize(), der = V.f.crossVectors(f, ARRIBA).normalize(), arr = V.g.crossVectors(der, f);
+    const ty = Math.tan(rad(x.fov) / 2), tx = ty * this.aspecto, zs = O.a.subVectors(x.ve[0], x.pos).dot(f) - 0.3, r = this.rayo, dir = this.q2;
+    if (zs <= CERCA) return true;
+    let n = 0;
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
+      dir.copy(f).addScaledVector(der, (-0.9 + i * 0.45) * tx).addScaledVector(arr, (-0.9 + j * 0.6) * ty).normalize();
+      const largo = zs / dir.dot(f);
+      r.set(x.pos, dir); r.near = 0; r.far = largo;
+      if (r.intersectObjects(this.solidos(x.pos, dir, largo), false).some(h => h.point.y > 0.08)) n++;
+      if (n > mesa * 20) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Plano de una persona, desde adelante: la cámara va como mucho a 60° de entre el frente de su cuerpo y adonde mira
+   * su cabeza, y a lo sumo a 70° de la cara (quien habla de pie lejos de su asiento se gira hacia el centro). Con `otro`, la
    * cámara queda del lado del eje de los planos anteriores de la dupla (o, la primera vez, del lado del centro de la
    * sala), y la cara va en el tercio del lado contrario al otro: le deja aire hacia donde mira.
    */
   private uno(m: Personaje3D, otro: Personaje3D | null, cuadro: number, fov: number, habla = false): Toma | null {
-    const h = alto(m), f = cara(m), p = enPiso(m), corona = m.cima(V.a).y;
-    const fr = habla && m.levantado && p.length() > 0.5 ? p.clone().negate().normalize() : frente(m);
-    const dist = cuadro * h / (2 * Math.tan(rad(fov) / 2));
+    const h = alto(m), f = cara(m), p = enPiso(m), top = techo(m);
+    // Hacia dónde se toma: entre el frente del cuerpo y adonde mira la cabeza (quien escucha gira la cabeza hacia quien
+    // habla; tomado solo de frente al cuerpo, se le ve la nuca).
+    const cuerpo = habla && m.levantado && p.length() > 0.5 ? p.clone().negate().normalize() : frente(m), cab = mirada(m);
+    const fr = Math.acos(clamp(cab.dot(cuerpo), -1, 1)) < rad(100) ? cuerpo.clone().add(cab).normalize() : cuerpo;
+    const tan = Math.tan(rad(fov) / 2);
+    // El cuadro mide al menos lo que hace entrar la cabeza entera con aire arriba (una cabeza grande, como la tele de
+    // Clanky, pide un primer plano más abierto; en los planos medios, con lugar para el globo), con la cara a lo sumo en
+    // el centro.
+    const lim = cuadro >= 1.6 ? AIRE : CORONA, cMin = (2 * (top - f.y)) / (lim * 0.85 * h);
     const e = otro ? this.eje(m, otro) : null, centro = e && !e.lado ? ladoDe(e, CERO) : 0;
     const o = otro ? enPiso(otro).sub(p) : null;
     const aire = o && o.lengthSq() > 0.01 ? o.normalize() : fr;
     // Con otro, la cámara se corre hacia él (hasta 40°): ahí va a mirar al hablarle. Si no, de turno en turno, la
     // misma persona se toma de frente o desde un lado o el otro (por su id y el reloj).
-    const sesgo = o && o.lengthSq() > 0.01 ? clamp(grados(Math.atan2(cruz(fr, aire), fr.dot(aire))), -40, 40) : [0, 25, -25][Math.floor(hash(m.semilla, Math.floor(Date.now() / 10000)) * 3)];
+    // Quien habla, de frente a adonde mira su cara (en la ronda sentada gira la cabeza hacia quien le habla: un tres
+    // cuartos del cuerpo es la cara de frente). Si no, hacia el otro.
+    const sesgo = habla ? clamp(grados(Math.atan2(cruz(fr, cab), fr.dot(cab))), -CARA, CARA) : o && o.lengthSq() > 0.01 ? clamp(grados(Math.atan2(cruz(fr, aire), fr.dot(aire))), -40, 40) : [0, 25, -25][Math.floor(hash(m.semilla, Math.floor(Date.now() / 10000)) * 3)];
     const tomas: Candidata[] = [];
     // Más cerca solo en los planos abiertos: un primer plano a media distancia corta la cabeza.
     // La cámara, a la altura de los ojos o un poco más arriba (por encima de la mesa, mirando apenas hacia abajo).
-    for (const g of [0, 20, -20, 40, -40, CARA, -CARA]) for (const k of cuadro > 1.5 ? [1, 0.8, 0.62, 0.5] : [1, 0.87]) for (const alza of [0, 0.3, 0.6]) {
+    const ks = [...new Set((cuadro > 1.5 ? [1, 0.8, 0.62, 0.5] : [1, 0.87]).map(k => Math.max(k, cMin / cuadro)))];
+    for (const g of [0, 20, -20, 40, -40, CARA, -CARA]) for (const k of ks) for (const alza of [0, 0.3, 0.6]) {
       // El cuadro mide `cuadro × k` altos: la cara, en el tercio de arriba y del lado contrario al otro (aire hacia
       // donde mira).
       // Verticalmente, la cara en el tercio de arriba, salvo que así se salga la coronilla: entonces baja hasta que
       // entre, sin que la cara pase de la mitad del cuadro.
       const c = cuadro * k, medio = c * h / 2, mira = f.clone().add(new THREE.Vector3(aire.x, 0, aire.y).multiplyScalar(0.18 * c * h));
-      mira.y = Math.min(Math.max(f.y - medio * 0.33, corona + medio * 0.06 - medio), f.y);
-      const dir = fr.clone().rotateAround(CERO, rad(g));
-      const pos = new THREE.Vector3(p.x + dir.x * dist * k, f.y + c * h * 0.06 + alza * h, p.y + dir.y * dist * k);
+      mira.y = Math.min(Math.max(f.y - medio * 0.33, top - lim * 0.95 * medio), f.y);
+      const dir = fr.clone().rotateAround(CERO, rad(g)), dist = medio / tan;
+      if (anguloCara(m, dir) > rad(CARA + 10)) continue; // de frente a la cara, a lo sumo 70°
+      const pos = new THREE.Vector3(p.x + dir.x * dist, f.y + c * h * 0.06 + alza * h, p.y + dir.y * dist);
       const lado = e ? ladoDe(e, pos) : 0;
       if (e?.lado && lado !== e.lado) continue; // no cruza el eje
+      // Lo más alto de la cabeza, en el cuadro con aire (medido con esta toma: desde arriba, la inclinación cuenta).
+      if (alturaEnCuadro(pos, mira, fov, V.a.set(f.x, top, f.z)) > lim) continue;
       // La cara entera: centro y la boca de un lado y del otro (un vaso en la mesa tapa justo la boca).
       const boca = f.clone().setY(f.y - h * 0.07), lat = new THREE.Vector3(-dir.y, 0, dir.x).multiplyScalar(h * 0.15);
-      tomas.push({ pos, mira, fov, puntos: Math.abs(g - sesgo) + (1 - k) * 60 + alza * 50 + (centro && lado !== centro ? 100 : 0), ve: [f, boca.clone().add(lat), boca.sub(lat)], ignora: [m] });
+      // Nadie más entre la cámara y la cara tapando más de un 6 % (ni de costado: una nuca de perfil también tapa), y la
+      // mesa o lo que haya delante, a lo sumo un tercio del cuadro.
+      tomas.push({ pos, mira, fov, puntos: Math.abs(g - sesgo) + (1 - k) * 60 + alza * 50 + (centro && lado !== centro ? 100 : 0), ve: [f, boca.clone().add(lat), boca.sub(lat)], ignora: [m], limpio: 0.06, mesa: 0.34 });
     }
     return this.primera(tomas);
   }
@@ -585,7 +751,7 @@ export class Director {
    * eje.
    */
   private hombro(a: Personaje3D, b: Personaje3D, cuadro = 1.5): Toma | null {
-    const fa = cara(a), fb = cara(b), pa = enPiso(a), pb = enPiso(b), h = alto(a), hb = alto(b);
+    const fa = cara(a), fb = cara(b), pa = enPiso(a), pb = enPiso(b), h = alto(a), hb = alto(b), techoA = techo(a);
     const u = pa.clone().sub(pb), D = u.length();
     if (D < 0.4 || D > 6.5) return null;
     u.divideScalar(D);
@@ -609,8 +775,11 @@ export class Director {
       const f = V.a.subVectors(fa, pos), dist = f.length();
       f.divideScalar(dist);
       const der = V.b.crossVectors(f, ARRIBA).normalize(), sb = Math.sign(V.c.subVectors(fb, pos).dot(der)) || s;
+      // Verticalmente, la cara un poco arriba del centro, salvo que así la coronilla no deje aire: entonces baja.
       const mira = fa.clone().addScaledVector(der, sb * dist * tx / 3);
-      mira.y -= dist * ty * 0.25;
+      mira.y = Math.min(fa.y, Math.max(fa.y - dist * ty * 0.25, techoA - CORONA * 0.9 * dist * ty));
+      // Lo más alto de la cabeza de `a`, en el cuadro con aire.
+      if (alturaEnCuadro(pos, mira, fov, V.g.set(fa.x, techoA, fa.z)) > CORONA) continue;
       // Dónde caen en el cuadro: `b` asoma por su borde (su lado de adentro, en el cuadro) sin llegar a la cara de `a`.
       const fw = V.a.subVectors(mira, pos).normalize(), r = V.b.crossVectors(fw, ARRIBA).normalize();
       const x = (v: THREE.Vector3) => { const q = V.c.subVectors(v, pos); return q.dot(r) / (Math.max(0.01, q.dot(fw)) * tx); };
@@ -618,12 +787,15 @@ export class Director {
       if (zb < 0.75) continue;
       // Medio ancho de `b` a la altura de la cara: la cabeza y el hombro (de pie, el alto no lo hace más ancho).
       const adentro = x(fb) * sb - clamp(0.32 * hb, 0.18, 0.25) / (zb * tx);
-      // Si `b` no asoma, queda un tres cuartos de `a` desde el lado de `b` (vale, pero se prefiere que asome).
+      // Si `b` no asoma, queda un tres cuartos de `a` desde el lado de `b` (vale, pero se prefiere que asome). Si asoma,
+      // su hombro entra a lo sumo un cuarto del ancho (su borde de adentro, a la mitad del medio cuadro): se ve un
+      // hombro, no una nuca.
       const asoma = adentro <= 0.95;
-      if (adentro < x(fa) * sb + 0.15) continue;
-      // `b` está de espaldas en primer término: a lo sumo un 15 % del cuadro.
-      if (ocupa(b, pos, fw, r, V.e.crossVectors(r, fw), tx, ty).parte > ESTORBO) continue;
-      tomas.push({ pos, mira, fov, puntos: Math.abs(kb - 1) * 15 + Math.abs(kl - 1) * 25 + (asoma ? 0 : 30) + (centro && lado !== centro ? 25 : 0), ve: [fa, fa.clone().setY(fa.y - h * 0.15)], ignora: [a, b] });
+      if (adentro < x(fa) * sb + 0.15 || adentro < 0.5) continue;
+      // La cara y la boca de un lado y del otro, sin nada delante: ni un mueble, ni el brazo o lo que tenga en la mano
+      // quien da el hombro (`contra`: con sus mallas, no con un cilindro). Más de frente, mejor.
+      const boca = fa.clone().setY(fa.y - h * 0.07), lat = new THREE.Vector3(-haciaA.y, 0, haciaA.x).multiplyScalar(h * 0.15);
+      tomas.push({ pos, mira, fov, puntos: Math.abs(kb - 1) * 15 + Math.abs(kl - 1) * 25 + (asoma ? 0 : 30) + (centro && lado !== centro ? 25 : 0) + grados(anguloCara(a, haciaA)) * 0.6, ve: [fa, boca.clone().add(lat), boca.sub(lat)], ignora: [a, b], mesa: 0.34, limpio: 0.1, contra: [b] });
     }
     return this.primera(tomas);
   }
@@ -644,7 +816,9 @@ export class Director {
     const mira = caras.reduce((s, c) => s.add(c), new THREE.Vector3());
     if (objeto) mira.addScaledVector(puntos[puntos.length - 1], 0.5);
     mira.divideScalar(caras.length + (objeto ? 0.5 : 0));
-    mira.y = Math.min(mira.y, yCaras) - h * 0.2;
+    mira.y = Math.min(mira.y, yCaras) - h * 0.1;
+    // Lo más alto de cada cabeza: con aire para el globo arriba (ver `AIRE`).
+    const coronas = ms.map((m, i) => new THREE.Vector3(caras[i].x, techo(m), caras[i].z));
     // Desde hacia donde miran; en pareja, de costado a la línea entre los dos (del lado al que miran o, si se miran
     // entre ellos, del lado del centro de la sala).
     const miran = ms.reduce((s, m) => s.add(mirada(m)), new THREE.Vector2());
@@ -671,16 +845,17 @@ export class Director {
       const dir = base.clone().rotateAround(CERO, rad(g));
       const ty = Math.tan(rad(fov) / 2), tx = ty * this.aspecto;
       // La distancia mínima que hace entrar a `pts` en el cuadro, con la cámara mirando a `m` desde `dir`.
-      const colocar = (pts: THREE.Vector3[], m: THREE.Vector3) => {
+      const colocar = (pts: THREE.Vector3[], m: THREE.Vector3, cor: THREE.Vector3[]) => {
         const fw = V.a.set(-dir.x, 0, -dir.y), der = V.b.set(dir.y, 0, -dir.x);
         let d = 1.7;
         for (const c of pts) {
           const q = V.c.subVectors(c, m), z = q.dot(fw);
           d = Math.max(d, (Math.abs(q.dot(der)) + h * 0.3) / (0.75 * tx) - z, (Math.abs(q.y) + h * 0.35) / (0.7 * ty) - z);
         }
+        for (const c of cor) { const q = V.c.subVectors(c, m); d = Math.max(d, q.y / (AIRE * 0.9 * ty) - q.dot(fw)); }
         return new THREE.Vector3(m.x + dir.x * d, yCaras + h * 0.35, m.z + dir.y * d);
       };
-      let pos = colocar(puntos, mira), ang = angulos(pos), mi = mira, ve = caras, extra = 0, espaldas: Personaje3D | null = null;
+      let pos = colocar(puntos, mira, coronas), cor = coronas, ang = angulos(pos), mi = mira, ve = caras, extra = 0, espaldas: Personaje3D | null = null;
       // De a tres, alguien siempre queda de costado: el más lejano (al fondo, no en primer término) puede quedar de
       // tres cuartos de espaldas.
       let dist = distancias(pos), cerca = dist.indexOf(Math.min(...dist));
@@ -693,8 +868,10 @@ export class Director {
         mi = resto.reduce((v, i) => v.add(caras[i]), new THREE.Vector3()).divideScalar(2);
         mi.y -= h * 0.2;
         // Más lejos o más alta (mirando por encima de su cabeza), el de espaldas tapa menos y no se cruza delante de las
-        // caras: prueba hasta 2,4 veces la distancia justa y hasta 1,6 altos más arriba. A un costado puede tapar hasta un 15 %; más al medio, hasta un 10 %.
-        const justa = colocar([...resto.map(i => caras[i]), ...(objeto ? [puntos[3]] : [])], mi);
+        // caras: prueba hasta 2,4 veces la distancia justa y hasta 1,6 altos más arriba. A un costado puede tapar hasta un
+        // 15 %; en el medio, casi nada (un 4 %).
+        cor = resto.map(i => coronas[i]);
+        const justa = colocar([...resto.map(i => caras[i]), ...(objeto ? [puntos[3]] : [])], mi, cor);
         busca: for (const alza of [0, 0.9, 1.6]) for (const k of [1, 1.4, 1.8, 2.4]) {
           pos = new THREE.Vector3(mi.x + (justa.x - mi.x) * k, justa.y + alza * h, mi.z + (justa.z - mi.z) * k);
           ang = angulos(pos);
@@ -702,7 +879,7 @@ export class Director {
           cerca = resto.reduce((a, i) => (dist[i] < dist[a] ? i : a));
           const f = new THREE.Vector3().subVectors(mi, pos).normalize(), der = new THREE.Vector3().crossVectors(f, ARRIBA).normalize();
           const o = ocupa(ms[x], pos, f, der, new THREE.Vector3().crossVectors(der, f), tx, ty);
-          vale = ang[cerca] <= CERCANO && resto.every(i => ang[i] <= PERFIL) && (o.parte <= 0.1 || (o.parte <= ESTORBO && Math.abs(o.cx) >= 0.45));
+          vale = ang[cerca] <= CERCANO && resto.every(i => ang[i] <= PERFIL) && (o.parte <= 0.04 || (o.parte <= ESTORBO && Math.abs(o.cx) >= 0.5));
           extra = 20 + alza * 15 + (k - 1) * 10;
           if (vale) break busca;
         }
@@ -710,11 +887,16 @@ export class Director {
         espaldas = ms[x]; // el de espaldas puede estar en el cuadro, pero no tapar las caras de los otros dos
         ang = resto.map(i => ang[i]);
       }
-      if (!vale) continue;
+      if (!vale || cor.some(c => alturaEnCuadro(pos, mi, fov, c) > AIRE + 0.04)) continue;
+      // Nadie chico: cada uno ocupa al menos un 28 % del alto del cuadro.
+      if (ms.some((m, i) => m !== espaldas && alto(m) / (2 * ty * Math.max(0.5, pos.distanceTo(caras[i]))) < 0.28)) continue;
       const lado = e ? ladoDe(e, pos) : 0;
       if (e?.lado && lado !== e.lado) continue;
       const prom = grados(ang.reduce((s, x) => s + x, 0) / ang.length);
-      tomas.push({ pos, mira: mi, fov, puntos: prom + Math.abs(g) * 0.25 + (fov - 40) * 0.6 + extra + (centro && lado !== centro ? 15 : 0), ve, ignora: ms, tapan: espaldas ? [espaldas] : [] });
+      // Lo que hay delante (una mesa, una fuente) hasta la cara del más lejano, a lo sumo un tercio del cuadro: nadie
+      // queda detrás de algo grande (`despejada` mide hasta `ve[0]`, el más lejano).
+      const lejano = [...ve].sort((x, y) => y.distanceToSquared(pos) - x.distanceToSquared(pos));
+      tomas.push({ pos, mira: mi, fov, puntos: prom + Math.abs(g) * 0.25 + (fov - 40) * 0.6 + extra + (centro && lado !== centro ? 15 : 0), ve: lejano, ignora: ms, tapan: espaldas ? [espaldas] : [], mesa: 0.34 });
     }
     return this.primera(tomas);
   }
@@ -736,12 +918,12 @@ export class Director {
       const h = c.clone().sub(w).normalize();
       // Lo ve venir: la cámara, a lo sumo a 70° de hacia donde camina.
       if (m.rumbo.lengthSq() > 0.1 && h.angleTo(m.rumbo) > rad(70)) continue;
-      tomas.push({ pos, mira: f.clone(), fov: this.zoom(m, pos), puntos: Math.abs(g) + Math.abs(d - 2.5) * 30, ve: [f], ignora: [m] });
+      tomas.push({ pos, mira: f.clone(), fov: this.zoom(m, pos), puntos: Math.abs(g) + Math.abs(d - 2.5) * 30, ve: [f], ignora: [m], limpio: 0.15, mesa: 0.34 });
     }
     // También adelante, hacia donde camina ahora (el camino rodea muebles: no siempre va derecho al destino).
     if (m.rumbo.lengthSq() > 0.1) for (const g of [20, -20, 40, -40]) for (const d of [2.6, 3.4]) {
       const c = w.clone().addScaledVector(m.rumbo.clone().rotateAround(CERO, rad(g)), d), pos = new THREE.Vector3(c.x, 1.45, c.y);
-      tomas.push({ pos, mira: f.clone(), fov: this.zoom(m, pos), puntos: 40 + Math.abs(g) + Math.abs(d - 2.6) * 20, ve: [f], ignora: [m] });
+      tomas.push({ pos, mira: f.clone(), fov: this.zoom(m, pos), puntos: 40 + Math.abs(g) + Math.abs(d - 2.6) * 20, ve: [f], ignora: [m], limpio: 0.15, mesa: 0.34 });
     }
     return this.primera(tomas);
   }
@@ -767,7 +949,8 @@ export class Director {
       const b = actual + clamp(dif, -paso, paso), f = cara(m);
       const c = new THREE.Vector3(w.x + Math.sin(b) * r, p.base.y, w.y + Math.cos(b) * r);
       this.prepararCorte();
-      if (this.sirve(c, f, p.fov, [f], [m])) s.meta.copy(c);
+      // Con la misma regla que al cortar: nadie grande delante y la mesa a lo sumo un tercio.
+      if (this.sirve(c, f, p.fov, [f], [m], [], 0.15) && this.despejada({ pos: c, mira: f, fov: p.fov, ve: [f], ignora: [m], puntos: 0, mesa: 0.34 })) s.meta.copy(c);
     }
     p.base.lerp(s.meta, 1 - Math.exp(-dt * 1.6));
   }
@@ -804,7 +987,10 @@ export class Director {
       const pos = new THREE.Vector3(c.x, blanco.y + 0.3, c.y);
       // Sin bajar paredes: lo colgado de una pared baja se esconde con ella.
       if (this.sala?.paredes.some(p => paredTapa(p.normal, pos))) continue;
-      tomas.push({ pos, mira: blanco, fov: 40, puntos: Math.abs(Math.abs(g) - 60) + Math.abs(d - 1.3) * 40, ve: [encima], ignora: [] });
+      // Quien lo usa, con la cara en el cuadro, lejos de la lente (ver `pegado`) y sin tapar el objeto (si no, el plano queda
+      // en un estante o una pared sin nadie).
+      if (Math.hypot(pos.x - m.grupo.position.x, pos.z - m.grupo.position.z) < 0.9 + radio(m)) continue;
+      tomas.push({ pos, mira: blanco, fov: 40, puntos: Math.abs(Math.abs(g) - 60) + Math.abs(d - 1.3) * 40, ve: [encima], ignora: [m], tapan: [m], dentro: [f] });
     }
     return this.primera(tomas);
   }
@@ -864,7 +1050,7 @@ export class Director {
    * sin nada sólido cerca en el borde del cuadro (lo cortaría el plano cercano) y viendo cada punto de `ve` (salvo
    * los últimos 15 cm, dentro de la cabeza) sin que lo tape un mueble ni otro personaje (ni los de `tapan`).
    */
-  private sirve(pos: THREE.Vector3, mira: THREE.Vector3, fov: number, ve: THREE.Vector3[], ignora: Personaje3D[], tapan: Personaje3D[] = []) {
+  private sirve(pos: THREE.Vector3, mira: THREE.Vector3, fov: number, ve: THREE.Vector3[], ignora: Personaje3D[], tapan: Personaje3D[] = [], limpio = Infinity) {
     if (Math.abs(pos.x) > BORDE || Math.abs(pos.z) > BORDE || pos.y < 0.35) return false;
     const f = V.a.subVectors(mira, pos).normalize(), der = V.b.crossVectors(f, ARRIBA).normalize(), arr = V.c.crossVectors(der, f);
     const ty = Math.tan(rad(fov) / 2), tx = ty * this.aspecto;
@@ -878,11 +1064,12 @@ export class Director {
         if (z > -0.3 && z < 1.5 + rm && Math.abs(q.dot(der)) < (Math.max(z, 0) * tx + rm + 0.1) && Math.abs(q.dot(arr)) < (Math.max(z, 0) * ty + 0.3)) return false;
       }
     }
-    // Nadie de espaldas en primer término (más cerca que lo que se encuadra) tapando más del 15 % del cuadro.
+    // Nadie de espaldas en primer término (más cerca que lo que se encuadra) tapando más del 15 % del cuadro, ni nadie
+    // (mire adonde mire) más de `limpio`.
     const zs = ve.length ? Math.min(...ve.map(v => O.a.subVectors(v, pos).dot(f))) : Infinity;
     for (const m of otros) {
       const o = ocupa(m, pos, f, der, arr, tx, ty);
-      if (o.z < zs && o.parte > ESTORBO && deEspaldas(m, pos)) return false;
+      if (o.z < zs && (o.parte > limpio || (o.parte > ESTORBO && deEspaldas(m, pos)))) return false;
     }
     // El borde del cuadro (esquinas y medios de cada lado), hasta un poco más allá del plano cercano: las mallas
     // cuya esfera llega a esa distancia de la cámara.
@@ -910,29 +1097,43 @@ export class Director {
     return true;
   }
 
+  /** ¿Algún personaje en la mitad cercana del plano queda cortado por el borde del cuadro? (Plano general bajo.) */
+  private cortaAlguien(x: Toma) {
+    const f = V.a.subVectors(x.mira, x.pos), d = f.length();
+    f.divideScalar(d);
+    const der = V.b.crossVectors(f, ARRIBA).normalize(), arr = V.c.crossVectors(der, f), ty = Math.tan(rad(x.fov) / 2);
+    return this.todos.some(m => { const o = ocupa(m, x.pos, f, der, arr, ty * this.aspecto, ty); return o.borde && o.z < d * 0.6; });
+  }
+
   /**
    * ¿Quedó alguien pegado a la lente o estorbando? Otro personaje a menos de 1,1 m dentro del cuadro, quien se encuadra
    * a menos de 0,7 m (se levantó, caminó hacia la cámara), o alguien de espaldas más cerca que lo que se encuadra
-   * tapando más del 15 % del cuadro (el del hombro, más del 20 %: se mueve un poco).
+   * tapando más del 15 % del cuadro (quien da el hombro, solo si se levanta): 1. En un plano de una persona,
+   * alguien que se cruza delante tapando más del 20 %, mire adonde mire: 0,5 (quien pasa de largo no merece un corte
+   * enseguida). Nada: 0.
    */
   private pegado(cam: THREE.PerspectiveCamera, p: Plano) {
-    if (p.tipo === 'general' || p.tipo === 'entrada') return false;
+    if (p.tipo === 'general' || p.tipo === 'entrada') return 0;
+    let cruza = false;
     const f = cam.getWorldDirection(this.q2), der = this.q3.crossVectors(f, ARRIBA).normalize(), arr = this.q4.crossVectors(der, f);
     const ty = Math.tan(rad(cam.fov) / 2), tx = ty * cam.aspect;
     const zs = p.quienes.length ? centroCaras(p.quienes, this.q5).sub(cam.position).dot(f) : Infinity;
-    return this.todos.some(m => {
+    const pegado = this.todos.some(m => {
       const del = p.quienes.includes(m);
+      // Quien da el hombro está ahí a propósito (al cortar se mide su borde, ver `hombro`): solo estorba si se levanta.
+      if (p.tipo === 'hombro' && m === p.otro) return m.caminando;
       if (!del && p.tipo !== 'detalle') {
         const o = ocupa(m, cam.position, f, der, arr, tx, ty);
-        if (o.z < zs && o.parte > (m === p.otro && p.tipo === 'hombro' ? 0.2 : ESTORBO) && deEspaldas(m, cam.position)) return true;
+        if (o.z < zs && o.parte > ESTORBO && deEspaldas(m, cam.position)) return true;
+        if (DE_UNO.includes(p.tipo) && o.z < zs && o.parte > 0.2) cruza = true;
       }
-      if (p.tipo === 'hombro' && m === p.otro) return false;
-      const limite = del && p.tipo !== 'detalle' ? 0.7 : 1.1, r = radio(m);
+      const limite = del ? 0.7 : 1.1, r = radio(m);
       return [0.2, 0.6, 1].some(k => {
         const q = V.f.copy(m.grupo.position).lerp(m.cima(V.g), k).sub(cam.position), z = q.dot(f);
         return z > 0 && z < limite + r && Math.abs(q.dot(der)) < z * tx + r && Math.abs(q.y) < z * ty + 0.3;
       });
     });
+    return pegado ? 1 : cruza ? 0.5 : 0;
   }
 
   /**
@@ -957,16 +1158,24 @@ export class Director {
     if (DE_UNO.includes(p.tipo)) {
       const dir = new THREE.Vector2(p.base.x - a.grupo.position.x, p.base.z - a.grupo.position.z), d = dir.length();
       const sale = p.tipo === 'seguir' ? d < 1.1 : a.caminando;
-      p.espalda = anguloCara(a, dir.normalize()) > ESPALDA || sale ? p.espalda + dt : 0;
+      // A quien camina se lo sigue por delante: de espaldas también si el cuerpo (no solo la cara) se aleja de la cámara.
+      dir.normalize();
+      const atras = anguloCara(a, dir) > ESPALDA || (p.tipo === 'seguir' && Math.acos(clamp(dir.dot(frente(a)), -1, 1)) > rad(120));
+      p.espalda = atras || sale ? p.espalda + dt : 0;
     } else if (p.tipo === 'dos' || p.tipo === 'grupo' || p.tipo === 'oyentes') {
       // Planos de todos: el más cercano a la cámara se dio vuelta (de espaldas en primer término, más del 20 % del
       // cuadro; de a tres, el que queda de espaldas al borde está bien).
       const cerca = p.quienes.reduce((x, y) => (x.grupo.position.distanceToSquared(p.base) <= y.grupo.position.distanceToSquared(p.base) ? x : y));
       const f = cam.getWorldDirection(this.q3), der = this.q4.crossVectors(f, ARRIBA).normalize(), ty = Math.tan(rad(cam.fov) / 2);
-      const estorba = deEspaldas(cerca, p.base) && ocupa(cerca, cam.position, f, der, this.q5.crossVectors(der, f), ty * cam.aspect, ty).parte > 0.2;
+      const o = ocupa(cerca, cam.position, f, der, this.q5.crossVectors(der, f), ty * cam.aspect, ty);
+      const estorba = deEspaldas(cerca, p.base) && (o.parte > 0.2 || (o.parte > 0.06 && Math.abs(o.cx) < 0.4));
       p.espalda = estorba ? p.espalda + dt : 0;
     }
-    p.tapado = this.pegado(cam, p) ? p.tapado + dt : 0;
+    // Recién cortado, la cámara todavía tiene la toma anterior: lo que se ve se mide desde el cuadro siguiente.
+    const pega = edad > 0 ? this.pegado(cam, p) : 0;
+    p.tapado = pega ? p.tapado + dt * pega : 0;
+    // Ninguna cara de los del plano en el cuadro (se fueron, el objeto quedó solo): el plano está vacío.
+    if (edad > 0 && p.tipo !== 'general' && p.tipo !== 'entrada') p.vacio = p.quienes.some(m => { const n = cara(m, this.q3).project(cam); return n.z < 1 && Math.abs(n.x) < 1 && Math.abs(n.y) < 1; }) ? 0 : p.vacio + dt;
     const pos = V.c.copy(p.base);
     if (mov && p.tipo === 'general') {
       // Deriva lenta alrededor de la sala.

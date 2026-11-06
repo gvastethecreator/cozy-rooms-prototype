@@ -9,7 +9,7 @@ import {
   ALTO, Kit, Luces, azar, charco, exterior, fino, halo, llamas, lugar, mecer, particulas, reloj, textura, vapor, ventana,
   type Lugar, type Sala,
 } from './comun';
-import { GIROS, letrero, marcoDe, pantalla } from './piezas';
+import { GIROS, detallesEnAsientos, letrero, marcoDe, pantalla } from './piezas';
 import { POOL } from '../personajes3d/acciones';
 
 const MADERA = '#8a5232', MADERA_OSC = '#5c3222', MADERA_CLARA = '#b8804c', LATON = '#d9a640', CREMA = '#f2dfb8';
@@ -51,6 +51,9 @@ export function bar(): Sala {
   }), '#4a2a20', 18);
   const m = k.muros('#8a4230', '#3e2218');
   const paredes = { n: marcoDe(m.n, GIROS.n), e: marcoDe(m.e, GIROS.e), s: marcoDe(m.s, GIROS.s), o: marcoDe(m.o, GIROS.o) };
+  // Los mismos marcos en el piso: lo bajo que define la sala (la barra, la base del flipper y de la rocola, el piano,
+  // los barriles) no baja con su pared; lo alto (espejo, estantes, cabezal, arco) sí.
+  const suelo = { n: marcoDe(k.grupo, GIROS.n), e: marcoDe(k.grupo, GIROS.e), s: marcoDe(k.grupo, GIROS.s), o: marcoDe(k.grupo, GIROS.o) };
 
   // Ladrillo visto arriba (con hollín cerca del techo) sobre un friso de madera con paneles y pasamanos.
   const ladrillo = lienzo(32, 16, g => {
@@ -166,28 +169,28 @@ export function bar(): Sala {
 
   // ---------------------------------------------------------------- norte: barra y contrabarra
 
-  const n = paredes.n, X0 = 0.4;
+  const n = paredes.n, nb = suelo.n, X0 = 0.4;
   // Mueble bajo de la contrabarra con puertas y heladera vidriada al este.
-  k.caja(n, 5.0, 0.9, 0.45, MADERA_OSC, -0.2, 0, -4.77);
+  k.caja(nb, 5.0, 0.9, 0.45, MADERA_OSC, -0.2, 0, -4.77);
   for (let i = 0; i < 6; i++) {
     const x = -2.7 + 0.415 + i * 0.83;
-    fino(k.caja(n, 0.7, 0.68, 0.02, MADERA, x, 0.11, -4.54));
-    fino(k.caja(n, 0.03, 0.12, 0.03, LATON, x + (i % 2 ? -0.28 : 0.28), 0.5, -4.52));
+    fino(k.caja(nb, 0.7, 0.68, 0.02, MADERA, x, 0.11, -4.54));
+    fino(k.caja(nb, 0.03, 0.12, 0.03, LATON, x + (i % 2 ? -0.28 : 0.28), 0.5, -4.52));
   }
   const frio = k.mat('#d8f0ff', 0.9);
-  for (const dx of [-0.55, 0.55]) k.caja(n, 0.05, 0.9, 0.45, METAL, 2.92 + dx, 0, -4.77);
-  k.caja(n, 1.15, 0.08, 0.45, METAL, 2.92, 0, -4.77);
-  k.caja(n, 1.15, 0.06, 0.45, METAL, 2.92, 0.84, -4.77);
-  fino(k.caja(n, 1.05, 0.76, 0.02, frio, 2.92, 0.08, -4.97));
+  for (const dx of [-0.55, 0.55]) k.caja(nb, 0.05, 0.9, 0.45, METAL, 2.92 + dx, 0, -4.77);
+  k.caja(nb, 1.15, 0.08, 0.45, METAL, 2.92, 0, -4.77);
+  k.caja(nb, 1.15, 0.06, 0.45, METAL, 2.92, 0.84, -4.77);
+  fino(k.caja(nb, 1.05, 0.76, 0.02, frio, 2.92, 0.08, -4.97));
   for (let f = 0; f < 2; f++) for (let i = 0; i < 7; i++) {
     const c = [VERDE, '#7a4a2a', '#c8a050'][(i + f) % 3];
-    fino(k.cil(n, 0.035, 0.04, 0.22, c, 2.5 + i * 0.14, 0.1 + f * 0.36, -4.82, 6));
-    fino(k.caja(n, 1.0, 0.02, 0.3, '#e8f0f4', 2.92, 0.08 + f * 0.36, -4.78));
+    fino(k.cil(nb, 0.035, 0.04, 0.22, c, 2.5 + i * 0.14, 0.1 + f * 0.36, -4.82, 6));
+    fino(k.caja(nb, 1.0, 0.02, 0.3, '#e8f0f4', 2.92, 0.08 + f * 0.36, -4.78));
   }
   const vidrioHeladera = k.efecto(new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.72), new THREE.MeshBasicMaterial({ color: '#bfe6ff', transparent: true, opacity: 0.18, depthWrite: false })));
-  vidrioHeladera.position.set(2.92, 0.44, -4.54); n.add(vidrioHeladera);
-  for (const x of [2.42, 2.92, 3.42]) fino(k.caja(n, 0.04, 0.78, 0.03, METAL, x, 0.06, -4.54));
-  k.caja(n, 6.3, 0.05, 0.5, k.pulido(MADERA_CLARA, 40), X0, 0.9, -4.76);
+  vidrioHeladera.position.set(2.92, 0.44, -4.54); nb.add(vidrioHeladera);
+  for (const x of [2.42, 2.92, 3.42]) fino(k.caja(nb, 0.04, 0.78, 0.03, METAL, x, 0.06, -4.54));
+  k.caja(nb, 6.3, 0.05, 0.5, k.pulido(MADERA_CLARA, 40), X0, 0.9, -4.76);
   // Espejo con marco de bronce detrás de los estantes.
   const espejo = new THREE.MeshPhongMaterial({ color: '#7a8a98', shininess: 110, specular: '#ffffff' });
   fino(k.caja(n, 5.6, 1.36, 0.02, espejo, X0, 1.0, -4.985));
@@ -223,6 +226,14 @@ export function bar(): Sala {
       x += ancho + 0.035 + (r() < 0.08 ? 0.18 : 0);
     }
   }
+  // Botellas de uso a mano en el borde de la contrabarra (delante del estante de abajo): con la pared baja, el bar
+  // sigue teniendo sus botellas.
+  for (let i = 0; i < 13; i++) {
+    const x = X0 - 2.95 + i * 0.47 + Math.sin(i * 2.3) * 0.06, z = -4.62 + Math.cos(i * 1.7) * 0.04, mat = vidrios[(i * 3) % vidrios.length];
+    if (i % 3 === 1) { fino(k.caja(nb, 0.09, 0.17, 0.07, mat, x, 0.95, z)); fino(k.cil(nb, 0.016, 0.016, 0.06, mat, x, 1.12, z, 6)); continue; }
+    const alto = 0.19 + (i % 4) * 0.025;
+    fino(k.cil(nb, 0.04, 0.045, alto, mat, x, 0.95, z, 8)); fino(k.cil(nb, 0.013, 0.028, 0.09, mat, x, 0.95 + alto, z, 6));
+  }
   // Potus en una maceta sobre el estante de arriba, colgando hacia el espejo.
   fino(k.cil(n, 0.09, 0.07, 0.12, '#b07a4c', X0 + 2.55, 1.98, -4.84, 8));
   const potus = [0, 1, 2].map(i => {
@@ -250,58 +261,58 @@ export function bar(): Sala {
 
   // Barra: frente con paneles, apoyapiés de bronce y tapa lustrada.
   const ZB = -3.95;
-  k.punto(n, X0 + 3.2, ZB, 'beber'); // en la punta de la barra: el frente lo tapan las banquetas
+  k.punto(nb, X0 + 3.2, ZB, 'beber'); // en la punta de la barra: el frente lo tapan las banquetas
   k.bebida = 'vaso';
-  k.caja(n, 6.4, 0.98, 0.5, MADERA_OSC, X0, 0, ZB);
+  k.caja(nb, 6.4, 0.98, 0.5, MADERA_OSC, X0, 0, ZB);
   for (let i = 0; i < 7; i++) {
     const x = X0 - 3.2 + 0.457 * (2 * i + 1);
-    fino(k.caja(n, 0.76, 0.6, 0.02, MADERA, x, 0.24, ZB + 0.26));
-    fino(k.caja(n, 0.66, 0.5, 0.025, '#9a5e38', x, 0.29, ZB + 0.265));
+    fino(k.caja(nb, 0.76, 0.6, 0.02, MADERA, x, 0.24, ZB + 0.26));
+    fino(k.caja(nb, 0.66, 0.5, 0.025, '#9a5e38', x, 0.29, ZB + 0.265));
   }
-  const apoyapies = k.cil(n, 0.025, 0.025, 6.2, LATON, X0, 0, ZB + 0.34, 8);
+  const apoyapies = k.cil(nb, 0.025, 0.025, 6.2, LATON, X0, 0, ZB + 0.34, 8);
   apoyapies.rotation.z = Math.PI / 2; apoyapies.position.y = 0.2;
-  for (let x = X0 - 3; x <= X0 + 3.05; x += 1.5) fino(k.caja(n, 0.03, 0.03, 0.1, LATON, x, 0.19, ZB + 0.29));
-  k.caja(n, 6.55, 0.07, 0.66, k.pulido('#a8683f', 60, '#7a6050'), X0, 0.98, ZB + 0.02);
+  for (let x = X0 - 3; x <= X0 + 3.05; x += 1.5) fino(k.caja(nb, 0.03, 0.03, 0.1, LATON, x, 0.19, ZB + 0.29));
+  k.caja(nb, 6.55, 0.07, 0.66, k.pulido('#a8683f', 60, '#7a6050'), X0, 0.98, ZB + 0.02);
   const YB = 1.05;
   // Columna de canillas con tres manijas y bandeja de goteo; una pinta se sirve sola.
   const XC = 1.2, ZC = -4.12;
-  k.cil(n, 0.05, 0.06, 0.38, LATON, XC, YB, ZC, 10);
-  k.caja(n, 0.66, 0.08, 0.08, LATON, XC, YB + 0.33, ZC);
-  k.caja(n, 0.66, 0.03, 0.18, '#3a3a40', XC, YB, ZC + 0.02);
+  k.cil(nb, 0.05, 0.06, 0.38, LATON, XC, YB, ZC, 10);
+  k.caja(nb, 0.66, 0.08, 0.08, LATON, XC, YB + 0.33, ZC);
+  k.caja(nb, 0.66, 0.03, 0.18, '#3a3a40', XC, YB, ZC + 0.02);
   const manijas = [NOCHE, CREMA, ROJO].map((c, i) => {
     const x = XC - 0.24 + i * 0.24;
-    fino(k.caja(n, 0.04, 0.07, 0.05, LATON, x, YB + 0.27, ZC + 0.05));
-    const p = new THREE.Group(); p.position.set(x, YB + 0.41, ZC + 0.02); n.add(p);
+    fino(k.caja(nb, 0.04, 0.07, 0.05, LATON, x, YB + 0.27, ZC + 0.05));
+    const p = new THREE.Group(); p.position.set(x, YB + 0.41, ZC + 0.02); nb.add(p);
     fino(k.caja(p, 0.045, 0.18, 0.045, c, 0, 0, 0));
     return k.vivo(p);
   });
   const vaso = k.efecto(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.043, 0.16, 10), new THREE.MeshBasicMaterial({ color: '#e8f6f6', transparent: true, opacity: 0.28, depthWrite: false })));
-  vaso.position.set(XC, YB + 0.11, ZC + 0.06); n.add(k.vivo(vaso));
-  const nivel = k.vivo(fino(k.cil(n, 0.044, 0.04, 0.14, cerveza, XC, YB + 0.03, ZC + 0.06, 10)));
-  const corona = k.vivo(fino(k.cil(n, 0.046, 0.046, 0.025, espuma, XC, YB + 0.17, ZC + 0.06, 10)));
-  const chorro = k.vivo(fino(k.caja(n, 0.014, 0.12, 0.014, k.mat('#ffc050', 0.5), XC, YB + 0.13, ZC + 0.06)));
+  vaso.position.set(XC, YB + 0.11, ZC + 0.06); nb.add(k.vivo(vaso));
+  const nivel = k.vivo(fino(k.cil(nb, 0.044, 0.04, 0.14, cerveza, XC, YB + 0.03, ZC + 0.06, 10)));
+  const corona = k.vivo(fino(k.cil(nb, 0.046, 0.046, 0.025, espuma, XC, YB + 0.17, ZC + 0.06, 10)));
+  const chorro = k.vivo(fino(k.caja(nb, 0.014, 0.12, 0.014, k.mat('#ffc050', 0.5), XC, YB + 0.13, ZC + 0.06)));
   // Caja registradora de bronce con visor verde.
   const XR = -2.2;
-  k.caja(n, 0.46, 0.22, 0.38, k.pulido('#b8863a', 50), XR, YB, -4.0);
-  k.caja(n, 0.46, 0.12, 0.2, '#8a6028', XR, YB + 0.22, -4.08).rotation.x = -0.35;
-  for (let i = 0; i < 8; i++) fino(k.caja(n, 0.035, 0.02, 0.035, CREMA, XR - 0.15 + (i % 4) * 0.1, YB + 0.28, -4.02 - Math.floor(i / 4) * 0.06));
-  k.caja(n, 0.2, 0.1, 0.06, '#8a6028', XR, YB + 0.34, -4.17);
-  fino(k.caja(n, 0.16, 0.06, 0.02, k.mat('#7aff9a', 1.0), XR, YB + 0.36, -4.13));
+  k.caja(nb, 0.46, 0.22, 0.38, k.pulido('#b8863a', 50), XR, YB, -4.0);
+  k.caja(nb, 0.46, 0.12, 0.2, '#8a6028', XR, YB + 0.22, -4.08).rotation.x = -0.35;
+  for (let i = 0; i < 8; i++) fino(k.caja(nb, 0.035, 0.02, 0.035, CREMA, XR - 0.15 + (i % 4) * 0.1, YB + 0.28, -4.02 - Math.floor(i / 4) * 0.06));
+  k.caja(nb, 0.2, 0.1, 0.06, '#8a6028', XR, YB + 0.34, -4.17);
+  fino(k.caja(nb, 0.16, 0.06, 0.02, k.mat('#7aff9a', 1.0), XR, YB + 0.36, -4.13));
   // Limones, vasos boca abajo sobre la alfombrilla, coctelera, frasco de propinas y un café humeante.
-  fino(k.cil(n, 0.15, 0.1, 0.07, '#e8e0d0', -1.4, YB, -3.92, 10));
-  for (let i = 0; i < 5; i++) fino(k.caja(n, 0.06, 0.05, 0.05, i === 4 ? '#7ab03a' : '#f0d040', -1.4 + Math.sin(i * 1.3) * 0.06, YB + 0.06, -3.92 + Math.cos(i * 1.3) * 0.05, i));
-  fino(k.caja(n, 0.5, 0.012, 0.28, '#2a2a30', -0.6, YB, -3.95));
-  for (let i = 0; i < 6; i++) fino(k.cil(n, 0.042, 0.05, 0.11, vidrio, -0.78 + (i % 3) * 0.17, YB + 0.012, -4.02 + Math.floor(i / 3) * 0.13, 8));
-  fino(k.cil(n, 0.045, 0.04, 0.18, METAL, 0.25, YB, -3.88, 8));
-  fino(k.cil(n, 0.03, 0.045, 0.06, METAL, 0.25, YB + 0.18, -3.88, 8));
-  fino(k.cil(n, 0.02, 0.03, 0.05, METAL, 0.42, YB, -3.84, 6));
-  fino(k.cil(n, 0.06, 0.06, 0.13, vidrio, 2.3, YB, -3.9, 8));
-  for (let i = 0; i < 3; i++) fino(k.caja(n, 0.06, 0.03, 0.04, '#7ab07a', 2.3 + (i - 1) * 0.02, YB + 0.03 + i * 0.03, -3.9, i));
-  fino(k.cil(n, 0.07, 0.07, 0.01, CREMA, 3.2, YB, -3.85, 10));
-  fino(k.cil(n, 0.045, 0.038, 0.07, CREMA, 3.2, YB + 0.01, -3.85, 10));
-  fino(k.caja(n, 0.02, 0.04, 0.02, CREMA, 3.255, YB + 0.03, -3.85));
-  vapor(k, n, 3.2, YB + 0.1, -3.85, 4);
-  fino(k.caja(n, 0.5, 0.012, 0.16, CREMA, 3.0, YB, -4.18, 0.2));
+  fino(k.cil(nb, 0.15, 0.1, 0.07, '#e8e0d0', -1.4, YB, -3.92, 10));
+  for (let i = 0; i < 5; i++) fino(k.caja(nb, 0.06, 0.05, 0.05, i === 4 ? '#7ab03a' : '#f0d040', -1.4 + Math.sin(i * 1.3) * 0.06, YB + 0.06, -3.92 + Math.cos(i * 1.3) * 0.05, i));
+  fino(k.caja(nb, 0.5, 0.012, 0.28, '#2a2a30', -0.6, YB, -3.95));
+  for (let i = 0; i < 6; i++) fino(k.cil(nb, 0.042, 0.05, 0.11, vidrio, -0.78 + (i % 3) * 0.17, YB + 0.012, -4.02 + Math.floor(i / 3) * 0.13, 8));
+  fino(k.cil(nb, 0.045, 0.04, 0.18, METAL, 0.25, YB, -3.88, 8));
+  fino(k.cil(nb, 0.03, 0.045, 0.06, METAL, 0.25, YB + 0.18, -3.88, 8));
+  fino(k.cil(nb, 0.02, 0.03, 0.05, METAL, 0.42, YB, -3.84, 6));
+  fino(k.cil(nb, 0.06, 0.06, 0.13, vidrio, 2.3, YB, -3.9, 8));
+  for (let i = 0; i < 3; i++) fino(k.caja(nb, 0.06, 0.03, 0.04, '#7ab07a', 2.3 + (i - 1) * 0.02, YB + 0.03 + i * 0.03, -3.9, i));
+  fino(k.cil(nb, 0.07, 0.07, 0.01, CREMA, 3.2, YB, -3.85, 10));
+  fino(k.cil(nb, 0.045, 0.038, 0.07, CREMA, 3.2, YB + 0.01, -3.85, 10));
+  fino(k.caja(nb, 0.02, 0.04, 0.02, CREMA, 3.255, YB + 0.03, -3.85));
+  vapor(k, nb, 3.2, YB + 0.1, -3.85, 4);
+  fino(k.caja(nb, 0.5, 0.012, 0.16, CREMA, 3.0, YB, -4.18, 0.2));
 
   // Dos que brindan en la punta oeste de la barra, frente a frente, entre el flipper y la banqueta del norte: quedan
   // cerca de tres banquetas (en la punta este, lejos de todos, casi nunca se juntaban).
@@ -311,12 +322,12 @@ export function bar(): Sala {
   // bajo el vidrio, hongos que se encienden, dos paletas, la bola y el cabezal con su dibujo y el puntaje. Más grande
   // que uno real y con el cabezal alto: desde la vista 1 queda lejos y de espaldas, y uno chico no se leía.
   const PX = -3.74, PZ0 = -3.5, PZ1 = -4.72, PW = 0.8, PL = PZ0 - PZ1;
-  const flipper = k.punto(n, PX, PZ0, 'pinball', 0.45);
+  const flipper = k.punto(nb, PX, PZ0, 'pinball', 0.45);
   for (const sx of [-1, 1]) for (const [z, alto] of [[PZ0 - 0.06, 0.62], [PZ1 + 0.06, 0.68]] as const) {
-    k.caja(n, 0.05, alto, 0.05, NOCHE, PX + sx * (PW / 2 - 0.05), 0, z);
-    fino(k.caja(n, 0.09, 0.03, 0.09, METAL, PX + sx * (PW / 2 - 0.05), 0, z));
+    k.caja(nb, 0.05, alto, 0.05, NOCHE, PX + sx * (PW / 2 - 0.05), 0, z);
+    fino(k.caja(nb, 0.09, 0.03, 0.09, METAL, PX + sx * (PW / 2 - 0.05), 0, z));
   }
-  const mesaFlipper = new THREE.Group(); mesaFlipper.position.set(PX, 0.62, (PZ0 + PZ1) / 2); mesaFlipper.rotation.x = -0.1; n.add(mesaFlipper);
+  const mesaFlipper = new THREE.Group(); mesaFlipper.position.set(PX, 0.62, (PZ0 + PZ1) / 2); mesaFlipper.rotation.x = -0.1; nb.add(mesaFlipper);
   k.caja(mesaFlipper, PW, 0.24, PL, ROJO, 0, 0, 0);
   for (const sx of [-1, 1]) fino(k.caja(mesaFlipper, 0.02, 0.18, PL - 0.06, k.mat(AMBAR, 0.5), sx * (PW / 2 + 0.006), 0.03, 0));
   fino(k.caja(mesaFlipper, PW - 0.06, 0.012, PL - 0.06, new THREE.MeshLambertMaterial({ map: textura(20, 34, g => {
@@ -369,20 +380,20 @@ export function bar(): Sala {
   pintarCabezal(puntaje, false);
   // El cabezal tiñe la pared y el piso; más fuerte mientras alguien juega.
   halo(k, n, PX, 1.5, PZ1 + 0.4, 0.6, ROSA, 0.28, () => (flipper.uso ? 1 : 0.55));
-  charco(k, n, PX, 0.012, PZ0 + 0.1, 0.9, 0.9, ROSA, 0.2, () => (flipper.uso ? 1 : 0.5));
+  charco(k, nb, PX, 0.012, PZ0 + 0.1, 0.9, 0.9, ROSA, 0.2, () => (flipper.uso ? 1 : 0.5));
 
   // ---------------------------------------------------------------- este: ventana, radiador, pizarra y rocola
 
-  const e = paredes.e;
+  const e = paredes.e, eb = suelo.e;
   ventana(k, e, { x: -2.4, z: -4.99, giro: 0, base: 1.2, ancho: 1.8, alto: 1.45, marco: '#4a2c1e', paisaje: 'ciudad', haz: 1.25, cortinas: VINO, hojas: [3, 2] });
   fino(k.cil(e, 0.07, 0.06, 0.1, '#b07a4c', -3.0, 1.2, -4.85, 8));
   const cactus = [0, 1].map(i => fino(k.caja(e, 0.05, 0.14 - i * 0.04, 0.05, VERDE_CLARO, -3.0 + i * 0.05, 1.3, -4.85)));
   mecer(k, cactus, 0.02, 0.5);
   fino(k.cil(e, 0.035, 0.04, 0.22, k.mat('#3f8a52', 0.3), -1.8, 1.2, -4.85, 6));
   // Radiador de fundición pintado de crema bajo la ventana.
-  for (let i = 0; i < 11; i++) fino(k.caja(e, 0.07, 0.6, 0.12, '#d8c8b0', -3.0 + i * 0.12, 0.2, -4.86));
-  k.caja(e, 1.36, 0.05, 0.14, '#c8b8a0', -2.4, 0.16, -4.86);
-  k.caja(e, 1.36, 0.05, 0.14, '#c8b8a0', -2.4, 0.8, -4.86);
+  for (let i = 0; i < 11; i++) fino(k.caja(eb, 0.07, 0.6, 0.12, '#d8c8b0', -3.0 + i * 0.12, 0.2, -4.86));
+  k.caja(eb, 1.36, 0.05, 0.14, '#c8b8a0', -2.4, 0.16, -4.86);
+  k.caja(eb, 1.36, 0.05, 0.14, '#c8b8a0', -2.4, 0.8, -4.86);
   // Pizarra de tragos con marco y repisa de tizas.
   k.caja(e, 1.4, 1.05, 0.04, MADERA_OSC, 0.6, 1.35, -4.98);
   fino(k.caja(e, 1.28, 0.93, 0.045, lienzo(64, 46, g => {
@@ -440,7 +451,7 @@ export function bar(): Sala {
 
   // ---------------------------------------------------------------- sur: puerta, reloj, percha, carteles y piano
 
-  const s = paredes.s;
+  const s = paredes.s, sb = suelo.s;
   const XP = -3.3;
   k.caja(s, 1.3, 2.4, 0.08, '#4a2c1e', XP, 0, -4.97);
   k.caja(s, 1.08, 2.24, 0.06, MADERA, XP, 0, -4.92);
@@ -450,7 +461,7 @@ export function bar(): Sala {
   for (const x of [-0.13, 0.13]) fino(k.caja(s, 0.03, 1.0, 0.04, MADERA, XP + x, 1.1, -4.88));
   fino(k.caja(s, 0.8, 0.03, 0.04, MADERA, XP, 1.6, -4.88));
   fino(k.caja(s, 0.06, 0.3, 0.05, LATON, XP + 0.42, 0.95, -4.86));
-  k.caja(s, 1.1, 0.025, 0.6, '#5a3a2a', XP, 0, -4.55);
+  k.caja(sb, 1.1, 0.025, 0.6, '#5a3a2a', XP, 0, -4.55);
   const neonVerde = k.mat('#7affb0', 1.6);
   letrero(k, s, 'OPEN', XP, 1.95, -4.83, 0.04, neonVerde, '#1a1418');
   reloj(k, s, XP, 2.72, -4.99, 0, 0.2, CREMA, NOCHE);
@@ -479,34 +490,38 @@ export function bar(): Sala {
   // Piano vertical con la tapa abierta, partitura, lámpara de banquero, foto y un whisky olvidado.
   const XPi = 2.5;
   const lustre = k.pulido('#3a2026', 70, '#8a7070');
-  k.caja(s, 1.5, 1.25, 0.5, lustre, XPi, 0, -4.73);
-  k.caja(s, 1.56, 0.05, 0.56, lustre, XPi, 1.25, -4.73);
-  k.caja(s, 1.46, 0.1, 0.26, lustre, XPi, 0.66, -4.36);
-  fino(k.caja(s, 1.36, 0.025, 0.15, lienzo(52, 4, g => {
+  k.caja(sb, 1.5, 1.25, 0.5, lustre, XPi, 0, -4.73);
+  k.caja(sb, 1.56, 0.05, 0.56, lustre, XPi, 1.25, -4.73);
+  k.caja(sb, 1.46, 0.1, 0.26, lustre, XPi, 0.66, -4.36);
+  fino(k.caja(sb, 1.36, 0.025, 0.15, lienzo(52, 4, g => {
     g.fillStyle = '#f4ecd8'; g.fillRect(0, 0, 52, 4);
     g.fillStyle = '#1a1418'; for (let i = 0; i < 52; i++) if ([1, 2, 4, 5, 6].includes(i % 7)) g.fillRect(i * 1 + 0.5, 0, 0.6, 2.4);
   }), XPi, 0.76, -4.33));
-  for (const x of [-0.7, 0.7]) k.caja(s, 0.06, 0.66, 0.3, lustre, XPi + x, 0, -4.35);
-  fino(k.caja(s, 0.5, 0.32, 0.02, CREMA, XPi, 0.96, -4.47)).rotation.x = -0.25;
-  for (const x of [-0.08, 0, 0.08]) fino(k.caja(s, 0.04, 0.03, 0.06, LATON, XPi + x, 0.04, -4.45));
+  for (const x of [-0.7, 0.7]) k.caja(sb, 0.06, 0.66, 0.3, lustre, XPi + x, 0, -4.35);
+  fino(k.caja(sb, 0.5, 0.32, 0.02, CREMA, XPi, 0.96, -4.47)).rotation.x = -0.25;
+  for (const x of [-0.08, 0, 0.08]) fino(k.caja(sb, 0.04, 0.03, 0.06, LATON, XPi + x, 0.04, -4.45));
   const bronce = '#c9932f', pantallaBanquero = k.mat('#7ad0a0', 1.1);
-  fino(k.cil(s, 0.08, 0.09, 0.03, bronce, XPi - 0.45, 1.3, -4.75, 10));
-  fino(k.caja(s, 0.025, 0.24, 0.025, bronce, XPi - 0.45, 1.33, -4.75));
-  fino(k.caja(s, 0.36, 0.1, 0.16, pantallaBanquero, XPi - 0.45, 1.55, -4.7)).rotation.x = 0.25;
-  k.caja(s, 0.26, 0.3, 0.03, MADERA_CLARA, XPi + 0.2, 1.3, -4.86).rotation.x = -0.12;
-  fino(k.caja(s, 0.2, 0.24, 0.035, '#9fb7d8', XPi + 0.2, 1.33, -4.855)).rotation.x = -0.12;
-  fino(k.cil(s, 0.045, 0.04, 0.08, k.mat('#d88a2a', 0.3), XPi + 0.5, 1.3, -4.62, 8));
-  for (let i = 0; i < 3; i++) fino(k.caja(s, 0.34, 0.012, 0.24, i === 1 ? CREMA : '#e8dcc4', XPi - 0.05 + i * 0.02, 1.3 + i * 0.012, -4.62, i * 0.1 - 0.1));
+  fino(k.cil(sb, 0.08, 0.09, 0.03, bronce, XPi - 0.45, 1.3, -4.75, 10));
+  fino(k.caja(sb, 0.025, 0.24, 0.025, bronce, XPi - 0.45, 1.33, -4.75));
+  fino(k.caja(sb, 0.36, 0.1, 0.16, pantallaBanquero, XPi - 0.45, 1.55, -4.7)).rotation.x = 0.25;
+  k.caja(sb, 0.26, 0.3, 0.03, MADERA_CLARA, XPi + 0.2, 1.3, -4.86).rotation.x = -0.12;
+  fino(k.caja(sb, 0.2, 0.24, 0.035, '#9fb7d8', XPi + 0.2, 1.33, -4.855)).rotation.x = -0.12;
+  fino(k.cil(sb, 0.045, 0.04, 0.08, k.mat('#d88a2a', 0.3), XPi + 0.5, 1.3, -4.62, 8));
+  for (let i = 0; i < 3; i++) fino(k.caja(sb, 0.34, 0.012, 0.24, i === 1 ? CREMA : '#e8dcc4', XPi - 0.05 + i * 0.02, 1.3 + i * 0.012, -4.62, i * 0.1 - 0.1));
 
   // ---------------------------------------------------------------- pool, contra la pared sur
 
   // Mesa de pool entre el piano y la puerta, para dos: patas torneadas, paño verde, bandas de madera, seis troneras y
   // las bolas. Juegan desde las cabeceras, por turnos (el de la cabecera oeste tira primero): la blanca cruza la mesa
   // con cada tiro y una de color va a una tronera; al tiro siguiente vuelve a su lugar. Está en la sala (no en la
-  // pared): se ve en las cuatro vistas, y es más baja que los que están sentados en las banquetas del sur.
-  const QX = 0.45, QZ = 4.2, QL = 1.8, QW = 0.95, QY = 0.74;
+  // pared): se ve en las cuatro vistas, y es más baja que los que están sentados en las banquetas del sur. Mide
+  // casi lo de una de 7 pies (2,2 × 1,25): una más chica, al lado de los personajes, se leía como mesa ratona.
+  const QX = 0.45, QZ = 4.15, QL = 2.2, QW = 1.25, QY = 0.78, E = QL / 1.8;
   const pool = k.pareja(k.grupo, 'pool', [QX - QL / 2 - 0.5, QZ], [QX + QL / 2 + 0.5, QZ], [QX, QZ]);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.cil(k.grupo, 0.06, 0.045, QY - 0.14, MADERA_OSC, QX + sx * (QL / 2 - 0.14), 0, QZ + sz * (QW / 2 - 0.14), 8);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    k.cil(k.grupo, 0.08, 0.06, QY - 0.18, MADERA_OSC, QX + sx * (QL / 2 - 0.16), 0, QZ + sz * (QW / 2 - 0.16), 8);
+    fino(k.cil(k.grupo, 0.1, 0.1, 0.05, MADERA, QX + sx * (QL / 2 - 0.16), 0, QZ + sz * (QW / 2 - 0.16), 8));
+  }
   k.caja(k.grupo, QL - 0.04, 0.16, QW - 0.04, MADERA_OSC, QX, QY - 0.16, QZ);
   fino(k.caja(k.grupo, QL - 0.14, 0.02, QW - 0.14, '#2f7a52', QX, QY - 0.01, QZ));
   for (const sz of [-1, 1]) k.caja(k.grupo, QL, 0.06, 0.08, MADERA, QX, QY - 0.02, QZ + sz * (QW / 2 - 0.04));
@@ -519,7 +534,7 @@ export function bar(): Sala {
   const bolas = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 8, 6), new THREE.MeshLambertMaterial(), COLORES_POOL.length);
   COLORES_POOL.forEach((c, i) => bolas.setColorAt(i, new THREE.Color(c)));
   bolas.receiveShadow = true; bolas.frustumCulled = false; k.grupo.add(k.vivo(bolas));
-  const REPOSO: [number, number][] = [[-0.55, 0], [0.3, 0], [0.36, -0.036], [0.36, 0.036], [0.42, -0.072], [0.42, 0], [0.42, 0.072], [-0.15, 0.26]];
+  const REPOSO: [number, number][] = [[-0.55 * E, 0], [0.3 * E, 0], [0.3 * E + 0.06, -0.036], [0.3 * E + 0.06, 0.036], [0.3 * E + 0.12, -0.072], [0.3 * E + 0.12, 0], [0.3 * E + 0.12, 0.072], [-0.15 * E, 0.32]];
   const mBola = new THREE.Matrix4(), qBola = new THREE.Quaternion(), vBola = new THREE.Vector3(), eBola = new THREE.Vector3();
   const ponerBola = (i: number, x: number, z: number, escala = 1) => bolas.setMatrixAt(i, mBola.compose(vBola.set(QX + x, QY + 0.032 + 0.005, QZ + z), qBola, eBola.setScalar(Math.max(0.001, escala))));
   k.cada(({ t, mov, fin }) => {
@@ -530,7 +545,7 @@ export function bar(): Sala {
     if (n < 0) ponerBola(0, REPOSO[0][0], REPOSO[0][1]);
     else {
       const dir = n % 2 ? -1 : 1, desdeTiro = tau - (POOL.tiro + n * H), f = Math.min(1, desdeTiro / 1.3), suave = 1 - (1 - f) * (1 - f);
-      ponerBola(0, -dir * 0.55 + dir * 1.1 * suave, 0.14 * Math.sin(n * 1.9) * suave);
+      ponerBola(0, (-dir * 0.55 + dir * 1.1 * suave) * E, 0.18 * Math.sin(n * 1.9) * suave);
       // La de color: rueda a la tronera de la otra punta y cae; la del tiro anterior vuelve a su lugar.
       const j = 1 + (n % 6), [rx, rz] = REPOSO[j], [tx, tz] = troneras[dir > 0 ? (rz < 0 ? 2 : 5) : (rz < 0 ? 0 : 3)];
       const g = THREE.MathUtils.clamp((desdeTiro - 0.35) / 0.85, 0, 1), cae = THREE.MathUtils.clamp((desdeTiro - 1.05) / 0.15, 0, 1);
@@ -539,19 +554,49 @@ export function bar(): Sala {
     }
     bolas.instanceMatrix.needsUpdate = true;
   });
+  // Lámpara de pool: campana larga verde con borde de bronce, colgada del techo por dos varillas; de noche arma el
+  // charco de luz sobre el paño (sin lámpara, la mesa era un rectángulo negro en su rincón).
+  const lamparaPool = new THREE.Group(); lamparaPool.position.set(QX, 0, QZ); k.grupo.add(lamparaPool);
+  for (const x of [-0.38, 0.38]) {
+    fino(k.cil(lamparaPool, 0.05, 0.05, 0.03, '#3a2a24', x, ALTO - 0.03, 0, 8));
+    k.caja(lamparaPool, 0.025, ALTO - 1.8, 0.025, NOCHE, x, 1.8, 0);
+  }
+  const focoPool = k.mat('#fff0c8', 1.6);
+  k.caja(lamparaPool, 1.1, 0.16, 0.36, VERDE, 0, 1.64, 0);
+  k.caja(lamparaPool, 0.98, 0.06, 0.24, VERDE, 0, 1.8, 0);
+  fino(k.caja(lamparaPool, 1.14, 0.035, 0.4, LATON, 0, 1.62, 0));
+  fino(k.caja(lamparaPool, 1.02, 0.02, 0.28, LATON, 0, 1.79, 0));
+  fino(k.caja(lamparaPool, 1.04, 0.01, 0.3, focoPool, 0, 1.612, 0));
+
+  // Rincón de la entrada (sureste, al lado de la puerta): perchero de pie con un sobretodo y un sombrero, y un
+  // paragüero. Es lo más cerca de la cámara en la vista de entrada: finito, para no tapar a nadie.
+  const PX2 = 4.62, PZ2 = 4.62;
+  fino(k.cil(k.grupo, 0.2, 0.24, 0.04, NOCHE, PX2, 0, PZ2, 10));
+  k.cil(k.grupo, 0.025, 0.025, 1.6, MADERA_OSC, PX2, 0.04, PZ2, 6);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; fino(k.caja(k.grupo, 0.03, 0.03, 0.2, LATON, PX2 + Math.sin(a) * 0.08, 1.54, PZ2 + Math.cos(a) * 0.08, a)).rotation.x = -0.6; }
+  k.caja(k.grupo, 0.36, 0.78, 0.14, '#5a3a2a', PX2 - 0.1, 0.76, PZ2 - 0.04, 0.6);
+  fino(k.caja(k.grupo, 0.08, 0.6, 0.15, ROJO, PX2 - 0.18, 0.9, PZ2 - 0.1, 0.6));
+  fino(k.cil(k.grupo, 0.15, 0.15, 0.02, NOCHE, PX2, 1.64, PZ2, 12));
+  fino(k.cil(k.grupo, 0.09, 0.1, 0.1, NOCHE, PX2, 1.66, PZ2, 10));
+  k.cil(k.grupo, 0.13, 0.11, 0.46, '#46608a', 4.62, 0, 3.72, 10);
+  fino(k.cil(k.grupo, 0.135, 0.135, 0.04, LATON, 4.62, 0.42, 3.72, 10));
+  for (const [dx, c, rz] of [[-0.04, ROJO, 0.12], [0.05, VERDE, -0.1]] as const) {
+    const paraguas = fino(k.cil(k.grupo, 0.035, 0.012, 0.75, c, 4.62 + dx, 0.12, 3.72, 6)); paraguas.rotation.z = rz;
+    fino(k.caja(k.grupo, 0.02, 0.08, 0.02, NOCHE, 4.62 + dx - rz * 0.4, 0.86, 3.72));
+  }
 
   // ---------------------------------------------------------------- oeste: barriles, dardos y trofeos
 
-  const o = paredes.o;
+  const o = paredes.o, ob = suelo.o;
   // Barriles de chopp y cajones con envases en la esquina detrás de la barra.
   const acero = k.pulido(METAL, 60, '#ffffff');
   for (const [x, y] of [[3.7, 0], [4.3, 0], [4.0, 0.56]] as const) {
-    k.cil(o, 0.24, 0.24, 0.55, acero, x, y, -4.62, 14);
-    for (const yy of [0.06, 0.48]) fino(k.cil(o, 0.25, 0.25, 0.03, '#8a9098', x, y + yy, -4.62, 14));
+    k.cil(ob, 0.24, 0.24, 0.55, acero, x, y, -4.62, 14);
+    for (const yy of [0.06, 0.48]) fino(k.cil(ob, 0.25, 0.25, 0.03, '#8a9098', x, y + yy, -4.62, 14));
   }
-  k.caja(o, 0.55, 0.3, 0.4, MADERA_CLARA, 2.9, 0, -4.72);
-  k.caja(o, 0.55, 0.3, 0.4, '#9a6a3c', 2.95, 0.3, -4.74, 0.08);
-  for (let i = 0; i < 6; i++) fino(k.cil(o, 0.03, 0.035, 0.1, k.mat('#3f8a52', 0.3), 2.75 + (i % 3) * 0.14, 0.6, -4.82 + Math.floor(i / 3) * 0.14, 6));
+  k.caja(ob, 0.55, 0.3, 0.4, MADERA_CLARA, 2.9, 0, -4.72);
+  k.caja(ob, 0.55, 0.3, 0.4, '#9a6a3c', 2.95, 0.3, -4.74, 0.08);
+  for (let i = 0; i < 6; i++) fino(k.cil(ob, 0.03, 0.035, 0.1, k.mat('#3f8a52', 0.3), 2.75 + (i % 3) * 0.14, 0.6, -4.82 + Math.floor(i / 3) * 0.14, 6));
   // Tablero de dardos en su gabinete abierto, con tanteador de tiza en las puertas y una lámpara arriba.
   const XD = 1.5, YD = 1.75;
   k.punto(o, XD, -4.97, 'dardos', 1.6);
@@ -612,24 +657,24 @@ export function bar(): Sala {
   mecer(k, [banderin], 0.03, 0.5, 'x');
   // Mesa alta bajo los trofeos: pie de hierro, tapa redonda, dos pintas y una vela. Ahí se juntan dos a charlar.
   const MX = -1.35, MZ = -4.55;
-  fino(k.cil(o, 0.18, 0.2, 0.03, NOCHE, MX, 0, MZ, 12));
-  k.cil(o, 0.03, 0.03, 1.0, NOCHE, MX, 0.03, MZ, 6);
-  k.cil(o, 0.25, 0.25, 0.04, k.pulido('#a8683f', 60, '#7a6050'), MX, 1.0, MZ, 14);
+  fino(k.cil(ob, 0.18, 0.2, 0.03, NOCHE, MX, 0, MZ, 12));
+  k.cil(ob, 0.03, 0.03, 1.0, NOCHE, MX, 0.03, MZ, 6);
+  k.cil(ob, 0.25, 0.25, 0.04, k.pulido('#a8683f', 60, '#7a6050'), MX, 1.0, MZ, 14);
   for (const [dx, dz] of [[-0.08, 0.06], [0.1, -0.04]]) {
-    fino(k.cil(o, 0.04, 0.035, 0.12, cerveza, MX + dx, 1.04, MZ + dz, 8));
-    fino(k.cil(o, 0.042, 0.042, 0.025, espuma, MX + dx, 1.16, MZ + dz, 8));
+    fino(k.cil(ob, 0.04, 0.035, 0.12, cerveza, MX + dx, 1.04, MZ + dz, 8));
+    fino(k.cil(ob, 0.042, 0.042, 0.025, espuma, MX + dx, 1.16, MZ + dz, 8));
   }
-  fino(k.cil(o, 0.035, 0.035, 0.06, k.mat(ROJO, 0.4), MX - 0.05, 1.04, MZ - 0.1, 8));
+  fino(k.cil(ob, 0.035, 0.035, 0.06, k.mat(ROJO, 0.4), MX - 0.05, 1.04, MZ - 0.1, 8));
   k.pareja(o, 'charlar', [MX + 0.38, -3.95], [MX - 0.38, -3.95]);
 
   // Aplique y palmera en la esquina suroeste.
   fino(k.caja(o, 0.08, 0.14, 0.04, LATON, -0.3, 1.95, -4.98));
   fino(k.cil(o, 0.08, 0.12, 0.16, aplique, -0.3, 2.0, -4.86, 10));
-  k.cil(o, 0.26, 0.2, 0.46, '#b5553a', -4.2, 0, -4.3, 10);
-  fino(k.cil(o, 0.24, 0.24, 0.03, '#3a2a20', -4.2, 0.45, -4.3, 10));
+  k.cil(ob, 0.26, 0.2, 0.46, '#b5553a', -4.2, 0, -4.3, 10);
+  fino(k.cil(ob, 0.24, 0.24, 0.03, '#3a2a20', -4.2, 0.45, -4.3, 10));
   const palmera = [0, 1, 2, 3, 4, 5, 6].map(i => {
     const a = i * 0.9, alto = 0.8 + (i % 3) * 0.3;
-    const p = new THREE.Group(); p.position.set(-4.2 + Math.sin(a) * 0.06, 0.46, -4.3 + Math.cos(a) * 0.06); p.rotation.set(Math.cos(a) * 0.4, a, Math.sin(a) * 0.4); o.add(p);
+    const p = new THREE.Group(); p.position.set(-4.2 + Math.sin(a) * 0.06, 0.46, -4.3 + Math.cos(a) * 0.06); p.rotation.set(Math.cos(a) * 0.4, a, Math.sin(a) * 0.4); ob.add(p);
     k.caja(p, 0.035, alto, 0.035, '#5a6a3a', 0, 0, 0);
     for (let j = 0; j < 3; j++) k.caja(p, 0.3 - j * 0.06, 0.05, 0.1, i % 2 ? VERDE : '#4c8a54', 0, alto - 0.08 - j * 0.14, 0.02);
     return p;
@@ -655,16 +700,20 @@ export function bar(): Sala {
     halo(k, lamparas[i], 0, -1.42, 0, 0.42, '#ffe0a8', 0.4, () => c.f);
   });
   charco(k, k.grupo, 0, Y + 0.008, 0, 0.8, 0.8, '#ffb050', 0.4, () => vela.f);
+  const luzPool = luz.practica('#fff0c8', 1, QX, 1.6, QZ, { deDia: 0.3, emisivos: [focoPool], falsa: true });
+  charco(k, k.grupo, QX, QY + 0.012, QZ, QL + 0.3, QW + 0.5, '#fff4d0', 0.42, () => luzPool.f);
+  charco(k, k.grupo, QX, 0.02, QZ, QL + 2.2, QW + 1.6, '#ffe8b0', 0.16, () => luzPool.f);
+  for (const x of [-0.32, 0, 0.32]) halo(k, lamparaPool, x, 1.6, 0, 0.32, '#fff0c8', 0.35, () => luzPool.f);
   halo(k, k.grupo, 0, Y + 0.17, 0, 0.14, '#ffb050', 0.6, () => vela.f);
   charco(k, n, X0, 0.05, -3.2, 5.5, 1.4, ROSA, 0.12, () => rosa.f);
   halo(k, n, X0, 2.72, -4.85, 0.75, ROSA, 0.32, () => rosa.f);
   plano(charco(k, n, X0, 1.75, -4.95, 5.6, 1.6, '#ffcf80', 0.22, () => contrabarra.f));
-  charco(k, n, 2.92, 0.05, -4.1, 1.3, 0.9, '#d8f0ff', 0.22, () => heladera.f);
+  charco(k, nb, 2.92, 0.05, -4.1, 1.3, 0.9, '#d8f0ff', 0.22, () => heladera.f);
   charco(k, e, JX, 0.05, -3.95, 1.8, 1.5, '#ff90c0', 0.3, () => rocola.f);
   halo(k, e, JX, 1.2, -4.25, 0.6, '#ffb0d0', 0.28, () => rocola.f);
   halo(k, e, JX, 2.3, -4.85, 0.45, AMBAR, 0.3, () => verde.f);
-  charco(k, s, XPi - 0.45, 1.31, -4.72, 0.9, 0.5, '#9ae0b0', 0.35, () => banquero.f);
-  halo(k, s, XPi - 0.45, 1.5, -4.62, 0.22, '#9ae0b0', 0.45, () => banquero.f);
+  charco(k, sb, XPi - 0.45, 1.31, -4.72, 0.9, 0.5, '#9ae0b0', 0.35, () => banquero.f);
+  halo(k, sb, XPi - 0.45, 1.5, -4.62, 0.22, '#9ae0b0', 0.45, () => banquero.f);
   halo(k, s, XP, 1.45, -4.8, 0.3, '#7affb0', 0.3, () => verde.f);
   for (const [lado, x] of [[s, 0.15], [o, -0.3]] as const) {
     plano(charco(k, lado, x, 2.25, -4.97, 0.7, 1.0, '#ffc890', 0.32, () => apliques.f));
@@ -730,5 +779,7 @@ export function bar(): Sala {
     }
   });
 
+  // Asientos vacíos con un detalle (un libro, un abrigo, una taza): se esconde cuando alguien tiene ese asiento.
+  detallesEnAsientos(k, 'bar', banquetas.map(l => ({ l })));
   return k.sala('bar', '#160e12', banquetas);
 }
