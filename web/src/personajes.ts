@@ -35,6 +35,45 @@ export function dibujar(ctx: CanvasRenderingContext2D, h: Hoja, vista: NombreVis
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- lienzos vivos (portraits y avatares)
+
+type Vivo = { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D; h: Hoja; habla: () => boolean; fugaz: boolean; clave: string };
+const vivos = new Set<Vivo>();
+let tictac = 0;
+const reducir = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Un personaje solo se dibuja si trae su hoja y la vista de frente. */
+export const tieneSprite = (h?: Hoja | null): h is Hoja => !!h?.imagen && !!h.vistas?.frente;
+
+function pintarVivos(ms: number) {
+  for (const v of vivos) {
+    if (!v.c.isConnected) { vivos.delete(v); continue; }
+    const hablando = v.habla() && !reducir.matches;
+    if (v.fugaz && !hablando && v.clave !== '') { vivos.delete(v); }
+    // Con movimiento reducido (o sin hablar) queda quieto: el primer cuadro de «quieto».
+    const { col, fila, espejo } = cuadroDe(v.h, 'frente', hablando ? 'habla' : 'quieto', hablando ? ms / 1000 : 0);
+    const clave = `${hablando}${col},${fila},${espejo}`;
+    if (clave === v.clave) continue;
+    v.clave = clave;
+    dibujar(v.ctx, v.h, 'frente', hablando ? 'habla' : 'quieto', hablando ? ms / 1000 : 0, v.c.width, v.c.height);
+  }
+  tictac = vivos.size ? requestAnimationFrame(pintarVivos) : 0;
+}
+
+/**
+ * Sprite de frente en un lienzo de `lado` px que usa la animación `habla` mientras `habla()` sea verdadero y, si no,
+ * queda quieto. Un solo bucle dibuja todos y solo repinta cuando cambia el cuadro. `fugaz`: se suelta al callar.
+ */
+export function lienzoVivo(h: Hoja, lado: number, clase: string, habla: () => boolean = () => true, fugaz = false): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = lado;
+  c.className = clase;
+  c.setAttribute('aria-hidden', 'true');
+  vivos.add({ c, ctx: c.getContext('2d')!, h, habla, fugaz, clave: '' });
+  if (!tictac) tictac = requestAnimationFrame(pintarVivos);
+  return c;
+}
+
 // ---------------------------------------------------------------- carga
 
 const cargarImagen = (src: string) => new Promise<HTMLImageElement>((ok, mal) => {

@@ -4,9 +4,10 @@ import type { Descripcion, Pieza } from './armador';
 import { envolvente } from './animacion';
 import { pintarCara, type EstiloCara, type Expresion } from './cara';
 
-const PAPEL = '#ecbd83', DOBLEZ = '#d29f62', SELLO = '#c23a33';
-/** Inclinación de las caras del cono de seis lados: de radio 0.28 en y 0.12 a la punta en y 0.7. */
-const PENDIENTE = (Math.atan((0.28 * Math.cos(Math.PI / 6)) / 0.58) * 180) / Math.PI;
+const PAPEL = '#e8c9a0', DOBLEZ = '#c9a77a', SELLO = '#c23a33';
+/** Frente plano del papel; el bisel de 0,08 lo agranda hasta la silueta y lo lleva hacia atrás. */
+const PAPEL_FRENTE: [number, number][] = [[-0.19, 0.14], [0.19, 0.14], [0.19, 0.46], [-0.04, 0.7], [-0.19, 0.52]];
+const FRENTE = 0.16; // prof / 2 + bisel
 
 const ESTILO: EstiloCara = {
   piel: PAPEL, trazo: 0.032,
@@ -45,26 +46,27 @@ export default {
     torso: { padre: null, en: [0, 0, 0] },
     cabeza: { padre: 'torso', en: [0, 0.1, 0] },
     brazoI: { padre: 'torso', en: [0.15, 0.13, 0.12], espejo: true },
-    antebrazoI: { padre: 'brazoI', en: [0.17, 0.1, 0.2], espejo: true },
-    manoI: { padre: 'antebrazoI', en: [0.13, 0.09, 0.26], espejo: true },
-    piernaI: { padre: null, en: [0.12, 0.03, 0.22], espejo: true },
+    antebrazoI: { padre: 'brazoI', en: [0.18, 0.1, 0.24], espejo: true },
+    manoI: { padre: 'antebrazoI', en: [0.13, 0.09, 0.3], espejo: true },
+    piernaI: { padre: null, en: [0.12, 0.03, 0.29], espejo: true },
   },
-  cara: { en: 'cabeza', pos: [0, 0.34, 0.178], t: [0.36, 0.31], rot: [-PENDIENTE, 0, 0], pintar: cara },
+  cara: { en: 'cabeza', pos: [0, 0.315, FRENTE + 0.004], t: [0.36, 0.31], pintar: cara },
   piezas: [
-    // Cono de papel de seis caras con una cara al frente.
-    { en: 'cabeza', forma: { tipo: 'torno', perfil: [[0, 0], [0.27, 0], [0.28, 0.12], [0, 0.7]], seg: 6, plano: true }, pos: [0, 0.06, 0], rot: [0, 30, 0], color: PAPEL },
-    // Esquina doblada arriba a su derecha.
-    { en: 'cabeza', forma: { tipo: 'extrusion', contorno: [[0, 0], [0.15, -0.02], [0.02, -0.2]], prof: 0.012 }, pos: [-0.16, 0.56, 0.06], rot: [-PENDIENTE, -40, 8], color: DOBLEZ, contorno: 0.6 },
-
+    // Papel doblado: el frente plano con la punta corrida a su derecha y los bordes biselados hacia atrás.
+    { en: 'cabeza', forma: { tipo: 'extrusion', contorno: PAPEL_FRENTE, prof: 0.16, bisel: 0.08 }, color: PAPEL },
+    // Esquina de arriba a su derecha doblada hacia adelante, que asoma por el costado.
+    { en: 'cabeza', forma: { tipo: 'extrusion', contorno: [[-0.07, 0.69], [-0.285, 0.5], [-0.15, 0.43]], prof: 0.02 }, pos: [0, 0, FRENTE + 0.01], color: DOBLEZ, contorno: 0.6 },
+    // Doblez que baja de la punta hasta el costado.
+    { en: 'cabeza', forma: { tipo: 'tubo', puntos: [[-0.025, 0.66, FRENTE + 0.002], [0.07, 0.55, FRENTE + 0.002], [0.185, 0.49, FRENTE + 0.002]], r: 0.005 }, color: DOBLEZ, contorno: 0 },
     // Pliegue en diagonal por la espalda, como la hoja de atrás.
-    { en: 'cabeza', forma: { tipo: 'tubo', puntos: [[0.1, 0.5, -0.07], [0.0, 0.36, -0.15], [-0.12, 0.22, -0.2]], r: 0.007 }, color: DOBLEZ, contorno: 0 },
+    { en: 'cabeza', forma: { tipo: 'tubo', puntos: [[0.1, 0.5, -FRENTE - 0.003], [0.0, 0.36, -FRENTE - 0.003], [-0.15, 0.2, -FRENTE - 0.003]], r: 0.007 }, color: DOBLEZ, contorno: 0 },
     // Bracitos cortos con manos en las rodillas y patitas de papel.
-    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.15, 0.13, 0.12], a: [0.17, 0.1, 0.2], r: 0.035 }, color: PAPEL, espejo: true },
-    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.17, 0.1, 0.2], a: [0.13, 0.09, 0.26], r: 0.033 }, color: PAPEL, espejo: true },
-    { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.05, 0.034, 0.045] }, pos: [0.125, 0.085, 0.27], color: PAPEL, espejo: true },
-    ...[-0.02, 0.012].map((dx): Pieza => ({ en: 'manoI', forma: { tipo: 'capsula', de: [0.125 + dx, 0.08, 0.295], a: [0.125 + dx, 0.05, 0.305], r: 0.013 }, color: PAPEL, espejo: true, contorno: 0.5 })),
-    { en: 'raiz', forma: { tipo: 'capsula', de: [0.1, 0.04, 0.05], a: [0.12, 0.03, 0.22], r: 0.045 }, color: PAPEL, espejo: true },
-    { en: 'piernaI', forma: { tipo: 'capsula', de: [0.12, 0.03, 0.22], a: [0.12, -0.17, 0.23], r: 0.04 }, color: PAPEL, espejo: true },
-    { en: 'piernaI', forma: { tipo: 'elipsoide', r: [0.05, 0.03, 0.065] }, pos: [0.12, -0.2, 0.25], color: PAPEL, espejo: true },
+    { en: 'brazoI', forma: { tipo: 'capsula', de: [0.15, 0.13, 0.12], a: [0.18, 0.1, 0.24], r: 0.035 }, color: PAPEL, espejo: true },
+    { en: 'antebrazoI', forma: { tipo: 'capsula', de: [0.18, 0.1, 0.24], a: [0.13, 0.09, 0.3], r: 0.033 }, color: PAPEL, espejo: true },
+    { en: 'manoI', forma: { tipo: 'elipsoide', r: [0.05, 0.034, 0.045] }, pos: [0.125, 0.085, 0.31], color: PAPEL, espejo: true },
+    ...[-0.02, 0.012].map((dx): Pieza => ({ en: 'manoI', forma: { tipo: 'capsula', de: [0.125 + dx, 0.08, 0.335], a: [0.125 + dx, 0.05, 0.345], r: 0.013 }, color: PAPEL, espejo: true, contorno: 0.5 })),
+    { en: 'raiz', forma: { tipo: 'capsula', de: [0.1, 0.04, 0.05], a: [0.12, 0.03, 0.29], r: 0.045 }, color: PAPEL, espejo: true },
+    { en: 'piernaI', forma: { tipo: 'capsula', de: [0.12, 0.03, 0.29], a: [0.12, -0.17, 0.3], r: 0.04 }, color: PAPEL, espejo: true },
+    { en: 'piernaI', forma: { tipo: 'elipsoide', r: [0.05, 0.03, 0.065] }, pos: [0.12, -0.2, 0.32], color: PAPEL, espejo: true },
   ],
 } satisfies Descripcion;

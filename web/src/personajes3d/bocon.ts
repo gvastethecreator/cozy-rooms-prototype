@@ -2,7 +2,7 @@
 // Hoja: assets/personajes/bocon/fuente.webp. Cadera en el origen. Cabeza y cuerpo son una sola masa.
 import type { Descripcion, Pieza } from './armador';
 import { envolvente } from './animacion';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 
 const NARANJA = '#fc7a0a', PUA = '#e0560c', TINTA = '#141418', DIENTE = '#fbf1d6';
 
@@ -16,21 +16,25 @@ function diente(g: CanvasRenderingContext2D, x: number, y: number, ancho: number
   g.fill(); g.stroke();
 }
 
-/** Dos ojitos de punto y la boca: sonrisa con colmillos colgando, o abierta enorme con lengua. */
+/**
+ * Dos ojitos de punto y la boca: sonrisa con colmillos colgando, o abierta enorme con lengua. Alegre, los ojos en
+ * «^ ^» y la sonrisa más curva; de sorpresa, los ojos grandes y la boca más redonda.
+ */
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
-  const lw = w * 0.028, dormido = e.estado === 'ausente';
+  const lw = w * 0.028, dormido = e.estado === 'ausente', alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
   g.lineCap = g.lineJoin = 'round'; g.strokeStyle = TINTA; g.fillStyle = TINTA; g.lineWidth = lw;
   const abierta = e.boca > 0.05 && !dormido;
   const oy = h * (abierta ? 0.12 : 0.22), ox = w * 0.16;
   for (const l of [-1, 1]) {
     const x = w / 2 + l * ox;
-    if (dormido || e.parpado > 0.4) { g.beginPath(); g.arc(x, oy - h * 0.02, w * 0.045, 0.3, Math.PI - 0.3); g.stroke(); }
-    else { g.beginPath(); g.ellipse(x, oy, w * 0.034, w * 0.04 * (1 - e.parpado), 0, 0, Math.PI * 2); g.fill(); }
+    if (alegre > 0.4 && !dormido) { g.beginPath(); g.arc(x, oy + h * 0.03, w * 0.045, Math.PI + 0.3, -0.3); g.stroke(); }
+    else if (dormido || e.parpado * (1 - sorpresa) > 0.4) { g.beginPath(); g.arc(x, oy - h * 0.02, w * 0.045, 0.3, Math.PI - 0.3); g.stroke(); }
+    else { const k = 1 + 0.45 * sorpresa; g.beginPath(); g.ellipse(x, oy, w * 0.034 * k, w * 0.04 * k * (1 - e.parpado * (1 - sorpresa)), 0, 0, Math.PI * 2); g.fill(); }
   }
   const cx = w / 2, m = w * 0.4;
   g.lineWidth = lw * 0.8;
   if (abierta) {
-    const top = h * 0.24, alto = h * (0.3 + 0.42 * e.boca), mm = m * (0.82 + 0.12 * e.boca);
+    const top = h * 0.24, alto = h * (0.3 + 0.42 * e.boca), mm = m * (0.82 + 0.12 * e.boca) * (1 - 0.3 * sorpresa);
     g.beginPath(); g.ellipse(cx, top + alto / 2, mm, alto / 2, 0, 0, Math.PI * 2);
     g.fillStyle = '#721118'; g.fill();
     g.save(); g.clip();
@@ -42,7 +46,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
     g.lineWidth = lw; g.beginPath(); g.ellipse(cx, top + alto / 2, mm, alto / 2, 0, 0, Math.PI * 2); g.stroke();
   } else {
     // Sonrisa de lado a lado; los dientes cuelgan debajo de la línea.
-    const y = h * 0.42, curva = h * (e.estado === 'escucha' ? 0.16 : 0.12);
+    const y = h * 0.42, curva = h * ((e.estado === 'escucha' ? 0.16 : 0.12) + 0.08 * alegre);
     const punto = (u: number) => [cx + u * m, y + (1 - u * u) * curva] as const;
     g.fillStyle = DIENTE; g.strokeStyle = TINTA;
     for (const [p, a, l] of ARRIBA) { const [x, yy] = punto(p); diente(g, x, yy - 1, a * w, l * h * (dormido ? 0.8 : 1), 1); }

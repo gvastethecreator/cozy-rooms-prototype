@@ -1,13 +1,13 @@
 // Full-resolution scene with shared depth, 3D characters built in code and real-time CRT reconstruction.
 import * as THREE from 'three';
 import type { Escena } from './datos';
-import { insignia, type Estado, type Hoja } from './personajes';
+import { insignia, lienzoVivo, tieneSprite, type Estado, type Hoja } from './personajes';
 import { ESCENAS, type Lugar, type Sala } from './salas';
 import { animarCRT, aplicarCRT, crearMaterialCRT } from './crt';
 import { CRT_INICIAL, type AjustesCRT } from './ajustes-crt';
 import { PALETA_GLSL, uniformesPaleta, aplicarPaleta } from './procesado';
 import { calentar, crearPersonaje3D, fijarContorno, Rutinas, type Personaje3D } from './personajes3d';
-import { Director, type TipoPlano } from './camara-cine';
+import { Director, paredTapa, type TipoPlano } from './camara-cine';
 
 export type Marca = 'ultimo' | 'escuchando' | 'ausente' | null;
 export type Figura = { id: string; nombre: string; agente: string | null; hoja: Hoja; marca: Marca; estado: Estado; yo: boolean };
@@ -122,7 +122,9 @@ export class Escena3D implements Escenario {
   private persp = new THREE.PerspectiveCamera(40, 1, 0.1, 40);
   private director = new Director();
   /** Vista libre: órbita alrededor de `mira`. */
-  private libre = { az: Math.PI / 4, el: THREE.MathUtils.degToRad(31), dist: LIBRE_DIST, mira: new THREE.Vector3(0, 0.6, 0) };
+  private libre = { az: Math.PI / 4, el: THREE.MathUtils.degToRad(31), dist: 12.5, mira: miraLibre(Math.PI / 4) };
+  /** Distancia de la vista libre al entrar (100 %): la que encuadra la sala entera en el lienzo (ver `medir`). */
+  private libreBase = 12.5;
   private llamadas = 0;
   private ajustesCRT = { ...CRT_INICIAL };
   private calor = calentar(this.mundo);
@@ -156,6 +158,8 @@ export class Escena3D implements Escenario {
     this.conectarCamara();
     const vuelta = (ms: number) => { this.raf = requestAnimationFrame(vuelta); this.cuadro(ms); };
     this.raf = requestAnimationFrame(vuelta);
+    // Para revisar los planos desde un script (cara, muebles cortados): solo en la demo.
+    if (/[?&]demo=1/.test(location.search)) Object.assign(window, { __escena: { THREE, escena: this } });
   }
 
   /** Cuadros por segundo de los últimos 2 s. */
@@ -171,7 +175,8 @@ export class Escena3D implements Escenario {
     const c = this.cuadros;
     let peor = 0;
     for (let i = 1; i < c.length; i++) peor = Math.max(peor, c[i] - c[i - 1]);
-    return { fps: this.fps, llamadas: this.llamadas, peor: Math.round(peor * 10) / 10, plano: this.modo === 'cinematica' ? this.director.plano?.clave ?? null : null };
+    const cine = this.modo === 'cinematica';
+    return { fps: this.fps, llamadas: this.llamadas, peor: Math.round(peor * 10) / 10, plano: cine ? this.director.plano?.clave ?? null : null, corte: cine ? Math.round(this.director.costo * 10) / 10 : null };
   }
 
   /**
@@ -184,14 +189,20 @@ export class Escena3D implements Escenario {
     this.terminarArrastre();
     this.modo = v;
     this.lienzo.dataset.camara = v;
-    if (v === 'libre') this.libre = { az: this.az, el: THREE.MathUtils.degToRad(CONFIG.elevacion), dist: LIBRE_DIST, mira: new THREE.Vector3(this.pan.x, 0.6, this.pan.y) };
-    if (v === 'cinematica') this.director = new Director();
+    if (v === 'libre') this.libre = { az: this.az, el: THREE.MathUtils.degToRad(CONFIG.elevacion), dist: this.libreBase, mira: miraLibre(this.az).add(new THREE.Vector3(this.pan.x, 0, this.pan.y)) };
+    if (v === 'cinematica') this.nuevoDirector();
     this.cambioVista(this.zoom);
   }
 
   private get cam(): THREE.Camera { return this.modo === 'isometrica' ? this.camara : this.persp; }
   /** Acercamiento que muestra la interfaz: el zoom de la isométrica o, en la libre, la distancia. */
-  private get zoom() { return this.modo === 'libre' ? LIBRE_DIST / this.libre.dist : this.camara.zoom; }
+  private get zoom() { return this.modo === 'libre' ? this.libreBase / this.libre.dist : this.camara.zoom; }
+
+  private nuevoDirector() {
+    this.director = new Director();
+    this.director.sala = this.sala;
+    this.director.aspecto = this.persp.aspect;
+  }
 
   configurarCRT(ajustes: AjustesCRT) {
     this.ajustesCRT = { ...ajustes };
@@ -208,7 +219,7 @@ export class Escena3D implements Escenario {
   acercar(factor: number, punto?: { x: number; y: number }) {
     if (this.modo === 'cinematica') return;
     if (this.modo === 'libre') {
-      this.libre.dist = THREE.MathUtils.clamp(this.libre.dist / factor, 1.2, 18);
+      this.libre.dist = THREE.MathUtils.clamp(this.libre.dist / factor, 1.2, Math.max(18, this.libreBase * 1.4));
       this.cambioVista(this.zoom);
       return;
     }
@@ -226,7 +237,7 @@ export class Escena3D implements Escenario {
   restablecerVista() {
     if (this.modo === 'cinematica') return;
     if (this.modo === 'libre') {
-      this.libre = { az: Math.PI / 4, el: THREE.MathUtils.degToRad(CONFIG.elevacion), dist: LIBRE_DIST, mira: new THREE.Vector3(0, 0.6, 0) };
+      this.libre = { az: Math.PI / 4, el: THREE.MathUtils.degToRad(CONFIG.elevacion), dist: this.libreBase, mira: miraLibre(Math.PI / 4) };
       this.cambioVista(1);
       return;
     }
@@ -363,15 +374,25 @@ export class Escena3D implements Escenario {
     this.estado = e;
     const hablando = e.globo && this.personajes.get(e.globo.id);
     if (e.globo && hablando?.lugar) {
-      this.globo.innerHTML = '';
-      const quien = document.createElement('b');
-      quien.textContent = hablando.figura.nombre;
-      const texto = document.createElement('span');
-      texto.textContent = e.globo.texto;
-      this.globo.append(quien, texto);
+      // Se rearma solo si cambia quien habla o lo que dice: así el portrait no se reinicia con cada cambio de presencia.
+      const clave = `${e.globo.id}|${e.globo.texto}`;
+      if (this.globo.dataset.clave !== clave) {
+        this.globo.dataset.clave = clave;
+        this.globo.innerHTML = '';
+        const quien = document.createElement('b');
+        quien.textContent = hablando.figura.nombre;
+        const texto = document.createElement('span');
+        texto.textContent = e.globo.texto;
+        const cuerpo = document.createElement('div');
+        cuerpo.append(quien, texto);
+        // Portrait al estilo de un diálogo: el sprite de frente con la animación «habla».
+        const retrato = tieneSprite(hablando.figura.hoja) ? lienzoVivo(hablando.figura.hoja, 64, 'retrato') : null;
+        this.globo.classList.toggle('con-retrato', !!retrato);
+        this.globo.append(...(retrato ? [retrato, cuerpo] : [cuerpo]));
+      }
       this.globo.dataset.id = e.globo.id;
       this.globo.classList.add('visible');
-    } else this.globo.classList.remove('visible');
+    } else { this.globo.classList.remove('visible'); delete this.globo.dataset.clave; }
   }
 
   destruir() {
@@ -426,6 +447,7 @@ export class Escena3D implements Escenario {
     this.ponerCalidad(this.calidad.baja);
     this.sala.finalizar(!!this.estado?.finalizada);
     this.rutinas = new Rutinas(s, this.rutinasRapidas || undefined);
+    this.nuevoDirector();
   }
 
   private crearPersonaje(f: Figura): Personaje {
@@ -489,6 +511,10 @@ export class Escena3D implements Escenario {
     Object.assign(this.camara, { left: -this.resolucion.mitad * w / h, right: this.resolucion.mitad * w / h, top: this.resolucion.mitad, bottom: -this.resolucion.mitad, near: 0.1, far: 80 });
     this.camara.updateProjectionMatrix();
     this.persp.aspect = this.director.aspecto = w / h;
+    // Vista libre: si sigue al 100 %, se reencuadra con el lienzo nuevo (el teléfono es más angosto).
+    const base = this.libreBase;
+    this.libreBase = encuadreLibre(w / h);
+    if (Math.abs(this.libre.dist - base) < 1e-3) this.libre.dist = this.libreBase;
   }
 
   private colocarCamara() {
@@ -521,7 +547,7 @@ export class Escena3D implements Escenario {
     this.animarPersonajes(t, dt, mov);
     if (this.modo === 'cinematica') {
       const sujetos = [...this.personajes.values()].flatMap(p => (p.modelo && p.lugar ? [{ id: p.figura.id, modelo: p.modelo, habla: p.figura.estado === 'habla' }] : []));
-      this.director.cuadro(this.persp, sujetos, { par: this.rutinas?.par ?? null, reaccionan: this.rutinas?.reaccionan ?? [] }, t, dt, mov);
+      this.director.cuadro(this.persp, sujetos, { par: this.rutinas?.par ?? null, grupo: this.rutinas?.grupo ?? [], reaccionan: this.rutinas?.reaccionan ?? [] }, t, dt, mov);
     }
     this.bajarParedes(dt, mov);
     animarCRT(this.crtMaterial, t, mov, this.crt, this.ajustesCRT);
@@ -540,7 +566,7 @@ export class Escena3D implements Escenario {
     const haciaCam = new THREE.Vector2(Math.sin(this.az), Math.cos(this.az));
     const anima = mov && this.modo !== 'cinematica';
     for (const p of this.sala!.paredes) {
-      const tapa = iso ? p.normal.x * haciaCam.x + p.normal.z * haciaCam.y > 0.2 : p.normal.x * c.x + p.normal.z * c.z > 4;
+      const tapa = iso ? p.normal.x * haciaCam.x + p.normal.z * haciaCam.y > 0.2 : paredTapa(p.normal, c);
       const objetivo = tapa ? 0.08 : 1;
       if (p.baja !== objetivo) this.renderer.shadowMap.needsUpdate = true;
       p.baja = anima ? p.baja + (objetivo - p.baja) * Math.min(1, dt * 9) : objetivo;
@@ -638,7 +664,9 @@ export class Escena3D implements Escenario {
       return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H];
     };
     const plano = this.modo === 'cinematica' ? this.director.plano : null;
-    // Planos cercanos: solo la placa de quien se encuadra, y el globo al costado de su cara para no taparla.
+    // Fuera de los planos generales, solo las placas de quienes se encuadran.
+    const enPlano = plano && plano.tipo !== 'general' && plano.tipo !== 'entrada' ? plano.quienes : null;
+    // Planos cercanos de una persona: el globo al costado de su cara para no taparla.
     const cerca = plano && CERCANOS.includes(plano.tipo) ? plano.quienes[0] : null;
     const habla = this.globo.classList.contains('visible') ? this.globo.dataset.id : null;
     this.globo.hidden = true;
@@ -649,7 +677,7 @@ export class Escena3D implements Escenario {
       else q.set(0, 0.72, 0).add(p.lugar.pos); // todavía armándose: sobre el asiento
       const s = enPantalla(q);
       const fuera = !s || s[0] < 0 || s[0] > W || s[1] < 0 || s[1] > H;
-      p.placa.hidden = fuera || (cerca !== null && p.modelo !== cerca);
+      p.placa.hidden = fuera || (enPlano !== null && !enPlano.includes(p.modelo!));
       p.placa.classList.toggle('callada', p.figura.id === habla);
       if (s) p.placa.style.transform = `translate(${s[0]}px, ${s[1] - 4}px) translate(-50%, -100%)`;
       if (p.figura.id !== habla) continue;
@@ -680,8 +708,29 @@ export class Escena3D implements Escenario {
 }
 
 /** Planos cercanos de la cinemática. */
-const CERCANOS: TipoPlano[] = ['habla', 'primer', 'reaccion', 'retrato'];
-/** Distancia de la vista libre al entrar (100 %). */
-const LIBRE_DIST = 12.5;
+const CERCANOS: TipoPlano[] = ['habla', 'primer', 'hombro', 'reaccion', 'retrato'];
+/**
+ * Centro de la órbita de la vista libre al entrar: 1,4 m hacia la cámara desde el centro de la sala. En perspectiva,
+ * la esquina de adelante del piso baja más de lo que sube la de atrás; así el piso queda centrado en el cuadro.
+ */
+const miraLibre = (az: number) => new THREE.Vector3(Math.sin(az) * 1.4, 0.6, Math.cos(az) * 1.4);
+
+/**
+ * Distancia de la vista libre al entrar (campo de 40°, 31° de elevación, en diagonal): la más cercana a la que entran
+ * en el cuadro el piso entero de la sala de 10 × 10 y la esquina de atrás hasta 2,4 m de alto.
+ */
+function encuadreLibre(aspecto: number) {
+  const c = new THREE.PerspectiveCamera(40, aspecto, 0.1, 80), e = THREE.MathUtils.degToRad(CONFIG.elevacion), mira = miraLibre(Math.PI / 4);
+  const esquinas = [...[-5, 5].flatMap(x => [-5, 5].map(z => new THREE.Vector3(x, 0, z))), new THREE.Vector3(-5, 2.4, -5)], v = new THREE.Vector3();
+  let cerca = 3, lejos = 30;
+  for (let i = 0; i < 18; i++) {
+    const d = (cerca + lejos) / 2;
+    c.position.set(Math.sin(Math.PI / 4) * Math.cos(e), Math.sin(e), Math.cos(Math.PI / 4) * Math.cos(e)).multiplyScalar(d).add(mira);
+    c.lookAt(mira);
+    c.updateMatrixWorld();
+    if (esquinas.every(p => { v.copy(p).project(c); return Math.abs(v.x) <= 0.97 && Math.abs(v.y) <= 0.97; })) lejos = d; else cerca = d;
+  }
+  return lejos;
+}
 
 const corto = (n: string) => n.length > 14 ? n.slice(0, 13) + '…' : n;

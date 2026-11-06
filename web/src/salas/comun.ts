@@ -5,25 +5,46 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Escena } from '../datos';
 import { horaLocal } from './hora';
+import type { Objeto, Sentada } from '../personajes3d/acciones';
 
 export { horaLocal };
 
-export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2; frente: number };
+/**
+ * Asiento. `balanceo`: en un asiento que se hamaca (la hamaca del invernadero), el ángulo de ahora, hacia adelante y
+ * atrás; lo escribe la sala en cada cuadro junto con `pos`, y quien está sentado se inclina igual.
+ */
+export type Lugar = { pos: THREE.Vector3; mira: THREE.Vector2; frente: number; balanceo?: number };
 /** Qué hace de pie un personaje 3D junto a un objeto de la sala (ver `personajes3d/acciones.ts`). */
 export type AccionDePie = 'mirar' | 'manos' | 'alcanzar' | 'beber' | 'regar' | 'oler' | 'calentarse' | 'dardos'
-  | 'pinball' | 'mando' | 'guitarra' | 'acariciar' | 'golf' | 'ajedrez' | 'hockey' | 'bailar' | 'bochas' | 'brindar' | 'charlar';
+  | 'pinball' | 'mando' | 'guitarra' | 'acariciar' | 'golf' | 'ajedrez' | 'hockey' | 'bailar' | 'bochas' | 'brindar' | 'charlar' | 'servir'
+  | 'pool' | 'metegol' | 'pingpong' | 'pizarra' | 'prestar' | 'sentarse';
 /**
  * Punto de interés: el objeto en el mundo (x, z), desde dónde buscar lugar para pararse (`pie`) y lo que se hace
  * ahí. La celda libre exacta la elige la grilla del piso. `uso`: cuántos lo están usando ahora (lo escriben las
  * rutinas; el objeto reacciona). `par`: el otro puesto de un juego o un encuentro de a dos.
  */
-export type Interes = { objeto: THREE.Vector2; pie: THREE.Vector2; accion: AccionDePie; uso: number; par?: Interes };
+export type Interes = {
+  objeto: THREE.Vector2; pie: THREE.Vector2; accion: AccionDePie; uso: number; par?: Interes;
+  /** En `prestar`, lo que el primero le da al segundo (un libro, una planta, un peluche). */
+  lleva?: Objeto;
+  /**
+   * Para sentarse un rato (la hamaca, el sillón, el banco): llega a `pie`, se sienta en `asiento` y hace una de `hace`
+   * (solo) o lo del encuentro (de a dos). El asiento está en el mundo.
+   */
+  asiento?: Lugar; hace?: Sentada[];
+  /** Juego con público: un tercero puede venir a mirar y alentar. */
+  publico?: boolean;
+  /** Cuándo empezó la jugada (reloj de la escena), para que la pelota vaya con los golpes. Lo escriben las rutinas. */
+  desde?: number;
+};
 export type Pared = { grupo: THREE.Group; normal: THREE.Vector3; baja: number };
 export type Sala = {
   escena: Escena;
   grupo: THREE.Group;
   fondo: string;
   asientos: Lugar[];
+  /** Lugares libres del sofá o de un banco: alguien va a sentarse un rato al lado de otro (no son plazas). */
+  extras?: Lugar[];
   paredes: Pared[];
   interes: Interes[];
   /** Lo que se toma sentado en esta sala. */
@@ -74,6 +95,8 @@ export class Kit {
   private previo = 0;
   private interes: Interes[] = [];
   bebida: 'vaso' | 'taza' = 'taza';
+  /** Lugares libres para sentarse un rato al lado de otro (ver `Sala.extras`). */
+  extras: Lugar[] = [];
   fin = false;
   hora = momento(horaLocal());
 
@@ -171,6 +194,18 @@ export class Kit {
     this.interes.push(p, q);
     return [p, q];
   }
+  /** Asiento en el marco `padre` (posición y hacia dónde mira, en el marco), pasado al mundo. */
+  asiento(padre: THREE.Object3D, x: number, y: number, z: number, mx: number, mz: number, frente = 0.4): Lugar {
+    padre.updateWorldMatrix(true, false);
+    const p = padre.localToWorld(new THREE.Vector3(x, y, z)), d = padre.localToWorld(new THREE.Vector3(x + mx, y, z + mz)).sub(p);
+    return { pos: p, mira: new THREE.Vector2(d.x, d.z).normalize(), frente };
+  }
+  /** Lugar para sentarse un rato solo (la hamaca, el sillón): va, se sienta en `l` y hace una de `hace`. */
+  sentarse(l: Lugar, hace: Sentada[]): Interes {
+    const p: Interes = { objeto: new THREE.Vector2(l.pos.x, l.pos.z), pie: new THREE.Vector2(l.pos.x + l.mira.x * 0.55, l.pos.z + l.mira.y * 0.55), accion: 'sentarse', uso: 0, asiento: l, hace };
+    this.interes.push(p);
+    return p;
+  }
   /** Marca objetos que se mueven o cambian de visibilidad: no se funden con lo estático. */
   vivo<T extends THREE.Object3D>(...objetos: T[]) { objetos.forEach(o => { o.userData.vivo = true; }); return objetos[0]; }
 
@@ -209,7 +244,7 @@ export class Kit {
     for (const p of this.paredes) this.fundir(p.grupo, 2);
     this.fundir(this.grupo, 0);
     return {
-      escena, grupo: this.grupo, fondo, asientos, paredes: this.paredes, interes: this.interes, bebida: this.bebida,
+      escena, grupo: this.grupo, fondo, asientos, extras: this.extras, paredes: this.paredes, interes: this.interes, bebida: this.bebida,
       animar: (t, mov, poco) => this.animar(t, mov, poco),
       finalizar: si => { this.fin = si; },
     };

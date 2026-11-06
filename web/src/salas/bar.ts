@@ -1,7 +1,8 @@
 // Bar: bodegón de barrio. Barra larga con contrabarra espejada, botellas iluminadas, canillas de cerveza y heladera
 // al norte; ventana a la calle, radiador, pizarra de tragos y rocola al este; puerta, reloj, percha y piano al sur;
-// barriles, dardos (también de a dos), trofeos y una mesa alta al oeste; un flipper en el rincón noroeste y lugar
-// para brindar en la punta de la barra. Cada pared se arma en su marco local (cara interna en z = -5, la sala hacia
+// barriles, dardos (también de a dos), trofeos y una mesa alta al oeste; un flipper en el rincón noroeste, lugar
+// para brindar en la punta oeste de la barra y una mesa de pool contra la pared sur (la mesa larga es más corta de ese
+// lado para dejarle lugar). Cada pared se arma en su marco local (cara interna en z = -5, la sala hacia
 // +z), así lo alto baja con su pared en las cuatro rotaciones.
 import * as THREE from 'three';
 import {
@@ -9,6 +10,7 @@ import {
   type Lugar, type Sala,
 } from './comun';
 import { GIROS, letrero, marcoDe, pantalla } from './piezas';
+import { POOL } from '../personajes3d/acciones';
 
 const MADERA = '#8a5232', MADERA_OSC = '#5c3222', MADERA_CLARA = '#b8804c', LATON = '#d9a640', CREMA = '#f2dfb8';
 const VINO = '#8f2f3a', ROJO = '#c4473f', VERDE = '#3f7a5a', VERDE_CLARO = '#6c9a72', NOCHE = '#2a1a20', ROSA = '#ff5aa0', AMBAR = '#f0a838';
@@ -70,6 +72,8 @@ export function bar(): Sala {
 
   // ---------------------------------------------------------------- mesa larga y banquetas
 
+  // La mesa larga va de z = -2,4 a 1,75: del lado sur le deja lugar al pool.
+  const MZ0 = -0.325, MZH = 2.075;
   const tablero = (x: number, z: number, radio: number, h: number, y: number, mat: THREE.Material) => {
     const borde = new THREE.Shape();
     borde.moveTo(-x + radio, -z);
@@ -78,20 +82,20 @@ export function bar(): Sala {
     borde.lineTo(-x + radio, z); borde.quadraticCurveTo(-x, z, -x, z - radio);
     borde.lineTo(-x, -z + radio); borde.quadraticCurveTo(-x, -z, -x + radio, -z);
     const mesa = new THREE.Mesh(new THREE.ExtrudeGeometry(borde, { depth: h, bevelEnabled: false, curveSegments: 3 }), mat);
-    mesa.rotation.x = -Math.PI / 2; mesa.position.y = y;
+    mesa.rotation.x = -Math.PI / 2; mesa.position.set(0, y, MZ0);
     mesa.castShadow = mesa.receiveShadow = true;
     k.grupo.add(mesa);
   };
-  tablero(2.85, 2.4, 0.6, 0.1, 0.78, k.mat(MADERA_OSC));
-  tablero(2.75, 2.3, 0.5, 0.04, 0.88, k.pulido('#b0703f', 60, '#7a6050'));
+  tablero(2.85, MZH, 0.6, 0.1, 0.78, k.mat(MADERA_OSC));
+  tablero(2.75, MZH - 0.1, 0.5, 0.04, 0.88, k.pulido('#b0703f', 60, '#7a6050'));
   for (const x of [-1.6, 1.6]) {
-    k.cil(k.grupo, 0.1, 0.12, 0.78, NOCHE, x, 0, 0, 8);
-    k.caja(k.grupo, 0.14, 0.05, 2.6, NOCHE, x, 0, 0);
+    k.cil(k.grupo, 0.1, 0.12, 0.78, NOCHE, x, 0, MZ0, 8);
+    k.caja(k.grupo, 0.14, 0.05, 2.2, NOCHE, x, 0, MZ0);
   }
   // La sexta va en la punta, junto a la de la izquierda: en el medio de la barra quedaba encerrada entre sus vecinas,
   // la barra y la mesa, y no podía levantarse a caminar.
   const banquetas: Lugar[] = [];
-  for (const [x, z] of [[-2.3, 3.2], [0, 3.2], [2.3, 3.2], [3.2, 0], [2.3, -3.2], [-3.2, -1.25], [-2.3, -3.2], [-3.2, 0]]) {
+  for (const [x, z] of [[-2.3, 2.55], [0, 2.55], [2.3, 2.55], [3.2, 0], [2.3, -3.2], [-3.2, -1.25], [-2.3, -3.2], [-3.2, 0]]) {
     k.cil(k.grupo, 0.32, 0.3, 0.1, VINO, x, 0.5, z, 12);
     fino(k.cil(k.grupo, 0.3, 0.3, 0.012, '#b04450', x, 0.6, z, 12));
     k.cil(k.grupo, 0.05, 0.05, 0.5, NOCHE, x, 0, z, 6);
@@ -108,7 +112,7 @@ export function bar(): Sala {
   const cerveza = k.mat('#e8a030', 0.25), espuma = k.mat('#fff4dc', 0.1), vidrio = k.mat('#d8ecec', 0.15), vinoTinto = k.mat('#9a2038', 0.15);
   const pintas: [number, number][] = [];
   banquetas.forEach(({ pos }, i) => {
-    const punta = Math.abs(pos.x) > 3, x = punta ? Math.sign(pos.x) * 2.4 : pos.x * 0.92, z = punta ? pos.z + 0.2 : Math.sign(pos.z) * 2.02;
+    const punta = Math.abs(pos.x) > 3, x = punta ? Math.sign(pos.x) * 2.4 : pos.x * 0.92, z = punta ? pos.z + 0.2 : pos.z - Math.sign(pos.z) * 1.18;
     fino(k.cil(k.grupo, 0.08, 0.08, 0.008, [CREMA, ROJO, VERDE][i % 3], x, Y, z, 10));
     const tipo = i % 4;
     if (tipo === 0) { // pinta de rubia con espuma
@@ -299,12 +303,14 @@ export function bar(): Sala {
   vapor(k, n, 3.2, YB + 0.1, -3.85, 4);
   fino(k.caja(n, 0.5, 0.012, 0.16, CREMA, 3.0, YB, -4.18, 0.2));
 
-  // Dos que brindan en la punta de la barra, frente a frente.
-  k.pareja(n, 'brindar', [4.22, -4.32], [4.22, -3.57]);
+  // Dos que brindan en la punta oeste de la barra, frente a frente, entre el flipper y la banqueta del norte: quedan
+  // cerca de tres banquetas (en la punta este, lejos de todos, casi nunca se juntaban).
+  k.pareja(n, 'brindar', [-3.05, -3.3], [-3.05, -2.6]);
 
   // Flipper en el rincón noroeste, entre los barriles y la punta de la barra: patas, mesa inclinada con el tablero
-  // bajo el vidrio, hongos que se encienden, dos paletas, la bola y el cabezal con su dibujo y el puntaje.
-  const PX = -3.72, PZ0 = -3.74, PZ1 = -4.72, PW = 0.6, PL = PZ0 - PZ1;
+  // bajo el vidrio, hongos que se encienden, dos paletas, la bola y el cabezal con su dibujo y el puntaje. Más grande
+  // que uno real y con el cabezal alto: desde la vista 1 queda lejos y de espaldas, y uno chico no se leía.
+  const PX = -3.74, PZ0 = -3.5, PZ1 = -4.72, PW = 0.8, PL = PZ0 - PZ1;
   const flipper = k.punto(n, PX, PZ0, 'pinball', 0.45);
   for (const sx of [-1, 1]) for (const [z, alto] of [[PZ0 - 0.06, 0.62], [PZ1 + 0.06, 0.68]] as const) {
     k.caja(n, 0.05, alto, 0.05, NOCHE, PX + sx * (PW / 2 - 0.05), 0, z);
@@ -338,8 +344,8 @@ export function bar(): Sala {
   k.caja(mesaFlipper, 0.12, 0.05, 0.04, LATON, 0.24, -0.05, PL / 2 + 0.02); // el lanzador
   // Cabezal: caja alta al fondo con el dibujo iluminado y el puntaje que sube mientras alguien juega.
   k.caja(n, PW, 0.08, 0.16, NOCHE, PX, 0.92, PZ1 + 0.08);
-  k.caja(n, PW + 0.04, 0.74, 0.18, ROJO, PX, 1.0, PZ1 + 0.09);
-  for (const sx of [-1, 1]) fino(k.caja(n, 0.025, 0.7, 0.03, k.mat(AMBAR, 0.5), PX + sx * (PW / 2 + 0.02), 1.02, PZ1 + 0.18));
+  k.caja(n, PW + 0.04, 1.0, 0.18, ROJO, PX, 1.0, PZ1 + 0.09);
+  for (const sx of [-1, 1]) fino(k.caja(n, 0.025, 0.96, 0.03, k.mat(AMBAR, 0.5), PX + sx * (PW / 2 + 0.02), 1.02, PZ1 + 0.18));
   const lienzoCabezal = document.createElement('canvas'); lienzoCabezal.width = 24; lienzoCabezal.height = 28;
   const texCabezal = new THREE.CanvasTexture(lienzoCabezal);
   texCabezal.magFilter = texCabezal.minFilter = THREE.NearestFilter; texCabezal.colorSpace = THREE.SRGBColorSpace; texCabezal.generateMipmaps = false;
@@ -357,12 +363,12 @@ export function bar(): Sala {
     });
     texCabezal.needsUpdate = true;
   };
-  const cabezal = new THREE.Mesh(new THREE.PlaneGeometry(PW - 0.06, 0.66), pantalla(texCabezal));
-  cabezal.position.set(PX, 1.38, PZ1 + 0.185); n.add(cabezal);
+  const cabezal = new THREE.Mesh(new THREE.PlaneGeometry(PW - 0.06, 0.9), pantalla(texCabezal));
+  cabezal.position.set(PX, 1.5, PZ1 + 0.185); n.add(cabezal);
   let puntaje = 31250;
   pintarCabezal(puntaje, false);
   // El cabezal tiñe la pared y el piso; más fuerte mientras alguien juega.
-  halo(k, n, PX, 1.4, PZ1 + 0.4, 0.5, ROSA, 0.28, () => (flipper.uso ? 1 : 0.55));
+  halo(k, n, PX, 1.5, PZ1 + 0.4, 0.6, ROSA, 0.28, () => (flipper.uso ? 1 : 0.55));
   charco(k, n, PX, 0.012, PZ0 + 0.1, 0.9, 0.9, ROSA, 0.2, () => (flipper.uso ? 1 : 0.5));
 
   // ---------------------------------------------------------------- este: ventana, radiador, pizarra y rocola
@@ -491,6 +497,48 @@ export function bar(): Sala {
   fino(k.caja(s, 0.2, 0.24, 0.035, '#9fb7d8', XPi + 0.2, 1.33, -4.855)).rotation.x = -0.12;
   fino(k.cil(s, 0.045, 0.04, 0.08, k.mat('#d88a2a', 0.3), XPi + 0.5, 1.3, -4.62, 8));
   for (let i = 0; i < 3; i++) fino(k.caja(s, 0.34, 0.012, 0.24, i === 1 ? CREMA : '#e8dcc4', XPi - 0.05 + i * 0.02, 1.3 + i * 0.012, -4.62, i * 0.1 - 0.1));
+
+  // ---------------------------------------------------------------- pool, contra la pared sur
+
+  // Mesa de pool entre el piano y la puerta, para dos: patas torneadas, paño verde, bandas de madera, seis troneras y
+  // las bolas. Juegan desde las cabeceras, por turnos (el de la cabecera oeste tira primero): la blanca cruza la mesa
+  // con cada tiro y una de color va a una tronera; al tiro siguiente vuelve a su lugar. Está en la sala (no en la
+  // pared): se ve en las cuatro vistas, y es más baja que los que están sentados en las banquetas del sur.
+  const QX = 0.45, QZ = 4.2, QL = 1.8, QW = 0.95, QY = 0.74;
+  const pool = k.pareja(k.grupo, 'pool', [QX - QL / 2 - 0.5, QZ], [QX + QL / 2 + 0.5, QZ], [QX, QZ]);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.cil(k.grupo, 0.06, 0.045, QY - 0.14, MADERA_OSC, QX + sx * (QL / 2 - 0.14), 0, QZ + sz * (QW / 2 - 0.14), 8);
+  k.caja(k.grupo, QL - 0.04, 0.16, QW - 0.04, MADERA_OSC, QX, QY - 0.16, QZ);
+  fino(k.caja(k.grupo, QL - 0.14, 0.02, QW - 0.14, '#2f7a52', QX, QY - 0.01, QZ));
+  for (const sz of [-1, 1]) k.caja(k.grupo, QL, 0.06, 0.08, MADERA, QX, QY - 0.02, QZ + sz * (QW / 2 - 0.04));
+  for (const sx of [-1, 1]) k.caja(k.grupo, 0.08, 0.06, QW - 0.16, MADERA, QX + sx * (QL / 2 - 0.04), QY - 0.02, QZ);
+  for (const sz of [-1, 1]) fino(k.caja(k.grupo, QL - 0.18, 0.012, 0.012, LATON, QX, QY + 0.04, QZ + sz * (QW / 2 - 0.006)));
+  const troneras: [number, number][] = [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]].map(([sx, sz]) => [sx * (QL / 2 - 0.07), sz * (QW / 2 - 0.07)]);
+  for (const [x, z] of troneras) fino(k.cil(k.grupo, 0.05, 0.05, 0.012, '#141014', QX + x, QY + 0.035, QZ + z, 10));
+  // Las bolas en una sola malla: la blanca y siete de color.
+  const COLORES_POOL = ['#f8f4ea', '#f2c240', '#3b5dc9', '#c4473f', '#7a3fa0', '#ef8a3a', '#3f8a52', '#1a1418'];
+  const bolas = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 8, 6), new THREE.MeshLambertMaterial(), COLORES_POOL.length);
+  COLORES_POOL.forEach((c, i) => bolas.setColorAt(i, new THREE.Color(c)));
+  bolas.receiveShadow = true; bolas.frustumCulled = false; k.grupo.add(k.vivo(bolas));
+  const REPOSO: [number, number][] = [[-0.55, 0], [0.3, 0], [0.36, -0.036], [0.36, 0.036], [0.42, -0.072], [0.42, 0], [0.42, 0.072], [-0.15, 0.26]];
+  const mBola = new THREE.Matrix4(), qBola = new THREE.Quaternion(), vBola = new THREE.Vector3(), eBola = new THREE.Vector3();
+  const ponerBola = (i: number, x: number, z: number, escala = 1) => bolas.setMatrixAt(i, mBola.compose(vBola.set(QX + x, QY + 0.032 + 0.005, QZ + z), qBola, eBola.setScalar(Math.max(0.001, escala))));
+  k.cada(({ t, mov, fin }) => {
+    const desde = pool[0].desde, juegan = mov && !fin && pool[0].uso + pool[1].uso > 0 && desde !== undefined;
+    // Tiros cada medio ciclo: el de la cabecera oeste (hacia el este) en 1,4 s y después alternados.
+    const H = POOL.periodo / 2, tau = juegan ? t - desde! : 0, n = juegan ? Math.floor((tau - POOL.tiro) / H) : -1;
+    REPOSO.forEach(([x, z], i) => { if (i) ponerBola(i, x, z); });
+    if (n < 0) ponerBola(0, REPOSO[0][0], REPOSO[0][1]);
+    else {
+      const dir = n % 2 ? -1 : 1, desdeTiro = tau - (POOL.tiro + n * H), f = Math.min(1, desdeTiro / 1.3), suave = 1 - (1 - f) * (1 - f);
+      ponerBola(0, -dir * 0.55 + dir * 1.1 * suave, 0.14 * Math.sin(n * 1.9) * suave);
+      // La de color: rueda a la tronera de la otra punta y cae; la del tiro anterior vuelve a su lugar.
+      const j = 1 + (n % 6), [rx, rz] = REPOSO[j], [tx, tz] = troneras[dir > 0 ? (rz < 0 ? 2 : 5) : (rz < 0 ? 0 : 3)];
+      const g = THREE.MathUtils.clamp((desdeTiro - 0.35) / 0.85, 0, 1), cae = THREE.MathUtils.clamp((desdeTiro - 1.05) / 0.15, 0, 1);
+      ponerBola(j, THREE.MathUtils.lerp(rx, tx, 1 - (1 - g) * (1 - g)), THREE.MathUtils.lerp(rz, tz, 1 - (1 - g) * (1 - g)), 1 - cae);
+      if (n > 0) { const jj = 1 + ((n - 1) % 6); if (jj !== j) ponerBola(jj, REPOSO[jj][0], REPOSO[jj][1], Math.min(1, desdeTiro / 0.5)); }
+    }
+    bolas.instanceMatrix.needsUpdate = true;
+  });
 
   // ---------------------------------------------------------------- oeste: barriles, dardos y trofeos
 

@@ -9,6 +9,9 @@ const C: V3 = [0, 0.4, 0], R: V3 = [0.28, 0.28, 0.21];
 
 const OJO = { x: 0.13, y: 0.46, r: [0.09, 0.09] as [number, number], pupila: 0.5 };
 const OJOS: EstiloCara = { piel: VACIO, tinta: '#000000', trazo: 0.022, ojos: [OJO, { ...OJO, parpado: 0.5 }] }; // su derecha, caído
+// A tamaño de sala: ojos más grandes y separados, y el caído menos caído, para que se vean dentro del hueco negro.
+const OJO_CHICO = { ...OJO, x: 0.15, r: [0.13, 0.13] as [number, number] };
+const OJOS_CHICOS: EstiloCara = { ...OJOS, ojos: [OJO_CHICO, { ...OJO_CHICO, parpado: 0.3 }] };
 const BOCA: EstiloCara = { piel: VACIO, tinta: '#8d80a8', trazo: 0.024, boca: { y: 0.68, ancho: 0.13, sonrisa: -0.35, interior: '#ff8fb1', lengua: '#e2557c' } };
 
 /** Aro crema, hueco negro y adentro un ojo caído con ojera rosa (su derecha) y otro bien abierto. */
@@ -17,8 +20,8 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   g.fillStyle = CREMA; g.beginPath(); g.ellipse(cx, cy, w * 0.495, h * 0.495, 0, 0, Math.PI * 2); g.fill();
   g.fillStyle = VACIO; g.beginPath(); g.ellipse(cx, cy, w * 0.37, h * 0.37, 0, 0, Math.PI * 2); g.fill();
   g.strokeStyle = '#000000'; g.lineWidth = w * 0.02; g.stroke();
-  pintarCara(OJOS, g, w, h, e);
-  if (e.estado !== 'ausente') {
+  pintarCara(e.chico ? OJOS_CHICOS : OJOS, g, w, h, e);
+  if (e.estado !== 'ausente' && !e.chico) {
     g.strokeStyle = '#e88aa8'; g.lineWidth = w * 0.018;
     g.beginPath(); g.arc(cx - w * 0.13, h * 0.49, w * 0.085, 0.5, Math.PI - 0.5); g.stroke();
   }

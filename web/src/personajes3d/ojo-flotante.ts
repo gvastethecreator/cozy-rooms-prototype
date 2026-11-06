@@ -1,7 +1,7 @@
 // Ojo Flotante: ojo gigante morado con venas rojas, iris verde, una boquita abajo y una gola de baba que gotea.
 // A pesar del nombre, en la hoja está sentado sobre piernas arqueadas. Hoja: assets/personajes/ojo-flotante/fuente.webp.
 import type { Cadena, Descripcion, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 
 const MORADO = '#b956c4', PIERNA = '#a64cae', VENA = '#e2382e', BABA = '#f4edcf', TINTA = '#141418';
 const R = 0.29, CY = 0.39;
@@ -19,7 +19,8 @@ const vena = (a: number, b: number, da: number, db: number): Pieza[] => [
 
 /** Venas de adelante, iris verde con su párpado, y la boca: seria, con dientes al hablar, sonrisa al escuchar. */
 function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
-  const cx = w / 2, cy = h * 0.36, ri = w * 0.27, dormido = e.estado === 'ausente';
+  // Alegre: el párpado de abajo sube (media luna) y la sonrisa crece; de sorpresa, el párpado sube y la pupila se achica.
+  const cx = w / 2, cy = h * 0.36, ri = w * 0.27, dormido = e.estado === 'ausente', alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
   g.lineCap = g.lineJoin = 'round';
   // Venas fijas que entran desde los bordes hacia el iris.
   g.strokeStyle = VENA; g.lineWidth = w * 0.018;
@@ -35,12 +36,19 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
   const ix = cx + e.mirada * w * 0.05;
   g.fillStyle = '#62d64a'; g.beginPath(); g.arc(ix, cy, ri, 0, Math.PI * 2); g.fill();
   g.strokeStyle = '#2f9a30'; g.lineWidth = w * 0.03; g.beginPath(); g.arc(ix, cy, ri * 0.72, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = TINTA; g.beginPath(); g.arc(ix, cy, ri * 0.48, 0, Math.PI * 2); g.fill();
+  g.fillStyle = TINTA; g.beginPath(); g.arc(ix, cy, ri * 0.48 * (1 - 0.4 * sorpresa), 0, Math.PI * 2); g.fill();
   g.fillStyle = '#ffffff';
   g.beginPath(); g.arc(ix + ri * 0.28, cy - ri * 0.3, ri * 0.15, 0, Math.PI * 2); g.fill();
   g.beginPath(); g.arc(ix + ri * 0.08, cy - ri * 0.45, ri * 0.08, 0, Math.PI * 2); g.fill();
   // Párpado morado que baja desde arriba; dormido, lo tapa todo y queda la línea de las pestañas.
-  const p = dormido ? 1 : Math.min(1, e.parpado), rp = ri * 1.12;
+  const q = Math.min(1, e.parpado), p = dormido ? 1 : (q > 0.9 ? q : q * (1 - 0.75 * alegre)) * (1 - sorpresa), rp = ri * 1.12;
+  if (alegre > 0.05 && !dormido) {
+    const abajo = cy + rp - 0.8 * rp * alegre, arco = rp * 0.3 * alegre;
+    g.save(); g.beginPath(); g.arc(ix, cy, rp, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#a84bb3'; g.beginPath(); g.moveTo(ix - rp, cy + rp); g.lineTo(ix - rp, abajo + arco); g.quadraticCurveTo(ix, abajo - arco, ix + rp, abajo + arco); g.lineTo(ix + rp, cy + rp); g.fill();
+    g.strokeStyle = TINTA; g.lineWidth = w * 0.03; g.beginPath(); g.moveTo(ix - rp, abajo + arco); g.quadraticCurveTo(ix, abajo - arco, ix + rp, abajo + arco); g.stroke();
+    g.restore();
+  }
   if (p > 0.02) {
     g.save(); g.beginPath(); g.arc(ix, cy, rp, 0, Math.PI * 2); g.clip();
     const borde = cy - rp + 2 * rp * p;
@@ -62,7 +70,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
       g.fillRect(cx + k * ancho * 0.45 - ancho * 0.16, by + alto * 0.3 - alto * 0.9, ancho * 0.32, alto * 0.38);
       g.fillRect(cx + k * ancho * 0.45 - ancho * 0.16 + (k ? 0 : ancho * 0.2), by + alto * 0.3 + alto * 0.55, ancho * 0.3, alto * 0.35);
     }
-  } else if (e.estado === 'escucha') { g.moveTo(cx - m, by - h * 0.01); g.quadraticCurveTo(cx, by + h * 0.05, cx + m, by - h * 0.01); g.stroke(); }
+  } else if (e.estado === 'escucha' || alegre > 0.05) { const k = 1 + 0.4 * alegre; g.moveTo(cx - m * k, by - h * 0.01 * k); g.quadraticCurveTo(cx, by + h * 0.05 * k, cx + m * k, by - h * 0.01 * k); g.stroke(); }
   else { const k = dormido ? 0.5 : 1; g.moveTo(cx - m * k, by + h * 0.008); g.quadraticCurveTo(cx, by - h * 0.012, cx + m * k, by + h * 0.008); g.stroke(); }
 }
 

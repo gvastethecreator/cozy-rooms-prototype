@@ -5,7 +5,7 @@
 // cara sobre su bola, en el hueso de su tallo, y la boca otra sobre el caparazón. Las tres salen del mismo lienzo.
 import type { Descripcion, Pieza, V3 } from './armador';
 import { envolvente } from './animacion';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 
 const ROJO = '#e8392b', ROJO_OSCURO = '#bf2a20', PANZA = '#f58a68', BLANCO = '#fbf6ec', CEJA = '#6b2416', TINTA = '#141418';
 const OJO: V3 = [0.082, 0.655, 0.07]; // centro del ojo izquierdo
@@ -37,8 +37,10 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
       g.beginPath(); g.arc(cx, oy - r * 0.1, r * 0.6, 0.2, Math.PI - 0.2); g.stroke();
     }
     g.strokeStyle = TINTA; g.lineWidth = w * 0.035; g.beginPath(); g.arc(cx, oy, r, 0, Math.PI * 2); g.stroke();
-    // Ceja gruesa y marrón encima del ojo: baja hacia adentro, salvo al escuchar.
-    const enojo = e.estado === 'escucha' ? -0.1 : 0.45 - e.ceja * 0.3, cy = oy - r * 1.35 - e.ceja * r * 0.3;
+    // Ceja gruesa y marrón montada sobre el ojo (como en la hoja; más arriba quedaba detrás de la bola): baja
+    // hacia adentro, salvo al escuchar o alegre.
+    const alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
+    const enojo = e.estado === 'escucha' || alegre > 0.3 ? -0.1 : 0.6 - e.ceja * 0.3 - sorpresa * 0.6, cy = oy - r * (0.62 + 0.45 * sorpresa) - e.ceja * r * 0.25;
     g.strokeStyle = CEJA; g.lineWidth = w * 0.075;
     g.beginPath(); g.moveTo(cx + l * r * 1.0, cy - enojo * r * 0.5); g.quadraticCurveTo(cx, cy - r * 0.25, cx - l * r * 0.9, cy + enojo * r * 0.7); g.stroke();
   }
@@ -96,7 +98,7 @@ export default {
   cara: {
     en: 'cabeza', pos: [0, ARRIBA - ALTO / 2, 0.2], t: [ANCHO, ALTO], pintar: cara,
     ventanas: [
-      { en: 'talloI.0', pos: [OJO[0], OJO[1] + 0.03, 0.14], t: [0.2, 0.24], sobre: { centro: OJO, r: [0.074, 0.076, 0.069] }, espejo: true },
+      { en: 'talloI.0', pos: [OJO[0], OJO[1] + 0.03, 0.14], t: [0.2, 0.24], sobre: { centro: OJO, r: [0.077, 0.079, 0.072] }, espejo: true }, // apenas más grande que la bola: si no, la tapa
       { en: 'cabeza', pos: [0, 0.33, 0.2], t: [0.2, 0.1], sobre: { centro: [0, 0.24, 0], r: [0.235, 0.215, 0.2] } },
     ],
   },

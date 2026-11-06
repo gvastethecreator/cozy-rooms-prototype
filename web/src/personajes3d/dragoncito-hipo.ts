@@ -84,15 +84,15 @@ export default {
     ...[0.18, 0.13, 0.08].map((y): Pieza => ({ en: 'torso', forma: { tipo: 'capsula', de: [-0.075, y, 0.152], a: [0.075, y, 0.152], r: 0.005 }, color: '#86c99a', contorno: 0 })),
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: RC, seg: [22, 14] }, pos: CABEZA, color: TURQUESA },
 
-    // Hocico de cocodrilo con sus narices; abajo, la mandíbula con la lengua. Adentro, la boca y un colmillo.
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.105, 0.065, 0.13] }, pos: [0, 0.425, 0.24], color: TURQUESA },
-    ...[1, -1].map((l): Pieza => ({ en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.013, 0.009, 0.008], seg: [8, 6] }, pos: [l * 0.035, 0.455, 0.363], color: '#0f5a4c', contorno: 0 })),
-    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.085, 0.03, 0.1] }, pos: [0, 0.38, 0.23], color: '#6a1624', contorno: 0 },
-    { en: 'cabeza', forma: { tipo: 'capsula', de: [0.05, 0.375, 0.31], a: [0.05, 0.345, 0.31], r: 0.009, r2: 0.002 }, color: '#ffffff', contorno: 0.4 },
-    { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.092, 0.035, 0.11] }, pos: [0, 0.36, 0.22], color: TURQUESA },
+    // Hocico ancho y corto con sus narices; abajo, la mandíbula con la lengua. Adentro, la boca y un colmillo.
+    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.135, 0.072, 0.105] }, pos: [0, 0.422, 0.225], color: TURQUESA },
+    ...[1, -1].map((l): Pieza => ({ en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.014, 0.01, 0.008], seg: [8, 6] }, pos: [l * 0.045, 0.452, 0.316], color: '#0f5a4c', contorno: 0 })),
+    { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.11, 0.03, 0.085] }, pos: [0, 0.38, 0.225], color: '#6a1624', contorno: 0 },
+    { en: 'cabeza', forma: { tipo: 'capsula', de: [0.055, 0.375, 0.29], a: [0.055, 0.345, 0.29], r: 0.009, r2: 0.002 }, color: '#ffffff', contorno: 0.4 },
+    { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.118, 0.035, 0.09] }, pos: [0, 0.36, 0.212], color: TURQUESA },
     { en: 'llama', forma: { tipo: 'capsula', de: LLAMA, a: [0, 0.44, 0.6], r: 0.06, r2: 0.012 }, color: '#ff8a1e', contorno: 0.6 },
     ...[1, -1].map((l): Pieza => ({ en: 'llama', forma: { tipo: 'capsula', de: [l * 0.02, 0.41, 0.4], a: [l * 0.07, 0.46, 0.54], r: 0.03, r2: 0.006 }, color: '#ffe14a', contorno: 0.5 })),
-    { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.055, 0.012, 0.06] }, pos: [0, 0.39, 0.25], color: '#f2738c', contorno: 0 },
+    { en: 'mandibula', forma: { tipo: 'elipsoide', r: [0.065, 0.012, 0.05] }, pos: [0, 0.39, 0.235], color: '#f2738c', contorno: 0 },
 
     // Gorro de aviador con antiparras sobre la frente.
     { en: 'cabeza', forma: { tipo: 'elipsoide', r: [0.218, 0.17, 0.2], arriba: 0.42 }, pos: [0, 0.505, -0.01], rot: [-18, 0, 0], color: GORRO },
@@ -122,8 +122,8 @@ export default {
     { en: 'torso', forma: { tipo: 'tubo', puntos: [[-0.09, 0.15, -0.135], [0, 0.155, -0.155], [0.09, 0.15, -0.135]], r: 0.011 }, color: CUERO, contorno: 0.5 },
 
     // Alitas verde claro con dos varillas.
-    { en: 'alaI.0', forma: { tipo: 'extrusion', contorno: [[0, 0.04], [0.11, 0.08], [0.22, 0.1], [0.2, 0.02], [0.155, 0.035], [0.12, -0.04], [0.07, 0], [0.02, -0.05]], prof: 0.012, bisel: 0.004 }, pos: RAIZ_ALA, rot: [0, -30, 0], color: ALA, espejo: true, contorno: 0.6 },
-    ...[[0.22, 0.1], [0.12, -0.04]].map(([x, y]): Pieza => ({ en: 'alaI.0', forma: { tipo: 'capsula', de: [0, 0.035, 0.008], a: [x * 0.95, y * 0.95, 0.008], r: 0.006 }, pos: RAIZ_ALA, rot: [0, -30, 0], color: '#5fc3a0', espejo: true, contorno: 0 })),
+    { en: 'alaI.0', forma: { tipo: 'extrusion', contorno: [[0, 0.06], [0.165, 0.12], [0.33, 0.15], [0.3, 0.03], [0.23, 0.05], [0.18, -0.06], [0.105, 0], [0.03, -0.075]], prof: 0.012, bisel: 0.004 }, pos: RAIZ_ALA, rot: [0, -30, 0], color: ALA, espejo: true, contorno: 0.6 },
+    ...[[0.33, 0.15], [0.18, -0.06]].map(([x, y]): Pieza => ({ en: 'alaI.0', forma: { tipo: 'capsula', de: [0, 0.05, 0.008], a: [x * 0.95, y * 0.95, 0.008], r: 0.006 }, pos: RAIZ_ALA, rot: [0, -30, 0], color: '#5fc3a0', espejo: true, contorno: 0 })),
 
     // Púas de la cola.
     ...[[1, 0.3], [2, 0.6]].map(([k, u]): Pieza => {

@@ -1,13 +1,13 @@
 // Invernadero: casa de vidrio y hierro sobre un zócalo de ladrillo, con una fuente de peces en el centro. Norte:
-// gradas de macetas, monstera y palmera. Este: mesa de trasplante con luz de cultivo, pileta y banano. Sur: puerta
+// gradas de macetas y monstera; en el rincón noreste, una silla colgante que se hamaca. Este: mesa de trasplante con luz de cultivo, pileta y banano. Sur: puerta
 // de vidrio, reloj, farol, estante, limonero, una mesita de té y una cancha de bochas. Oeste: orquídeas, cantero de
-// flores, ventilador, helecho en pedestal y rincón de cactus. Cada pared se arma en su marco local (cara interna en
+// flores (ahí uno le muestra una planta a otro), ventilador, helecho en pedestal y rincón de cactus. Cada pared se arma en su marco local (cara interna en
 // z = -5, la sala hacia +z), así lo alto baja con su pared en las cuatro rotaciones. El vidrio muestra el cielo de
 // la hora; llueve a ratos sobre el vidrio, los nebulizadores rocían, hay polen de día y luciérnagas de noche.
 import * as THREE from 'three';
 import {
   Kit, Luces, azar, charco, circuloDeSillas, exterior, fino, halo, mecer, particulas, reloj, textura, vapor, ventana,
-  type Sala,
+  type Lugar, type Sala,
 } from './comun';
 import { GIROS, bola, hoja, maceta, marcoDe, segmento, type Lado } from './piezas';
 
@@ -116,21 +116,6 @@ export function invernadero(): Sala {
       }
     }
     return g;
-  };
-  const palmera = (p: P, x: number, z: number) => {
-    const top = maceta(k, p, x, 0, z, 0.32, 0.5, AZUL);
-    for (let i = 0; i < 3; i++) k.cil(p, 0.06 - i * 0.01, 0.07 - i * 0.01, 0.32, i % 2 ? FIBRA : MADERA_CLARA, x + i * 0.02, top + i * 0.3, z, 7);
-    const copa = new THREE.Group(); copa.position.set(x + 0.05, top + 0.9, z); p.add(copa);
-    for (let i = 0; i < 9; i++) {
-      const g = i * 0.7 + r() * 0.2;
-      let pt = V(0, 0, 0);
-      [0.9, 0.35, -0.3, -0.8].forEach((inc, j) => {
-        const sig = hoja(k, copa, pt.x, pt.y, pt.z, 0.32 - j * 0.03, 0.06, VERDE_OSC, inc + (i % 2) * 0.2, g, true);
-        for (const lado of [-1, 1]) hoja(k, copa, pt.x, pt.y, pt.z, 0.26 - j * 0.04, 0.08, j % 2 ? VERDE : HOJA, inc - 0.4, g + lado * 0.7);
-        pt = sig;
-      });
-    }
-    return copa;
   };
   const banano = (p: P, x: number, z: number) => {
     const top = maceta(k, p, x, 0, z, 0.3, 0.45, TERRACOTA);
@@ -304,7 +289,6 @@ export function invernadero(): Sala {
       hoja(k, g, tallo.x, tallo.y, tallo.z, 0.42, 0.38, i % 2 ? VERDE_OSC : VERDE, inc - 0.5, gi, true);
     }
     for (const x of [1.05, 1.35, 3.05]) { const t = maceta(k, g, x, 1.0, -4.88, 0.06, 0.08, x > 3 ? AZUL : TERRACOTA); (x > 1.2 ? cactus : suculenta)(g, x, t, -4.88, 0.55); }
-    copas.push(palmera(g, 4.0, -4.0));
     k.punto(g, -1.2, -3.9, 'regar'); // las gradas de macetas
     cestas.push(colgante(g, -2.2, 3.26, -4.35, 0.75)); colgante(g, 1.4, 3.26, -4.35, 0.6, VERDE);
   }
@@ -473,11 +457,9 @@ export function invernadero(): Sala {
   // ---------------------------------------------------------------- piso: cosas bajas entre las sillas y junto a las paredes
 
   {
-    // Noreste: macetas vacías apiladas y una bolsa de tierra.
+    // Noreste: macetas vacías apiladas junto a la mesa de trasplante (el rincón es de la hamaca).
     const n = suelo.n;
-    for (let i = 0; i < 4; i++) k.cil(n, 0.15, 0.11, 0.18, TERRACOTA, 2.85, i * 0.07, -2.95, 10);
-    const bolsa = k.caja(n, 0.42, 0.22, 0.6, SACO, 3.15, 0, -3.35, 0.5); bolsa.rotation.z = 0.12;
-    fino(k.caja(n, 0.3, 0.02, 0.4, VERDE, 3.15, 0.22, -3.35, 0.5));
+    for (let i = 0; i < 4; i++) k.cil(n, 0.15, 0.11, 0.18, TERRACOTA, 4.5, i * 0.07, -3.2, 10);
     // Sureste: regadera verde y un helecho bajo.
     const e = suelo.e;
     regadera(e, 2.75, 0, -2.85, 2.2);
@@ -711,6 +693,53 @@ export function invernadero(): Sala {
     const u = vivo ? (t / 300) % 2 : 0.4, ida = u < 1;
     caracol.position.set(1.0 + (ida ? u : 2 - u) * 2.2, 1.0, -4.86);
     caracol.rotation.y = ida ? 0 : Math.PI;
+  });
+
+  // ---------------------------------------------------------------- planta para mostrar y hamaca
+
+  // Junto al cantero, uno saca una maceta con flor y se la muestra al otro, que la huele.
+  const [planta] = k.pareja(k.grupo, 'prestar', [-3.65, -0.6], [-3.65, 0.15]);
+  planta.lleva = 'maceta';
+
+  // Silla silla en el rincón noreste: un pie de hierro en C sostiene, sobre el asiento, un aro del que bajan tres
+  // cuerdas al canasto (las cuerdas pasan por los costados, lejos de la cabeza de quien se sienta). El canasto se
+  // hamaca como un péndulo; quien se sienta va con él (`Lugar.balanceo`). Sin movimiento, quieta.
+  const HX = 3.45, HZ = -3.45, PIVOTE = 2.3, LARGO = 1.8, mira = new THREE.Vector2(-HX, -HZ).normalize();
+  const atras = new THREE.Vector2(HX, HZ).addScaledVector(mira, -0.72);
+  fino(k.cil(k.grupo, 0.32, 0.36, 0.04, HIERRO_OSC, atras.x, 0, atras.y, 12));
+  const arco = (u: number) => { // del pie a la vertical del asiento, por arriba
+    const a = Math.min(1, u * 1.6), b = Math.max(0, (u - 0.6) / 0.4);
+    return V(THREE.MathUtils.lerp(atras.x, HX, b), 0.04 + a * (PIVOTE + 0.18 - 0.04) - b * b * 0.18, THREE.MathUtils.lerp(atras.y, HZ, b));
+  };
+  for (let i = 0; i < 12; i++) segmento(k, k.grupo, arco(i / 12), arco((i + 1) / 12), 0.06, HIERRO);
+  const silla = k.vivo(new THREE.Group()); silla.position.set(HX, PIVOTE, HZ); silla.rotation.y = Math.atan2(mira.x, mira.y); k.grupo.add(silla);
+  const vaiven = new THREE.Group(); silla.add(vaiven);
+  const mimbre = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, map: textura(16, 8, g => {
+    g.fillStyle = '#b88a50'; g.fillRect(0, 0, 16, 8);
+    g.fillStyle = '#d8b070'; for (let y = 0; y < 8; y += 2) for (let x = (y / 2) % 2; x < 16; x += 2) g.fillRect(x, y, 1, 1);
+  }, [6, 2]) });
+  const ARO = -0.75, RIM = 0.46, SEAT = -LARGO;
+  const rim = (a: number, y: number) => V(Math.sin(a) * RIM, y, Math.cos(a) * RIM);
+  for (const a of [0, 2.1, 4.2]) segmento(k, vaiven, V(0, 0, 0), rim(a + 1.05, ARO), 0.02, MADERA_OSC); // del gancho al aro
+  const aro = new THREE.Mesh(new THREE.TorusGeometry(RIM, 0.022, 4, 18), mimbre); aro.rotation.x = Math.PI / 2; aro.position.y = ARO; vaiven.add(aro);
+  for (const a of [Math.PI / 2, Math.PI, -Math.PI / 2]) segmento(k, vaiven, rim(a, ARO), rim(a, SEAT - 0.02), 0.022, MADERA_OSC); // costados y atrás
+  const canasto = new THREE.Mesh(new THREE.CylinderGeometry(RIM, RIM * 0.82, 0.14, 14), mimbre); canasto.position.y = SEAT - 0.1; vaiven.add(canasto);
+  const respaldo = new THREE.Mesh(new THREE.CylinderGeometry(RIM, RIM, 0.32, 14, 1, true, Math.PI * 0.55, Math.PI * 0.9), mimbre); respaldo.position.y = SEAT + 0.13; vaiven.add(respaldo);
+  const almohadon = k.cil(vaiven, RIM * 0.9, RIM * 0.9, 0.07, TEAL, 0, SEAT - 0.06, 0, 14); almohadon.castShadow = false;
+  [aro, canasto, respaldo].forEach(m => { m.castShadow = true; m.receiveShadow = true; });
+  k.fundir(vaiven);
+  const hamaca: Lugar = { pos: V(HX, PIVOTE + SEAT, HZ), mira, frente: 0.3, balanceo: 0 };
+  const sentado = k.sentarse(hamaca, ['contemplar', 'celular', 'dormitar', 'leer', 'beber']);
+  let amplitud = 0;
+  k.cada(({ t, dt, mov, fin }) => {
+    // Vacía se mece apenas; con alguien, más. La amplitud cambia despacio: nunca salta.
+    const meta = mov && !fin ? (sentado.uso > 0 ? 0.1 : 0.02) : 0;
+    amplitud = mov ? amplitud + (meta - amplitud) * Math.min(1, dt * 0.7) : 0;
+    const th = amplitud * Math.sin(t * Math.sqrt(9.8 / LARGO));
+    vaiven.rotation.x = th;
+    vaiven.updateWorldMatrix(true, false);
+    vaiven.localToWorld(hamaca.pos.set(0, SEAT, 0));
+    hamaca.balanceo = th;
   });
 
   return k.sala('invernadero', '#172b24', asientos);

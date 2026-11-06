@@ -3,21 +3,29 @@
 // Los ojos de adelante van pintados en la cara (parpadean y se entornan); los de atrás y los costados son piezas,
 // con un párpado gris en el hueso `parpados`, que sigue al párpado: escondido adentro de la cabeza, sale al cerrarse.
 import type { Descripcion, Pieza, V3 } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 
 const CABEZA = '#111115', CUERPO = '#34343a', BLANCO = '#f6f4ee', ROJO = '#e0262e', PARPADO = '#5a5a62', TINTA = '#0b0b10';
 const C: V3 = [0, 0.5, 0], R = 0.27;
 
-/** Un ojo pintado: almendra blanca, aro rojo y pupila; el párpado gris baja con `parpado`. */
+/**
+ * Un ojo pintado: almendra blanca, aro rojo y pupila; el párpado gris baja con `parpado`. Alegre, lo negro de la
+ * cabeza sube desde abajo (media luna); de sorpresa, el párpado sube y la pupila se achica.
+ */
 function ojo(g: CanvasRenderingContext2D, x: number, y: number, rx: number, e: Expresion, cerrado: boolean) {
-  const ry = rx * 0.6;
+  const ry = rx * 0.6, alegre = emo(e, 'alegre'), sorpresa = emo(e, 'sorpresa');
   if (cerrado) { g.strokeStyle = BLANCO; g.lineWidth = Math.max(2, rx * 0.25); g.beginPath(); g.ellipse(x, y, rx * 0.8, ry * 0.4, 0, 0.2, Math.PI - 0.2); g.stroke(); return; }
   g.fillStyle = BLANCO; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
   g.save(); g.clip();
   const px = x + e.mirada * rx * 0.25;
   g.fillStyle = ROJO; g.beginPath(); g.arc(px, y, ry * 0.85, 0, Math.PI * 2); g.fill();
-  g.fillStyle = TINTA; g.beginPath(); g.arc(px, y, ry * 0.38, 0, Math.PI * 2); g.fill();
-  if (e.parpado > 0.02) { g.fillStyle = PARPADO; g.fillRect(x - rx, y - ry, rx * 2, 2 * ry * e.parpado); }
+  g.fillStyle = TINTA; g.beginPath(); g.arc(px, y, ry * 0.38 * (1 - 0.4 * sorpresa), 0, Math.PI * 2); g.fill();
+  const parpado = (e.parpado > 0.9 ? e.parpado : e.parpado * (1 - 0.75 * alegre)) * (1 - sorpresa);
+  if (parpado > 0.02) { g.fillStyle = PARPADO; g.fillRect(x - rx, y - ry, rx * 2, 2 * ry * parpado); }
+  if (alegre > 0.05) {
+    const abajo = y + ry - 0.9 * ry * alegre;
+    g.fillStyle = CABEZA; g.beginPath(); g.moveTo(x - rx, y + ry); g.lineTo(x - rx, abajo + ry * 0.3 * alegre); g.quadraticCurveTo(x, abajo - ry * 0.5 * alegre, x + rx, abajo + ry * 0.3 * alegre); g.lineTo(x + rx, y + ry); g.fill();
+  }
   g.restore();
 }
 
@@ -35,9 +43,9 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
     g.quadraticCurveTo(w / 2, by + alto * 2, w / 2 - m, by); g.fill();
     g.fillStyle = '#f08585'; g.beginPath(); g.ellipse(w / 2, by + alto * 0.75, m * 0.5, alto * 0.35, 0, 0, Math.PI * 2); g.fill();
   } else {
-    const s = e.estado === 'escucha' ? 1.2 : 0.8;
+    const alegre = emo(e, 'alegre'), s = (e.estado === 'escucha' ? 1.2 : 0.8) + 1.4 * alegre, m = w * (0.08 + 0.04 * alegre);
     g.strokeStyle = BLANCO; g.lineWidth = w * 0.02;
-    g.beginPath(); g.moveTo(w / 2 - w * 0.08, by); g.quadraticCurveTo(w / 2, by + h * 0.04 * s, w / 2 + w * 0.08, by); g.stroke();
+    g.beginPath(); g.moveTo(w / 2 - m, by); g.quadraticCurveTo(w / 2, by + h * 0.04 * s, w / 2 + m, by); g.stroke();
   }
 }
 

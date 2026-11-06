@@ -1,7 +1,7 @@
 // CRT Carita: el mismo monitor con piernas que CRT Besito, pero en la pantalla hay una cara humana medio incómoda:
 // ojos saltones, nariz y labios carnosos. Hoja: assets/personajes/crt-carita/fuente.webp. Cadera en el origen.
 import type { Descripcion, Pieza } from './armador';
-import type { Expresion } from './cara';
+import { emo, type Expresion } from './cara';
 import { envolvente } from './animacion';
 import { televisor } from './crt-besito';
 
@@ -67,7 +67,7 @@ function cara(g: CanvasRenderingContext2D, w: number, h: number, e: Expresion) {
     g.fillStyle = '#ef8a92'; g.beginPath(); g.ellipse(w / 2, by + alto * 0.85, m * 0.5, alto * 0.3, 0, 0, Math.PI * 2); g.fill();
     return;
   }
-  const s = dormido ? 0.1 : escucha ? 0.55 : 0.35, k = dormido ? 0.7 : 1;
+  const s = dormido ? 0.1 : (escucha ? 0.55 : 0.35) + 0.5 * emo(e, 'alegre') - 0.5 * (emo(e, 'enojo') + emo(e, 'triste')), k = dormido ? 0.7 : 1;
   // Labio de arriba con su «arco» y el de abajo más gordo; la sonrisa sube más de un lado (incómoda).
   g.fillStyle = LABIO; g.beginPath();
   g.moveTo(w / 2 - m * k, by - s * h * 0.05);

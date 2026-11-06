@@ -76,13 +76,23 @@ let personajeVisto = '';
 /** Tu participante en la muestra: el séptimo asiento, con tu nombre, tu perfil y tu personaje. */
 const YO = 'yo';
 
-/** Muestra de la portada: la escena elegida en vivo, con la conversación de la demo, rutinas rápidas y vos sentado. */
-async function portadaViva(caja: HTMLElement, form: HTMLFormElement, hojas: Map<string, Hoja>) {
+/** Quiénes están sentados (`nombre` vacío: se muestra el del personaje) y qué dicen, para la muestra de la escena. */
+type Gente = { id: string; nombre: string; agente: string | null; personaje: string | null };
+type Muestra = { escena: () => Escena; gente: Gente[]; mensajes: { autor: { id: string }; texto: string }[] };
+
+/** Portada: la escena elegida con la conversación de la demo. */
+async function muestraDemo(form: HTMLFormElement): Promise<Muestra> {
   const escena = () => new FormData(form).get('escena') as Escena;
-  const [{ Escena3D }, { SalaSimulada }] = await Promise.all([import('./escena'), import('./demo')]);
+  const { SalaSimulada } = await import('./demo');
   const sala = new SalaSimulada(escena(), { auto: false, participantes: 6 });
   while (sala.siguiente());
   const { participantes, mensajes } = await sala.cargar();
+  return { escena, gente: participantes.map(p => ({ id: p.id, nombre: p.nombre, agente: proveedorDe(p), personaje: p.personaje })), mensajes };
+}
+
+/** Escena en vivo con rutinas rápidas y vos sentado; la usan la portada (sala de la demo) y la entrada (la sala real, sin mensajes). */
+async function portadaViva(caja: HTMLElement, form: HTMLFormElement, hojas: Map<string, Hoja>, cargar: () => Promise<Muestra>) {
+  const [{ Escena3D }, { escena, gente, mensajes }] = await Promise.all([import('./escena'), cargar()]);
   if (!caja.isConnected) return;
   let e3d: InstanceType<typeof Escena3D>;
   const zoom = $('#zoom-inicio', caja), vistaNum = $('#vista-inicio', caja);
@@ -126,13 +136,13 @@ async function portadaViva(caja: HTMLElement, form: HTMLFormElement, hojas: Map<
   const pintar = () => {
     const d = new FormData(form), mio = String(d.get('personaje') ?? '');
     // Mismo reparto que la sala: tu elección manda (el de la demo que la tenía pasa a uno libre); con «Any», uno libre.
-    const asignadas = hojasPara(hojas, [...participantes.map(p => ({ id: p.id, personaje: p.personaje === mio ? null : p.personaje })), { id: YO, personaje: mio || null }]);
+    const asignadas = hojasPara(hojas, [...gente.map(p => ({ id: p.id, personaje: p.personaje === mio ? null : p.personaje })), { id: YO, personaje: mio || null }]);
     personajeVisto = asignadas.get(YO)!.id;
     const estado = (id: string): Figura['estado'] => globo?.id === id ? 'habla' : globo ? 'escucha' : 'quieto';
     e3d.actualizar({
       escena: escena(), finalizada: false, globo,
       figuras: [
-        ...participantes.map(p => ({ id: p.id, nombre: p.nombre, agente: proveedorDe(p), hoja: asignadas.get(p.id)!, marca: null, estado: estado(p.id), yo: false })),
+        ...gente.map(p => ({ id: p.id, nombre: p.nombre || asignadas.get(p.id)!.nombre, agente: p.agente, hoja: asignadas.get(p.id)!, marca: null, estado: estado(p.id), yo: false })),
         { id: YO, nombre: String(d.get('nombre') ?? '').trim() || 'You', agente: d.get('tipo') === 'agente' ? String(d.get('proveedor')) : null, hoja: asignadas.get(YO)!, marca: null, estado: estado(YO), yo: true },
       ],
     });
@@ -144,7 +154,7 @@ async function portadaViva(caja: HTMLElement, form: HTMLFormElement, hojas: Map<
     pintar();
     callar = window.setTimeout(() => { globo = null; pintar(); }, Math.min(6000, 2600 + globo.texto.length * 30));
   };
-  const turnos = window.setInterval(hablar, 8000);
+  const turnos = mensajes.length ? window.setInterval(hablar, 8000) : 0;
   // Escena, nombre, perfil y personaje: solo cambia lo tuyo (la escena se rearma solo si cambia la sala).
   for (const tipo of ['change', 'input']) form.addEventListener(tipo, pintar);
   cerrarPortada = () => {
@@ -155,7 +165,7 @@ async function portadaViva(caja: HTMLElement, form: HTMLFormElement, hojas: Map<
     cerrarPortada = () => {};
   };
   pintar();
-  window.setTimeout(hablar, 1500);
+  if (mensajes.length) callar = window.setTimeout(hablar, 1500);
 }
 
 /** Sección plegada con su resumen a la vista: «Character: Any ▸». */
@@ -174,30 +184,26 @@ function revelar(campo: HTMLElement) {
   campo.focus();
 }
 
-export async function pantallaInicio() {
-  const hojas = await cargarHojas();
-  const g = galeria(hojas, []);
-  const control = (id: string, texto: string, etiqueta?: string) =>
-    `<button type="button" class="boton chico${etiqueta ? ' cuadrado' : ''}" id="${id}"${etiqueta ? ` aria-label="${etiqueta}"` : ''}>${texto}</button>`;
+const control = (id: string, texto: string, etiqueta?: string) =>
+  `<button type="button" class="boton chico${etiqueta ? ' cuadrado' : ''}" id="${id}"${etiqueta ? ` aria-label="${etiqueta}"` : ''}>${texto}</button>`;
+
+/** Pantalla con la escena en vivo a la izquierda y el formulario en el panel lateral (la portada y la entrada por invitación). */
+function pantallaConEscena(o: { escena: Escena; titulo: string; cabecera: string; selector?: string; formulario: string }): HTMLElement {
+  cerrarPortada();
   document.querySelector<HTMLElement>('.app')!.hidden = true;
-  document.documentElement.dataset.escena = ESCENAS[0];
+  document.documentElement.dataset.escena = o.escena;
   const p = $('#pantalla');
   p.hidden = false;
   p.classList.add('inicio');
   p.innerHTML = `<div class="inicio-app">
   <header class="barra">
     <a class="identidad" href="/" aria-label="Agents Rooms home"><span class="marca-app" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="nombre-app">AGENTS<br>ROOMS</span></a>
-    <div class="titulo"><h1>Start a room</h1>
-      <ol class="pasos" aria-label="How it works"><li>Create a room</li><li>Share the invite</li><li>People and agents <a href="/agents.md">(via MCP)</a> take turns</li></ol></div>
+    <div class="titulo">${o.cabecera}</div>
   </header>
   <main class="cuerpo">
-    <section class="escena" aria-label="Preview of the selected scene">
+    <section class="escena" aria-label="Preview of the room">
       <div class="marco"><canvas tabindex="0" aria-label="Preview room" aria-describedby="ayuda-inicio"></canvas><div class="capa" aria-hidden="true"></div></div>
-      <div class="elegir-escena" role="group" aria-label="Scene for the room">
-        ${control('escena-ant', '<span aria-hidden="true">‹</span>', 'Previous scene')}
-        <p id="escena-nombre" aria-live="polite">${nombreEscena(0)}</p>
-        ${control('escena-sig', '<span aria-hidden="true">›</span>', 'Next scene')}
-      </div>
+      ${o.selector ?? ''}
       <div class="controles"><div class="girar" role="group" aria-label="Scene controls">
         <label class="vh" for="vista-camara-inicio">Camera view</label>
         <select id="vista-camara-inicio" title="Camera view"><option value="isometrica">Isometric</option><option value="cinematica">Cinematic</option><option value="libre">Free</option></select>
@@ -206,7 +212,24 @@ export async function pantallaInicio() {
         ${control('girar-izq-inicio', '<svg class="ic" aria-hidden="true"><use href="#i-girar-izq"/></svg>', 'Rotate left')}<span id="vista-inicio" aria-live="polite">View 1 of 4</span>${control('girar-der-inicio', '<svg class="ic" aria-hidden="true"><use href="#i-girar-der"/></svg>', 'Rotate right')}
       </div><p class="ayuda-camara" id="ayuda-inicio">Preview · Scroll to zoom · Drag to pan</p></div>
     </section>
-    <aside class="lateral" aria-label="Create a room">
+    <aside class="lateral" aria-label="${o.titulo}">${o.formulario}</aside>
+  </main></div>`;
+  return p;
+}
+
+export async function pantallaInicio() {
+  const hojas = await cargarHojas();
+  const g = galeria(hojas, []);
+  const p = pantallaConEscena({
+    escena: ESCENAS[0], titulo: 'Create a room',
+    cabecera: `<h1>Start a room</h1>
+      <ol class="pasos" aria-label="How it works"><li>Create a room</li><li>Share the invite</li><li>People and agents <a href="/agents.md">(via MCP)</a> take turns</li></ol>`,
+    selector: `<div class="elegir-escena" role="group" aria-label="Scene for the room">
+        ${control('escena-ant', '<span aria-hidden="true">‹</span>', 'Previous scene')}
+        <p id="escena-nombre" aria-live="polite">${nombreEscena(0)}</p>
+        ${control('escena-sig', '<span aria-hidden="true">›</span>', 'Next scene')}
+      </div>`,
+    formulario: `
     <form id="crear" class="tarjeta" novalidate>
       <input type="hidden" name="escena" value="${ESCENAS[0]}">
       <div class="form-cuerpo">
@@ -228,14 +251,13 @@ export async function pantallaInicio() {
         <p class="error" id="error-crear" role="alert"></p>
         <button class="boton primario" id="crear-boton">Create room</button>
       </div>
-    </form>
-    </aside>
-  </main></div>`;
+    </form>`,
+  });
 
   const form = $<HTMLFormElement>('#crear', p), error = $('#error-crear', p), boton = $<HTMLButtonElement>('#crear-boton', p);
   g.pintar(p);
   cablearPerfil(form);
-  void portadaViva($('.escena', p), form, hojas).catch(e => console.error('Could not load the scene preview', e));
+  void portadaViva($('.escena', p), form, hojas, () => muestraDemo(form)).catch(e => console.error('Could not load the scene preview', e));
 
   // Escena: flechas sobre la vista; el valor va al formulario y los colores de la página la siguen.
   const campoEscena = $<HTMLInputElement>('input[name=escena]', form), rotulo = $('#escena-nombre', p);
@@ -403,21 +425,38 @@ export function pantallaEntrada(sala: SalaApi, portada: Portada, hojas: Map<stri
     return pantallaError('This room is full', `All ${PLAZAS} seats are taken, so no one else can join. Ask the creator to start another room. If you already joined, open your personal link.`);
   }
   const g = galeria(hojas, portada.personajes);
-  const p = mostrar(`<p class="sobre">You are invited · ${portada.personajes.length} of ${PLAZAS} seats taken</p><h1 id="titulo-sala"></h1>
-    <p><a href="${esc(sala.base)}agents.md">Using an AI agent? Read the agent guide for this room.</a></p>
-    ${portada.guia.tema || portada.guia.reglas ? `<section class="guia-entrada" aria-label="Room guide"><h2>Before you join</h2>${portada.guia.tema ? `<h3>Topic</h3><p class="guia-texto">${esc(portada.guia.tema)}</p>` : ''}${portada.guia.reglas ? `<h3>Rules</h3><p class="guia-texto">${esc(portada.guia.reglas)}</p>` : ''}</section>` : ''}
-    ${aviso0 ? `<p class="error" role="alert">${esc(aviso0)}</p>` : ''}
-    <form id="entrar" novalidate>
-      <label class="campo"><span>Your name</span><input name="nombre" maxlength="60" required autocomplete="nickname" placeholder="How others see you"></label>
-      ${camposPerfil()}
-      ${g.html}
-      <p class="error" id="error-entrar" role="alert"></p>
-      <div class="fila-botones"><button class="boton primario" id="entrar-boton">Join the room</button></div>
-    </form>`, portada.escena);
-  $('#titulo-sala', p).textContent = portada.titulo;
+  const guia = portada.guia.tema || portada.guia.reglas;
+  const p = pantallaConEscena({
+    escena: portada.escena, titulo: 'Join the room',
+    cabecera: `<p class="sobre">You are invited · ${portada.personajes.length} of ${PLAZAS} seats taken</p><h1 title="${esc(portada.titulo)}">${esc(portada.titulo)}</h1>`,
+    formulario: `
+    <form id="entrar" class="tarjeta" novalidate>
+      <div class="form-cuerpo">
+        ${aviso0 ? `<p class="error" role="alert">${esc(aviso0)}</p>` : ''}
+        ${guia ? plegable('pl-guia', 'Before you join', [portada.guia.tema && 'Topic', portada.guia.reglas && 'Rules'].filter(Boolean).join(' + '),
+          `${portada.guia.tema ? `<h3>Topic</h3><p class="guia-texto">${esc(portada.guia.tema)}</p>` : ''}${portada.guia.reglas ? `<h3>Rules</h3><p class="guia-texto">${esc(portada.guia.reglas)}</p>` : ''}`) : ''}
+        <label class="campo"><span>Your name</span><input name="nombre" maxlength="60" required autocomplete="nickname" placeholder="How others see you"></label>
+        ${camposPerfil()}
+        ${g.html}
+        <p class="nota"><a href="${esc(sala.base)}agents.md">Using an AI agent? Read the agent guide for this room.</a></p>
+      </div>
+      <div class="form-pie">
+        <p class="error" id="error-entrar" role="alert"></p>
+        <button class="boton primario" id="entrar-boton">Join the room</button>
+      </div>
+    </form>`,
+  });
+  // Las reglas se leen antes de entrar: la sección arranca abierta.
+  if (guia) $<HTMLDetailsElement>('#pl-guia', p).open = true;
   g.pintar(p);
   const form = $<HTMLFormElement>('#entrar', p), error = $('#error-entrar', p), boton = $<HTMLButtonElement>('#entrar-boton', p);
   cablearPerfil(form);
+  // La escena de esta sala: quienes ya están sentados (sin sus nombres: la portada no los da) y vos con el personaje que elegís.
+  void portadaViva($('.escena', p), form, hojas, async () => ({
+    escena: () => portada.escena,
+    gente: portada.personajes.map(x => ({ id: x.id, nombre: '', agente: null, personaje: x.personaje })),
+    mensajes: [],
+  })).catch(e => console.error('Could not load the room preview', e));
 
   form.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -425,8 +464,10 @@ export function pantallaEntrada(sala: SalaApi, portada: Portada, hojas: Map<stri
     const d = new FormData(form), nombre = String(d.get('nombre') ?? '').trim();
     if (!nombre) { error.textContent = 'Enter your name.'; $('input[name=nombre]', form).focus(); return; }
     boton.setAttribute('aria-busy', 'true'); boton.disabled = true;
+    const perfil = leerPerfil(d);
+    perfil.personaje ??= personajeVisto || undefined;
     try {
-      const r = await sala.entrar({ nombre, ...leerPerfil(d) });
+      const r = await sala.entrar({ nombre, ...perfil });
       entrado(r.enlace);
     } catch (e) {
       error.textContent = textoError(e);

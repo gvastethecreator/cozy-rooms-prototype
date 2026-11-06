@@ -1,8 +1,9 @@
 // Biblioteca: mesa redonda de lectura con lámparas verdes al centro; estanterías altas con escalera, fichero y un
 // óleo al norte, con un gramófono al noreste y una mesita de ajedrez al noroeste; estanterías, busto y mapa al
-// oeste; ventanal con banco de lectura, telescopio y globo al este; reloj de péndulo, escritorio y un rincón con
-// sillón de cuero al sur. Cada pared se arma en su marco local (cara interna en z = -5, la sala hacia +z), así todo
-// lo alto baja con su pared en las cuatro vistas.
+// oeste (ahí uno saca un libro y se lo presta a otro); ventanal con banco de lectura (dos van a sentarse ahí a
+// charlar), telescopio y globo al este; reloj de péndulo, escritorio y un rincón con sillón de cuero (alguien va a
+// leer un rato) al sur. Cada pared se arma en su marco local (cara interna en z = -5, la sala hacia +z), así todo lo
+// alto baja con su pared en las cuatro vistas; el banco y el sillón van en el piso, porque alguien se sienta ahí.
 import * as THREE from 'three';
 import {
   ALTO, Kit, Luces, azar, charco, fino, halo, llamas, lugar, mecer, mirarAlCentro, particulas, reloj, textura, vapor, ventana,
@@ -92,6 +93,8 @@ export function biblioteca(): Sala {
   }, [3, 3]), '#4e3628', 22);
   const m = k.muros('#5c7d66', MADERA_OSC);
   const n = marcoDe(m.n, GIROS.n), e = marcoDe(m.e, GIROS.e), s = marcoDe(m.s, GIROS.s), o = marcoDe(m.o, GIROS.o);
+  // Marcos de pared en el piso: lo que está acá no baja con la pared (el banco y el sillón, donde alguien se sienta).
+  const eSuelo = marcoDe(k.grupo, GIROS.e), sSuelo = marcoDe(k.grupo, GIROS.s);
 
   // Empapelado verde con rombos y flores de lis sobre un friso de paneles de madera, con cornisa.
   const papel = new THREE.MeshLambertMaterial({ map: textura(16, 16, g => {
@@ -296,15 +299,19 @@ export function biblioteca(): Sala {
   // ---------------------------------------------------------------- este: ventanal con banco, helechos, telescopio y globo
 
   ventana(k, e, { x: 0, z: -4.99, giro: 0, base: 1.0, ancho: 2.6, alto: 1.75, marco: ORO, paisaje: 'jardin', haz: 1.1, hojas: [3, 3], cortinas: '#885b54' });
-  // Banco de lectura bajo la ventana: almohadón, almohadas, libros y una manta.
-  k.caja(e, 2.4, 0.42, 0.55, MADERA, 0, 0, -4.72);
-  for (const x of [-0.6, 0.6]) fino(k.caja(e, 1.1, 0.3, 0.01, MADERA_CLARA, x, 0.06, -4.44));
-  k.caja(e, 2.36, 0.1, 0.52, CUERO, 0, 0.42, -4.72);
-  for (const [x, c, rz] of [[-0.95, '#426879', 0.25], [-0.7, '#c49a52', -0.1], [0.98, VERDE, -0.2]] as const) fino(k.caja(e, 0.34, 0.3, 0.12, c, x, 0.5, -4.86, 0)).rotation.z = rz;
+  // Banco de lectura bajo la ventana: almohadón, almohadas, libros y una manta (en las puntas: el medio es para
+  // sentarse). Dos van a sentarse ahí un rato a charlar o a mostrarse el celular.
+  k.caja(eSuelo, 2.4, 0.42, 0.55, MADERA, 0, 0, -4.72);
+  for (const x of [-0.6, 0.6]) fino(k.caja(eSuelo, 1.1, 0.3, 0.01, MADERA_CLARA, x, 0.06, -4.44));
+  k.caja(eSuelo, 2.36, 0.1, 0.52, CUERO, 0, 0.42, -4.72);
+  for (const [x, c, rz] of [[-1.05, '#426879', 0.25], [-0.85, '#c49a52', -0.1], [1.02, VERDE, -0.2]] as const) fino(k.caja(eSuelo, 0.3, 0.3, 0.12, c, x, 0.5, -4.86, 0)).rotation.z = rz;
   const manta = new THREE.MeshLambertMaterial({ map: textura(8, 8, g => { g.fillStyle = '#d8c09a'; g.fillRect(0, 0, 8, 8); g.fillStyle = '#426c56'; g.fillRect(0, 2, 8, 1); g.fillRect(0, 5, 8, 1); g.fillRect(2, 0, 1, 8); g.fillRect(5, 0, 1, 8); }) });
-  k.caja(e, 0.6, 0.04, 0.5, manta, 0.5, 0.52, -4.7, 0.1);
-  k.caja(e, 0.6, 0.3, 0.04, manta, 0.5, 0.24, -4.45, 0.1);
-  for (const [i, c] of ['#8d4641', '#3a5f69', CREMA].entries()) k.caja(e, 0.3, 0.05, 0.22, c, -0.25, 0.52 + i * 0.05, -4.75, i * 0.3);
+  k.caja(eSuelo, 0.36, 0.04, 0.5, manta, 0.98, 0.52, -4.7, 0.1);
+  k.caja(eSuelo, 0.36, 0.3, 0.04, manta, 0.98, 0.24, -4.45, 0.1);
+  for (const [i, c] of ['#8d4641', '#3a5f69', CREMA].entries()) k.caja(eSuelo, 0.26, 0.05, 0.2, c, -1.0, 0.52 + i * 0.05, -4.6, i * 0.3);
+  const [banco] = k.pareja(eSuelo, 'charlar', [-0.5, -4.05], [0.5, -4.05]);
+  banco.asiento = k.asiento(eSuelo, -0.5, 0.52, -4.68, 0, 1, 0.3);
+  banco.par!.asiento = k.asiento(eSuelo, 0.5, 0.52, -4.68, 0, 1, 0.3);
   // Helechos sobre pies de madera a los dos lados de la ventana.
   const frondas: THREE.Object3D[] = [];
   for (const x of [-1.95, 1.95]) {
@@ -397,7 +404,7 @@ export function biblioteca(): Sala {
     fino(k.caja(s, 0.12, 0.08, 0.05, ['#8d4641', '#c49a52', '#426879'][i], x + (i - 1) * 0.02, 1.7, -4.955, 0)).rotation.z = 0.4;
   }
   // Rincón de lectura: sillón orejero de cuero, lámpara de pie, mesita con té, libros y un puf.
-  const sillon = new THREE.Group(); sillon.position.set(3.75, 0, -4.15); sillon.rotation.y = 0.55; s.add(sillon);
+  const sillon = new THREE.Group(); sillon.position.set(3.75, 0, -4.15); sillon.rotation.y = 0.55; sSuelo.add(sillon);
   for (const a of [-0.38, 0.38]) for (const b of [-0.32, 0.32]) k.cil(sillon, 0.04, 0.03, 0.14, MADERA_OSC, a, 0, b, 6);
   k.caja(sillon, 0.95, 0.32, 0.85, CUERO, 0, 0.14, 0);
   k.caja(sillon, 0.78, 0.12, 0.7, '#8a4535', 0, 0.46, 0.05);
@@ -473,6 +480,9 @@ export function biblioteca(): Sala {
 
   // Dos que charlan de pie frente al reloj de péndulo.
   k.pareja(k.grupo, 'charlar', [1.35, 3.75], [2.1, 3.75]);
+  // Junto a las estanterías del oeste, uno saca un libro y se lo da al otro, que lo hojea mientras el primero le cuenta.
+  const [libro] = k.pareja(k.grupo, 'prestar', [-4.05, 1.55], [-4.05, 2.3]);
+  libro.lleva = 'libro';
 
   k.cada(({ t, mov, fin }) => {
     const vivo = mov && !fin;
@@ -544,6 +554,9 @@ export function biblioteca(): Sala {
     pagina.rotation.z = u > 0 ? Math.PI * (u * u * (3 - 2 * u)) : 0;
     pagina.position.y = 0.04 + Math.sin(Math.max(0, u) * Math.PI) * 0.01;
   });
+
+  // El sillón orejero: alguien va a leer un rato (al final de la lista: con rutinas rápidas va primero).
+  k.sentarse(k.asiento(sillon, 0, 0.58, 0.08, 0, 1, 0.3), ['leer', 'leer', 'dormitar']);
 
   return k.sala('biblioteca', '#151b16', asientos);
 }
