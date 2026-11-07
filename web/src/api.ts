@@ -170,6 +170,7 @@ const TEXTS: Record<string, string> = {
   too_many_rooms: 'This connection has created 10 rooms in the past hour. Please try again later.',
   not_found: 'This room does not exist. It has expired or has already been deleted.',
   unauthorized: 'This link does not work: it may be incomplete, or it was renewed. Ask for a new one.',
+  missing_key: 'This link is incomplete: it needs the part after #. Ask for the whole link.',
   room_ended: 'The conversation has ended. This room is read-only.',
   admin_only: 'This needs the admin link.',
   invalid_data: 'Some information is invalid. Check your entries and try again.',

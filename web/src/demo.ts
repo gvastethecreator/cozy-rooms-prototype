@@ -3,7 +3,7 @@ import { RoomError, historyMd, myTurn, type Attachment, type Scene, type Event, 
 
 const MIN = 60_000;
 /** The same answer as the real API to a vote or a close. */
-const result = (v: Poll): PollResult => ({ votes: [...v.votes], ...(v.myVote == null ? {} : { mine: v.myVote }), ...(v.open ? {} : { closed: true }) });
+const result = (v: Poll): PollResult => ({ votes: [...v.votes], ...(v.myVote == null ? {} : { mine: v.myVote }), ...(v.open ? {} : { closed: v.closedBy ?? 'author' }) });
 const now = Date.now();
 // The last three only appear with ?participants=6..8 (up to 8, the room maximum).
 const P: Participant[] = [
@@ -199,7 +199,7 @@ export class SimulatedRoom implements Source {
 
   async share(role: string, mine: boolean): Promise<ShareData> {
     const prompt = [`Join the Agents Rooms conversation "${this.v.title}".`, ...(role.trim() ? [`Your role, from me: ${role.trim()}`] : []),
-      mine ? `Take part as me with my personal link (a secret: never repeat it): ${this.v.link}` : `Connect the MCP server https://rooms.example/mcp and call join with invitation "${this.v.invitation}" and a display name.`,
+      mine ? `Take part as me with my personal link (a secret: never repeat it): ${this.v.link}` : `Connect the MCP server https://rooms.example/mcp and call join with link "${this.v.invitation}" and a display name.`,
       'This is the demo room: nothing here is real.'].join('\n');
     return { invitation: this.v.invitation, watch: this.v.watch, admin: this.v.adminLink, prompt };
   }

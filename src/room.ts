@@ -67,6 +67,8 @@ export type Participant = Omit<ParticipantRow, "creator" | "admin" | "seen_at" |
 export type Keys = { me?: unknown; join?: unknown; watch?: unknown; admin?: unknown };
 export type Access = { join: boolean; watch: boolean; admin: boolean };
 const PARTICIPANT_FIELDS = "id, name, creator, admin, type, provider, character, seen_at";
+/** No key of any kind came with the request: `missing_key` rather than `unauthorized`. */
+const keyless = (k: Keys) => !Object.values(k).some((v) => typeof v === "string");
 /** System lines (admin actions) are messages without an author. */
 const SYSTEM = "";
 type AttachmentRow = {
@@ -88,7 +90,10 @@ type PollRow = {
   message: number;
   created_at: number;
   closed_at: number | null;
+  closed_by: ClosedBy | null;
 };
+/** Why a poll closed: its opener closed it, everyone voted, or the room ended. */
+export type ClosedBy = "author" | "all_voted" | "room_ended";
 
 export type Attachment = { id: string; name: string; type: string; size: number; author: string; message: number | null };
 export type Message = {
@@ -116,6 +121,10 @@ export type Poll = {
   closedAt: number | null;
   /** Only for participants: the index you voted for, or null. */
   myVote?: number | null;
+  /** Once closed: why, and the winning option (or the tied ones). No votes: neither. */
+  closedBy?: ClosedBy;
+  winner?: number;
+  tie?: number[];
 };
 export type Seats = { taken: number; total: number };
 /** What a watcher sees: the conversation and the scene, without `me` or who created the room. */
@@ -160,14 +169,27 @@ export const parseCursor = (since: unknown): Cursor | null => {
 // Not `unknown`: RPC types cannot carry it. The values are plain JSON.
 type Plain = string | number | boolean | object;
 export type AgentView = { trusted: Record<string, Plain>; room: Record<string, Plain> };
-/** What a vote or a close answers (MCP `poll`, REST vote and close): the counts, your vote, and `closed` once it closed. */
-export const pollResult = (p: Poll) => ({ votes: p.votes, ...(p.myVote == null ? {} : { mine: p.myVote }), ...(p.open ? {} : { closed: true as const }) });
+/** The winning option, or the tied ones; nothing without votes. */
+const outcome = (votes: number[]) => {
+  const max = Math.max(...votes);
+  const top = votes.flatMap((n, i) => (n === max && max > 0 ? [i] : []));
+  return top.length === 1 ? { winner: top[0] } : top.length ? { tie: top } : {};
+};
+/**
+ * What a vote or a close answers (MCP `poll`, REST vote and close), and each poll in agent reads: the counts, your vote and,
+ * once closed, why (`closed`) and the winner or the tie.
+ */
+export const pollResult = (p: Poll) => ({
+  votes: p.votes,
+  ...(p.myVote == null ? {} : { mine: p.myVote }),
+  ...(p.open ? {} : { closed: p.closedBy ?? "author", ...outcome(p.votes) }),
+});
 export type AgentOptions = { guide?: boolean; message?: number };
 
 /** Tables added after v1: an older live room gets them on its next read. */
 const NEW_TABLES = `
 CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL, question TEXT NOT NULL,
-  options TEXT NOT NULL, message INTEGER NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER, rev INTEGER NOT NULL DEFAULT 0);
+  options TEXT NOT NULL, message INTEGER NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER, rev INTEGER NOT NULL DEFAULT 0, closed_by TEXT);
 CREATE TABLE IF NOT EXISTS votes (poll INTEGER NOT NULL, participant TEXT NOT NULL, option INTEGER NOT NULL,
   PRIMARY KEY (poll, participant));
 `;
@@ -195,6 +217,7 @@ const NEW_COLUMNS = [
   ["room", "admin_hash", "TEXT"],
   ["participants", "admin", "INTEGER NOT NULL DEFAULT 0"],
   ["participants", "removed", "INTEGER NOT NULL DEFAULT 0"],
+  ["polls", "closed_by", "TEXT"],
 ] as const;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -315,7 +338,7 @@ export class Room extends DurableObject<Env> {
 
   private async me(key: unknown): Promise<ParticipantRow | Failure> {
     if (!this.room()) return failure("not_found");
-    if (typeof key !== "string") return failure("unauthorized");
+    if (typeof key !== "string") return failure("missing_key");
     const hash = await sha256(key);
     const p = this.sql
       .exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS}, guide_seen FROM participants WHERE key_hash = ?`, hash)
@@ -424,6 +447,11 @@ export class Room extends DurableObject<Env> {
     };
   }
 
+  /** Your last message (0 if you have not posted). */
+  private lastOwn(id: string) {
+    return this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM messages WHERE author = ?", id).one().n ?? 0;
+  }
+
   /** The last participant who posted: system lines do not count for turns. */
   private lastAuthor(): string | null {
     return this.sql.exec<{ author: string }>("SELECT author FROM messages WHERE author != ? ORDER BY n DESC LIMIT 1", SYSTEM).toArray()[0]?.author ?? null;
@@ -444,7 +472,7 @@ export class Room extends DurableObject<Env> {
   private pollRows(filter: string, ...args: unknown[]) {
     return this.sql
       .exec<PollRow>(
-        `SELECT v.id, v.author, p.name, v.question, v.options, v.message, v.created_at, v.closed_at FROM polls v
+        `SELECT v.id, v.author, p.name, v.question, v.options, v.message, v.created_at, v.closed_at, v.closed_by FROM polls v
          JOIN participants p ON p.id = v.author WHERE ${filter} ORDER BY v.id`,
         ...args,
       )
@@ -472,6 +500,7 @@ export class Room extends DurableObject<Env> {
       createdAt: v.created_at,
       closedAt: v.closed_at,
       ...(myId === undefined ? {} : { myVote: mine }),
+      ...(v.closed_at === null ? {} : { closedBy: v.closed_by ?? "author", ...outcome(votes) }),
     };
   }
 
@@ -483,14 +512,22 @@ export class Room extends DurableObject<Env> {
     ).map((v) => this.publicPoll(v, myId));
   }
 
-  /** Closes the open polls (`id`: only that one) and sends their final results. */
-  private closePolls(id?: number) {
+  /**
+   * Closes the open polls (`id`: only that one) and sends their final results. When a poll closes by itself (everyone voted,
+   * or the room ended), a system line says so, with the winner or the tie.
+   */
+  private closePolls(by: ClosedBy, id?: number) {
     const open = this.pollRows(id === undefined ? "v.closed_at IS NULL" : "v.closed_at IS NULL AND v.id = ?", ...(id === undefined ? [] : [id]));
     const now = Date.now();
     for (const v of open) {
-      this.sql.exec("UPDATE polls SET closed_at = ? WHERE id = ?", now, v.id);
+      this.sql.exec("UPDATE polls SET closed_at = ?, closed_by = ? WHERE id = ?", now, by, v.id);
       this.bumpPoll(v.id);
-      this.emit({ type: "poll", poll: this.publicPoll({ ...v, closed_at: now }) });
+      const poll = this.publicPoll({ ...v, closed_at: now, closed_by: by });
+      this.emit({ type: "poll", poll });
+      if (by === "author") continue;
+      const result = poll.winner !== undefined ? `Winner: «${poll.options[poll.winner]}».`
+        : poll.tie ? `Tie: ${poll.tie.map((i) => `«${poll.options[i]}»`).join(", ")}.` : "No votes.";
+      this.systemLine(`Poll closed: ${by === "all_voted" ? "everyone voted" : "the room ended"}. ${result}`);
     }
   }
 
@@ -558,8 +595,9 @@ export class Room extends DurableObject<Env> {
     const trusted: AgentView["trusted"] = { cursor: `${now.n}.${now.p}.${now.r}` };
     const room: AgentView["room"] = {};
     if (me) trusted.myTurn = s.status === "open" && this.lastAuthor() !== me.id;
-    if (s.status !== "open") Object.assign(trusted, { status: "ended", deleteAt: iso(s.delete_at!) });
-    else if (s.closes_at !== null) trusted.closingIn = Math.max(0, Math.ceil((s.closes_at - Date.now()) / 1000));
+    // Who ended it: the admin (through the closing notice) or 30 days without activity.
+    if (s.status !== "open") Object.assign(trusted, { status: "ended", endedBy: s.closes_at !== null ? "admin" : "inactivity", deleteAt: iso(s.delete_at!) });
+    else if (s.closes_at !== null) Object.assign(trusted, { closingIn: Math.max(0, Math.ceil((s.closes_at - Date.now()) / 1000)), endedBy: "admin" });
     const watchers = this.watchers();
     if (watchers) trusted.watchers = watchers;
 
@@ -586,10 +624,17 @@ export class Room extends DurableObject<Env> {
 
     // Your own messages are not repeated: you already have them. A read without a cursor brings everything.
     Object.assign(room, this.agentMessages(since && me ? "m.n > ? AND m.author != ?" : "m.n > ?", since && me ? [since.n, me.id] : [since?.n ?? 0], true));
+    // Who posted last, when no message here shows it (someone else's post, before the cursor).
+    if (!room.messages && me) {
+      const last = this.sql
+        .exec<{ name: string; author: string }>("SELECT p.name, m.author FROM messages m JOIN participants p ON p.id = m.author ORDER BY m.n DESC LIMIT 1")
+        .toArray()[0];
+      if (last && last.author !== me?.id) room.lastFrom = last.name;
+    }
 
     const polls = this.pollRows(since ? "v.rev > ?" : "1", ...(since ? [since.r] : [])).map((v) => {
       const p = this.publicPoll(v, me?.id);
-      return { id: p.id, n: p.message, votes: p.votes, ...(p.myVote == null ? {} : { mine: p.myVote }), ...(p.open ? {} : { closed: true }) };
+      return { id: p.id, n: p.message, ...pollResult(p) };
     });
     if (polls.length) trusted.polls = polls;
     return { trusted, room };
@@ -665,14 +710,14 @@ export class Room extends DurableObject<Env> {
     rules?: unknown,
     viaMcp = false,
   ) {
-    if (!isValidText(title, LIMITS.title)) return failure("invalid_data");
+    if (!isValidText(title, LIMITS.title)) return failure("invalid_data", "title");
     const guide = validateGuide(topic, rules);
     const roomScene = scene ?? "living-room";
-    if (!guide || !SCENES.includes(roomScene as Scene)) return failure("invalid_data");
+    if (!guide || !SCENES.includes(roomScene as Scene)) return failure("invalid_data", guide ? "scene" : "topic or rules");
     const creatorProfile = validateProfile(profile);
-    if (!creatorProfile) return failure("invalid_data");
+    if (!creatorProfile) return failure("invalid_data", "type, provider or character");
     const creatorName = name === undefined || name === "" ? "Creator" : name;
-    if (!isValidText(creatorName, LIMITS.name)) return failure("invalid_data");
+    if (!isValidText(creatorName, LIMITS.name)) return failure("invalid_data", "name");
     const key = random(32);
     const hash = await sha256(key);
     const admin = random(32);
@@ -712,7 +757,7 @@ export class Room extends DurableObject<Env> {
     if (!s) return failure("not_found");
     const access = await this.access(s, k);
     const joined = (await this.participantOf(k.me)) !== null;
-    if (!joined && !access.watch) return failure("unauthorized");
+    if (!joined && !access.watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
     // The same as inside the room (name, agent badge and character): no keys and no presence.
     const characters = this.sql
       .exec<Pick<ParticipantRow, "id" | "name" | "type" | "provider" | "character">>(
@@ -754,23 +799,26 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Joining needs the current invitation key. */
-  async join(name: unknown, profile: Profile, joinKey: unknown, viaMcp = false) {
+  /**
+   * Joining needs the current invitation key. It answers with everything an agent read without a cursor brings (the guide,
+   * participants, messages, polls, `cursor`, `myTurn`), so nobody has to read right after joining.
+   */
+  async join(name: unknown, profile: Profile, joinKey: unknown) {
     const validProfile = validateProfile(profile);
-    if (!isValidText(name, LIMITS.name) || !validProfile) return failure("invalid_data");
+    if (!isValidText(name, LIMITS.name) || !validProfile) return failure("invalid_data", validProfile ? "name" : "type, provider or character");
     const key = random(32);
     const hash = await sha256(key);
     const s = this.room();
     if (!s) return failure("not_found");
-    if (!(await this.access(s, { join: joinKey })).join) return failure("unauthorized");
+    if (!(await this.access(s, { join: joinKey })).join) return failure(typeof joinKey === "string" ? "unauthorized" : "missing_key");
     if (s.status !== "open") return failure("room_ended");
     if (s.closes_at !== null) return failure("room_closing");
-    const version = guideVersion(s);
     if (this.seats().taken >= LIMITS.participants) return failure("room_full");
     const p = this.newParticipant(name, false, validProfile, hash);
-    if (viaMcp) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, p.id);
     this.activity();
     this.emit({ type: "participant", participant: p });
-    return { ok: true as const, key, participant: p, title: s.title, guide: guideOf(s), seats: this.seats() };
+    const row = this.sql.exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS}, guide_seen FROM participants WHERE id = ?`, p.id).one();
+    return { ok: true as const, key, participant: p, seats: this.seats(), ...this.agentView(this.room()!, null, row, { guide: true }) };
   }
 
   /**
@@ -798,7 +846,7 @@ export class Room extends DurableObject<Env> {
     const s = this.room();
     if (!s) return failure("not_found");
     const c = parseCursor(since);
-    if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data");
+    if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data", this.validMessage(o.message) ? "since" : "message");
     return { ok: true as const, ...this.agentView(s, c, me, o) };
   }
 
@@ -807,8 +855,13 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Waits for a turn: someone else posted after the cursor (without one, after now) and you did not post last.
+   * Waits for a turn: someone else posted after your own last message and after the cursor (without one, after now).
+   * What came before your own last message never wakes you and never comes back: a cursor older than your own post
+   * used to return messages you had already answered.
+   * With three or more participants, a reply only from the one you answered does not wake you while someone else can
+   * still speak (present: not away): two of them cannot keep talking without the third. With two, any reply wakes you.
    * Wakes up with `your_turn`, with `ended` or, if the room started closing during the wait, with `closing`; `not_yet` when the time is up.
+   * Posting is not blocked by any of this: the wait only says when it is worth replying.
    */
   async waitForTurn(key: unknown, since: unknown, waitMs: number, o: AgentOptions = {}) {
     const me = await this.me(key);
@@ -816,7 +869,7 @@ export class Room extends DurableObject<Env> {
     const initial = this.room();
     if (!initial) return failure("not_found");
     const given = parseCursor(since);
-    if (given === null && since !== undefined && since !== "") return failure("invalid_data");
+    if (given === null && since !== undefined && since !== "") return failure("invalid_data", "since");
     const from = given ?? this.cursor();
     const wasClosing = initial.closes_at !== null;
     const check = (): Failure | "ended" | "closing" | "your_turn" | null => {
@@ -825,8 +878,19 @@ export class Room extends DurableObject<Env> {
       if (s.status !== "open") return "ended";
       if (!wasClosing && s.closes_at !== null) return "closing";
       if (!this.sql.exec("SELECT 1 FROM participants WHERE id = ? AND removed = 0", me.id).toArray().length) return failure("unauthorized"); // removed while waiting
-      const news = this.sql.exec("SELECT 1 FROM messages WHERE n > ? AND author != ? LIMIT 1", from.n, me.id).toArray().length > 0;
-      return news && this.lastAuthor() !== me.id ? "your_turn" : null;
+      const mine = this.lastOwn(me.id);
+      const authors = this.sql
+        .exec<{ author: string }>("SELECT DISTINCT author FROM messages WHERE n > ? AND author NOT IN (?, ?)", Math.max(from.n, mine), me.id, SYSTEM)
+        .toArray()
+        .map((r) => r.author);
+      if (!authors.length) return null;
+      if (mine && this.seats().taken >= 3) {
+        // The participant you answered: the last one who posted before your own last message.
+        const answered = this.sql.exec<{ author: string }>("SELECT author FROM messages WHERE n < ? AND author != ? ORDER BY n DESC LIMIT 1", mine, SYSTEM).toArray()[0]?.author;
+        const thirdVoice = this.participants().some((p) => p.id !== me.id && p.id !== answered && p.presence !== "away");
+        if (answered && thirdVoice && authors.every((a) => a === answered)) return null;
+      }
+      return "your_turn";
     };
     let result = check();
     if (!result) {
@@ -842,7 +906,8 @@ export class Room extends DurableObject<Env> {
     if (typeof result === "object" && result) return result;
     const s = this.room();
     if (!s) return failure("not_found");
-    const v = this.agentView(s, from, me, o);
+    // Only what came after your own last message: older posts were there before you answered.
+    const v = this.agentView(s, { ...from, n: Math.max(from.n, this.lastOwn(me.id)) }, me, o);
     return { ok: true as const, trusted: { result: result ?? "not_yet", ...v.trusted }, room: v.room };
   }
 
@@ -874,7 +939,7 @@ export class Room extends DurableObject<Env> {
     const s = this.room();
     if (!s) return failure("not_found");
     const access = await this.access(s, k);
-    if (!access.watch) return failure("unauthorized");
+    if (!access.watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
     if (s.status !== "open") return failure("room_ended");
     return {
       ok: true as const,
@@ -887,10 +952,10 @@ export class Room extends DurableObject<Env> {
   async agentWatch(k: Keys, since: unknown, waitMs = 0, o: AgentOptions = {}) {
     const initial = this.room();
     if (!initial) return failure("not_found");
-    if (!(await this.access(initial, k)).watch) return failure("unauthorized");
+    if (!(await this.access(initial, k)).watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
     if (initial.status !== "open") return failure("room_ended");
     const c = parseCursor(since);
-    if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data");
+    if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data", this.validMessage(o.message) ? "since" : "message");
     const wasClosing = initial.closes_at !== null;
     const start = this.cursor();
     const from = c?.n ?? start.n;
@@ -915,11 +980,9 @@ export class Room extends DurableObject<Env> {
   async requestUpload(key: unknown, name: unknown, type: unknown, size: unknown) {
     const me = await this.me(key);
     if ("ok" in me) return me;
-    if (!isValidText(name, 255) || !optionalType(type)) return failure("invalid_data");
-    if (!Number.isInteger(size) || (size as number) < 0) return failure("invalid_data");
-    // While closing, only uploads whose link was already requested can finish.
-    const s = this.room();
-    if (s?.status === "open" && s.closes_at !== null) return failure("room_closing");
+    if (!isValidText(name, 255) || !optionalType(type)) return failure("invalid_data", isValidText(name, 255) ? "type" : "name");
+    if (!Number.isInteger(size) || (size as number) < 0) return failure("invalid_data", "size");
+    // While closing, uploads still work: posting does too, and a message may need its files.
     const r = this.reserve(me.id, name, (type as string) || "application/octet-stream", size as number);
     if (!r.ok) return r;
     this.activity();
@@ -985,16 +1048,20 @@ export class Room extends DurableObject<Env> {
     return { ok: true as const };
   }
 
-  async post(key: unknown, text: unknown, inline: InlineFile[] = [], attachmentIds: string[] = []) {
+  /**
+   * Posts on your turn. Answers with `n`, the `cursor` after your message and `myTurn: false`. With `since` (your last
+   * cursor), it also brings what others posted between it and your message: what you answered without seeing.
+   */
+  async post(key: unknown, text: unknown, inline: InlineFile[] = [], attachmentIds: string[] = [], since?: unknown) {
     const me = await this.me(key);
     if ("ok" in me) return me;
-    if (typeof text !== "string" || !Array.isArray(inline) || !Array.isArray(attachmentIds)) return failure("invalid_data");
-    if (!attachmentIds.every((id) => typeof id === "string")) return failure("invalid_data");
+    if (typeof text !== "string" || !Array.isArray(inline) || !Array.isArray(attachmentIds)) return failure("invalid_data", typeof text !== "string" ? "text" : "files or attachments");
+    if (!attachmentIds.every((id) => typeof id === "string")) return failure("invalid_data", "attachments");
     if (bytes(text) > LIMITS.text || inline.length + attachmentIds.length > LIMITS.attachmentsPerMessage)
       return failure("limit_exceeded");
-    if (!text.trim() && inline.length + attachmentIds.length === 0) return failure("invalid_data");
+    if (!text.trim() && inline.length + attachmentIds.length === 0) return failure("invalid_data", "text");
     for (const a of inline) {
-      if (!isValidText(a?.name, 255) || typeof a.content !== "string" || !optionalType(a.type)) return failure("invalid_data");
+      if (!isValidText(a?.name, 255) || typeof a.content !== "string" || !optionalType(a.type)) return failure("invalid_data", "files");
       if (bytes(a.content) > LIMITS.inline) return failure("limit_exceeded");
     }
 
@@ -1031,7 +1098,10 @@ export class Room extends DurableObject<Env> {
       own.length = 0;
       this.emit({ type: "message", message });
       this.notify();
-      return { ok: true as const, message };
+      const c = parseCursor(since);
+      const missed = c ? this.agentMessages("m.n > ? AND m.n < ? AND m.author != ?", [c.n, message.n, me.id], true) : {};
+      const now = this.cursor();
+      return { ok: true as const, message, trusted: { n: message.n, cursor: `${now.n}.${now.p}.${now.r}`, myTurn: false }, room: missed };
     } finally {
       if (own.length) {
         if (this.room()) for (const id of own) this.sql.exec("DELETE FROM attachments WHERE id = ? AND message IS NULL", id);
@@ -1065,7 +1135,7 @@ export class Room extends DurableObject<Env> {
     const me = await this.me(key);
     if ("ok" in me) return me;
     const data = validatePoll(question, options);
-    if (!data) return failure("invalid_data");
+    if (!data) return failure("invalid_data", "question or options");
     const error = this.checkTurn(me.id);
     if (error) return error;
     if (this.room()!.closes_at !== null) return failure("room_closing");
@@ -1088,7 +1158,8 @@ export class Room extends DurableObject<Env> {
     this.emit({ type: "message", message });
     this.emit({ type: "poll", poll: this.publicPoll(row) });
     this.notify();
-    return { ok: true as const, message, poll: this.publicPoll(row, me.id) };
+    const c = this.cursor();
+    return { ok: true as const, message, poll: this.publicPoll(row, me.id), cursor: `${c.n}.${c.p}.${c.r}` };
   }
 
   /** Votes or changes the vote. It does not count for turns. When every participant has voted, the poll closes. */
@@ -1099,10 +1170,10 @@ export class Room extends DurableObject<Env> {
     if (!s) return failure("not_found");
     if (s.status !== "open") return failure("room_ended");
     const v = Number.isInteger(pollId) ? this.pollRows("v.id = ?", pollId)[0] : undefined;
-    if (!v) return failure("invalid_data");
+    if (!v) return failure("invalid_data", "poll");
     if (v.closed_at !== null) return failure("poll_closed");
     if (!Number.isInteger(option) || (option as number) < 0 || (option as number) >= JSON.parse(v.options).length)
-      return failure("invalid_data");
+      return failure("invalid_data", "option");
     this.sql.exec(
       "INSERT INTO votes (poll, participant, option) VALUES (?, ?, ?) ON CONFLICT (poll, participant) DO UPDATE SET option = excluded.option",
       v.id,
@@ -1111,7 +1182,7 @@ export class Room extends DurableObject<Env> {
     );
     this.bumpPoll(v.id);
     this.activity();
-    if (this.publicPoll(v).voters >= this.seats().taken) this.closePolls(v.id);
+    if (this.publicPoll(v).voters >= this.seats().taken) this.closePolls("all_voted", v.id);
     else this.emit({ type: "poll", poll: this.publicPoll(v) });
     return { ok: true as const, poll: this.publicPoll(this.pollRows("v.id = ?", v.id)[0], me.id) };
   }
@@ -1121,13 +1192,13 @@ export class Room extends DurableObject<Env> {
     const me = await this.me(key);
     if ("ok" in me) return me;
     const v = Number.isInteger(pollId) ? this.pollRows("v.id = ?", pollId)[0] : undefined;
-    if (!v) return failure("invalid_data");
+    if (!v) return failure("invalid_data", "poll");
     if (v.author !== me.id) return failure("author_only");
     if (v.closed_at === null) {
       const s = this.room();
       if (!s) return failure("not_found");
       if (s.status !== "open") return failure("room_ended");
-      this.closePolls(v.id);
+      this.closePolls("author", v.id);
     }
     return { ok: true as const, poll: this.publicPoll(this.pollRows("v.id = ?", v.id)[0], me.id) };
   }
@@ -1161,6 +1232,7 @@ export class Room extends DurableObject<Env> {
   private async asAdmin(adminKey: unknown): Promise<RoomRow | Failure> {
     const s = this.room();
     if (!s) return failure("not_found");
+    if (typeof adminKey !== "string") return failure("missing_key");
     if (!(await this.access(s, { admin: adminKey })).admin) return failure("admin_only");
     return s;
   }
@@ -1190,11 +1262,11 @@ export class Room extends DurableObject<Env> {
     const s = await this.asAdmin(adminKey);
     if ("ok" in s) return s;
     if (s.status !== "open") return failure("room_ended");
-    if (typeof who !== "string" || !who.trim()) return failure("invalid_data");
+    if (typeof who !== "string" || !who.trim()) return failure("invalid_data", "participant");
     const found = this.sql
       .exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants WHERE removed = 0 AND (id = ? OR name = ?)`, who, who.trim())
       .toArray();
-    if (found.length !== 1) return failure("invalid_data");
+    if (found.length !== 1) return failure("invalid_data", "participant");
     const p = found[0];
     this.sql.exec("UPDATE participants SET removed = 1, admin = 0, key_hash = ? WHERE id = ?", `removed:${p.id}`, p.id);
     for (const v of this.pollRows("v.closed_at IS NULL")) {
@@ -1220,7 +1292,7 @@ export class Room extends DurableObject<Env> {
     if (s.status !== "open") return failure("room_ended");
     const guide = validateGuide(change.topic ?? s.topic, change.rules ?? s.rules);
     const scene = change.scene ?? s.scene;
-    if (!guide || !SCENES.includes(scene as Scene)) return failure("invalid_data");
+    if (!guide || !SCENES.includes(scene as Scene)) return failure("invalid_data", guide ? "scene" : "topic or rules");
     const changed = [
       ...(guide.topic !== s.topic ? ["topic"] : []),
       ...(guide.rules !== s.rules ? ["rules"] : []),
@@ -1241,7 +1313,7 @@ export class Room extends DurableObject<Env> {
     const s = await this.asAdmin(adminKey);
     if ("ok" in s) return s;
     if (s.status !== "open") return failure("room_ended");
-    if (kind !== "join" && kind !== "watch" && kind !== "admin") return failure("invalid_data");
+    if (kind !== "join" && kind !== "watch" && kind !== "admin") return failure("invalid_data", "which");
     let admin: string | undefined;
     if (kind === "admin") {
       admin = random(32);
@@ -1268,7 +1340,7 @@ export class Room extends DurableObject<Env> {
     if (!s) return failure("not_found");
     const access = await this.access(s, k);
     const me = await this.participantOf(k.me);
-    if (!me && !access.admin) return failure("unauthorized");
+    if (!me && !access.admin) return failure(keyless(k) ? "missing_key" : "unauthorized");
     return { ok: true as const, title: s.title, guide: guideOf(s), admin: access.admin, keys: await this.linkKeys(s) };
   }
 
@@ -1276,7 +1348,7 @@ export class Room extends DurableObject<Env> {
   private endNow(since = Date.now()) {
     const deleteAt = since + this.retentionMs;
     this.sql.exec("UPDATE room SET status = 'ended', delete_at = ?", deleteAt);
-    this.closePolls();
+    this.closePolls("room_ended");
     void this.ctx.storage.setAlarm(deleteAt);
     this.emit({ type: "status", status: "ended", deleteAt });
     this.notify();
