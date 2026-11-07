@@ -67,7 +67,10 @@ export default {
     torso: { parent: null, on: [0, 0.02, 0] },
     head: { parent: 'torso', on: [0, 0.05, 0] },
     // The toast pops straight up when talking: the jaw translates, it does not rotate.
-    jaw: { parent: 'head', on: [0, 0.455, 0], follow: { channel: 'mouth', moves: [0, 0.2, 0] } },
+    jaw: { parent: 'head', on: [0, 0.455, 0], follow: { channel: 'mouth', moves: [0, 0.26, 0] } },
+    // The beret jumps a little with the toast: on the jaw it rose as much and covered it, and the toast never showed (the sheet
+    // has it high above the beret).
+    beret: { parent: 'head', on: [0, 0.655, 0], follow: { channel: 'mouth', moves: [0, 0.05, 0] } },
     armL: { parent: 'head', on: [0.272, 0.2, 0.05], mirror: true },
     forearmL: { parent: 'armL', on: [0.3, 0.1, 0.15], mirror: true },
     handL: { parent: 'forearmL', on: [0.17, 0.07, 0.26], mirror: true },
@@ -81,9 +84,9 @@ export default {
     { on: 'head', shape: { type: 'box', t: [0.012, 0.2, 0.026], radio: 0 }, pos: [0.281, 0.31, -0.05], color: SLOT, outline: 0 },
     { on: 'head', shape: { type: 'box', t: [0.05, 0.026, 0.07], radio: 0.008 }, pos: [0.298, 0.37, -0.05], color: '#55575e', outline: 0.6 },
 
-    // A tilted black beret, with its stalk. It goes with the toast: when the toast pops it lifts the beret instead of going through it.
-    { on: 'jaw', shape: { type: 'ellipsoid', r: [0.2, 0.065, 0.18] }, pos: [0.02, 0.655, -0.04], rot: [-8, 0, -8], color: BLACK },
-    { on: 'jaw', shape: { type: 'capsule', from: [0.03, 0.715, -0.05], a: [0.04, 0.75, -0.06], r: 0.014 }, color: BLACK, outline: 0.6 },
+    // A tilted black beret, with its stalk.
+    { on: 'beret', shape: { type: 'ellipsoid', r: [0.2, 0.065, 0.18] }, pos: [0.02, 0.655, -0.04], rot: [-8, 0, -8], color: BLACK },
+    { on: 'beret', shape: { type: 'capsule', from: [0.03, 0.715, -0.05], a: [0.04, 0.75, -0.06], r: 0.014 }, color: BLACK, outline: 0.6 },
 
     // The two slices of toast, peeking out of the slot.
     toast(0.072, -8), toast(-0.072, 8),

@@ -2,12 +2,13 @@
 //   /audit3d.html?id=<id>        front, 3/4 and profile (both sides) seated, talking, drinking, eating, on the phone and walking,
 //                                a row at room size (240p) and the original illustration beside it. Still frame.
 //   /audit3d.html?id=<id>&talk   the five ways of talking (`style` in animation.ts), one per row.
+//   /audit3d.html?id=<id>&items  actions with the bigger hand items: laptop, guitar, golf club, plush, book.
 //   /audit3d.html?jumps[=ids]    runs a scripted day for each character at 60 fps (actions, a change mid-action, talking,
 //                                getting up, walking, coming back, sitting) and lists the frames where a bone jumps.
 import * as THREE from 'three';
 import { createCharacter3D, withFile, pinOutline, type Character3D, type Status } from './characters3d/index';
 import type { Animator } from './characters3d/animation';
-import type { Item, Seated } from './characters3d/actions';
+import type { Action, Item } from './characters3d/actions';
 import type { Place } from './rooms';
 
 const q = new URLSearchParams(location.search);
@@ -21,8 +22,9 @@ else await sheet(q.get('id') ?? withFile()[0]);
 Object.assign(window, { __ready: true });
 
 async function sheet(id: string) {
-  type Row = { name: string; status: Status; act?: [Seated, number, Item]; walk?: boolean; style?: number };
-  const ROWS: Row[] = q.has('talk') ? [0, 1, 2, 3, 4].map(style => ({ name: `talk ${style}`, status: 'talk', style })) : [
+  type Row = { name: string; status: Status; act?: [Action, number, Item]; walk?: boolean; style?: number };
+  const ROWS: Row[] = q.has('items') ? ([['type', 'cup'], ['guitar', 'cup'], ['golf', 'cup'], ['hug', 'plush'], ['read', 'cup']] as [Action, Item][]).map(([a, o]) => ({ name: a, status: 'idle', act: [a, 1.5, o] }))
+    : q.has('talk') ? [0, 1, 2, 3, 4].map(style => ({ name: `talk ${style}`, status: 'talk', style })) : [
     { name: 'idle', status: 'idle' }, { name: 'talk', status: 'talk' },
     { name: 'drink', status: 'idle', act: ['drink', 1.35, 'tumbler'] }, { name: 'eat', status: 'idle', act: ['eat', 0.68, 'cup'] },
     { name: 'phone', status: 'idle', act: ['phone', 3, 'cup'] }, { name: 'walk', status: 'idle', walk: true },

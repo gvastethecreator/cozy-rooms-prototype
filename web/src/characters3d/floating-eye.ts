@@ -89,6 +89,8 @@ export default {
   family: 'ball',
   char: {
     maxRotation: 0.9, rhythm: 1.3, breathe: 0.016, hands: 'hand',
+    // Short arms: the glass and the cookie at the fingertips, toward the mouth; in the fist they stayed at the collar.
+    grip: [0, 0.02, 0.07],
     listen: { lean: 0.06, eyelid: 0.45, brow: 0 },
     rest: { eyelid: 0.05, brow: 0 },
     // Looks everywhere very fast, with the whole body behind the iris.

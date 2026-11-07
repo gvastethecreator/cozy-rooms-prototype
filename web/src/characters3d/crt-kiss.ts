@@ -85,7 +85,7 @@ function screen(g: CanvasRenderingContext2D, w: number, h: number, e: Expression
   g.lineCap = 'round'; g.strokeStyle = g.fillStyle = INK;
   // Happy: the dots as «^ ^» and pink cheeks; surprised, big dots.
   const cheerful = mood(e, 'cheerful'), surprise = mood(e, 'surprise');
-  const ox = w * 0.115, oy = h * 0.3, r = w * 0.038 * (1 + 0.35 * surprise), mx = e.gaze * r * 0.8;
+  const ox = w * 0.12, oy = h * 0.3, r = w * 0.048 * (1 + 0.35 * surprise), mx = e.gaze * r * 0.8;
   if (cheerful > 0.05 && !asleep) {
     g.fillStyle = 'rgba(255,120,150,' + (0.55 * cheerful).toFixed(2) + ')';
     for (const l of [-1, 1]) { g.beginPath(); g.ellipse(w / 2 + l * ox * 1.45, oy + r * 2.2, r * 1.3, r * 0.75, 0, 0, Math.PI * 2); g.fill(); }
@@ -97,7 +97,9 @@ function screen(g: CanvasRenderingContext2D, w: number, h: number, e: Expression
     if (asleep || e.eyelid * (1 - surprise) > 0.85 || kiss) { g.arc(cx, oy - r * 0.5, r * 1.1, 0.2, Math.PI - 0.2); g.stroke(); continue; }
     const p = Math.min(0.7, e.eyelid) * (1 - surprise);
     g.ellipse(cx, oy, r * 0.85, r * 1.05, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx + r * 0.3, oy - r * 0.4, r * 0.3, 0, Math.PI * 2); g.fill();
+    // A thin glow around the dot: dark on the dark screen, it did not read from the room.
+    g.save(); g.strokeStyle = '#a9b8c8'; g.lineWidth = w * 0.012; g.stroke(); g.restore();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(cx + r * 0.3, oy - r * 0.4, r * 0.34, 0, Math.PI * 2); g.fill();
     if (p > 0.15) {
       // Straight eyelid, the color of the screen, with its line: the «uh-huh» look from the sheet.
       const edge = oy - r * 1.05 + 2 * r * 1.05 * p;

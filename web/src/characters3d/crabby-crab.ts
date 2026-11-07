@@ -79,9 +79,10 @@ export default {
   family: 'crab', temperament: 'dry',
   char: {
     maxRotation: 0.8, rhythm: 1.5, breathe: 0.015, hands: 'none',
-    // The glass or the cookie, at the tip of the claw, in front: in the hand they ended up inside the claw.
-    grip: [0, 0, 0.14],
-    sip: [-0.07, 0.04, 0.03],
+    // The glass or the cookie under the claw, in front (in the hand they ended up inside it); it brings them from the side and
+    // in front, so the claw stays beside the mouth instead of crossing the chest.
+    grip: [0.03, -0.06, 0.1],
+    sip: [-0.13, -0.02, 0.12],
     listen: { lean: 0.06, eyelid: 0.45, brow: 0.2 },
     rest: { eyelid: 0.18, brow: -0.3 },
     // When talking, the raised claws go up and down out of step, like someone arguing (it has no hands on the knees).

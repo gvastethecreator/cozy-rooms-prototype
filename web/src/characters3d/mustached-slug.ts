@@ -65,6 +65,8 @@ export default {
   walks: 'slide', // standing, it rests on the floor and moves like a slug
   char: {
     maxRotation: 0.8, rhythm: 1.2, breathe: 0.02, hands: 'hand', opening: 0.36,
+    // The glass and the cookie in front of the mustache, a little low: it sticks out so far that it covered them.
+    sip: [0, -0.03, 0.07],
     listen: { lean: 0.08, eyelid: 0.55, brow: 0 },
     rest: { eyelid: 0.3, brow: 0 },
     // Strokes its mustache proudly: puffs out its chest, lifts its head, narrows its eyes and the mustache bounces.

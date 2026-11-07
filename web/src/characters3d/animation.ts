@@ -339,6 +339,21 @@ function gesture(g: Gesture, u: number, p: Channels, d: Description) {
 /** The hanging arm comes from the template: computed once per character. */
 const HANG = new WeakMap<Template, { arm: number; raise: number; elbow: number; wrist: number }[]>();
 
+/**
+ * `a` toward `b` by `t`, along the arc that `b`'s sign gives, without three's shortcut: when the pose and the target are
+ * almost opposite, the shortcut changes side from one frame to the next and the arm turns over (Clanky stretching).
+ */
+function slerpFixed(a: THREE.Quaternion, b: THREE.Quaternion, t: number) {
+  const c = THREE.MathUtils.clamp(a.dot(b), -1, 1), th = Math.acos(c), sn = Math.sin(th);
+  const [ka, kb] = sn < 1e-4 ? [1 - t, t] : [Math.sin((1 - t) * th) / sn, Math.sin(t * th) / sn];
+  return a.set(a.x * ka + b.x * kb, a.y * ka + b.y * kb, a.z * ka + b.z * kb, a.w * ka + b.w * kb).normalize();
+}
+/** The target keeps last frame's sign (the same rotation): only the pose decides the arc when the reach starts. */
+function keepSign(q: THREE.Quaternion, previous: THREE.Quaternion | null, pose: THREE.Quaternion) {
+  if (q.dot(previous ?? pose) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+  return q;
+}
+
 const T = {
   q: new THREE.Quaternion(), qi: new THREE.Quaternion(), r: new THREE.Vector3(), dir: new THREE.Vector3(), e: new THREE.Quaternion(),
   s: new THREE.Vector3(), p: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3(), e1: new THREE.Vector3(),
@@ -392,7 +407,7 @@ export class Animator {
    */
   stepAside: ((hand: THREE.Bone) => { point: THREE.Vector3; weight: number } | null) | null = null;
   /** The applied reach, with a smoothed weight: if it is cut suddenly (it goes back, stands up), the hand comes down without jumping. */
-  private reachDone = { point: new THREE.Vector3(), weight: 0, from: null as THREE.Vector3 | null, sliding: false, speed: 0 };
+  private reachDone = { point: new THREE.Vector3(), weight: 0, from: null as THREE.Vector3 | null, sliding: false, speed: 0, signs: [new THREE.Quaternion(), new THREE.Quaternion()], signed: false };
   /**
    * Clock of the chains (tails, wings, cables): it runs faster while talking. Integrated, not `t × pace`: changing the pace
    * with a big `t` jumped the wave's phase in one frame.
@@ -705,6 +720,7 @@ export class Animator {
       const k = 14, st = Math.min(rest, 1 / 120);
       h.speed += ((asks - h.weight) * k * k - 2 * k * h.speed) * st; h.weight = Math.max(asks, h.weight + h.speed * st);
     }
+    if (h.weight <= 0.001) h.signed = false;
     if (!b || !a || !m || !b.parent || (!x && h.weight <= 0.001)) return;
     b.parent.updateWorldMatrix(true, false);
     const goal = b.parent.worldToLocal(T.r.copy(h.point)), l1 = a.position.length(), l2 = m.position.length();
@@ -718,9 +734,14 @@ export class Animator {
     pole.addScaledVector(D, -pole.dot(D)).normalize();
     const arm = T.u.copy(D).multiplyScalar(cos).addScaledVector(pole, Math.sqrt(1 - cos * cos));
     const forearm = T.f.copy(b.position).addScaledVector(arm, l1).sub(goal).negate().normalize();
-    b.quaternion.slerp(T.q.setFromUnitVectors(T.e1.copy(a.position).normalize(), arm), h.weight);
+    const qa = keepSign(T.q.setFromUnitVectors(T.e1.copy(a.position).normalize(), arm), h.signed ? h.signs[0] : null, b.quaternion);
+    h.signs[0].copy(qa);
+    slerpFixed(b.quaternion, qa, h.weight);
     forearm.applyQuaternion(T.qi.copy(b.quaternion).invert());
-    a.quaternion.slerp(T.q.setFromUnitVectors(T.e1.copy(m.position).normalize(), forearm), h.weight);
+    const qf = keepSign(T.q.setFromUnitVectors(T.e1.copy(m.position).normalize(), forearm), h.signed ? h.signs[1] : null, a.quaternion);
+    h.signs[1].copy(qf);
+    h.signed = true;
+    slerpFixed(a.quaternion, qf, h.weight);
   }
 
   /** Secondary motion: each bone in the chain bends a little more than the previous one. */
