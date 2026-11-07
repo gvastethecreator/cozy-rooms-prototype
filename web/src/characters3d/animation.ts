@@ -120,8 +120,11 @@ const FAMILIES: Record<Family, Body> = {
   },
   ball: {
     pose(status, t, p, phase) {
-      if (status === 'talk') { p.rise += 0.012 * Math.abs(Math.sin(t * 5.2)); p.lean += Math.sin(t * 2.6) * 0.07; p.side += Math.sin(t * 2.6 + 0.6) * 0.03; }
-      else if (status === 'listen') p.lean *= 1.5;
+      if (status === 'talk') {
+        p.rise += 0.012 * Math.abs(Math.sin(t * 5.2)); p.lean += Math.sin(t * 2.6) * 0.07; p.side += Math.sin(t * 2.6 + 0.6) * 0.03;
+        // The head is as wide as the body: a hand that gestures goes out past it, or it covers the mouth.
+        for (const b of p.arm) if (b.raise > 0.3) { b.raise += 0.45; b.forward *= 0.55; b.elbow *= 0.6; }
+      } else if (status === 'listen') p.lean *= 1.5;
       else if (status === 'away') { p.nod += 0.14; p.rise -= 0.01; }
       else p.lean += Math.sin(t * 0.5 + phase) * 0.025;
     },
@@ -250,21 +253,21 @@ function base(status: Status, t: number, d: Description, seed: number, style: nu
     } else if (c.hands === 'hand') {
       if (style === 1) {
         // Beats the rhythm: the hand comes down short on each accent, like someone tapping the table.
-        p.arm[1] = { raise: 0.55, forward: 0.85 + 0.1 * Math.sin(t * 1.3), elbow: 1.25 + 0.35 * accent, wrist: -0.25 * accent };
+        p.arm[1] = { raise: 0.7, forward: 0.8 + 0.1 * Math.sin(t * 1.3), elbow: 0.95 + 0.35 * accent, wrist: -0.25 * accent };
       } else if (style === 2) {
         // Both hands open forward, opening and closing.
         for (const i of [0, 1] as const) p.arm[i] = { raise: 0.45 + 0.2 * Math.sin(t * 1.6 + i * Math.PI), forward: 0.75 + 0.12 * Math.sin(t * 2.1), elbow: 1.1 + 0.2 * Math.sin(t * 2.7 + i), wrist: 0.25 * Math.sin(t * 1.6 + i * Math.PI) };
       } else if (style === 3) {
         // Tells something: the hand up high, slowly going back and forth.
-        p.arm[1] = { raise: 0.95 + 0.1 * Math.sin(t * 0.9), forward: 1.0 + 0.15 * Math.sin(t * 0.7), elbow: 1.75 + 0.2 * Math.sin(t * 1.4), wrist: 0.35 * Math.sin(t * 1.2) };
+        p.arm[1] = { raise: 1.25 + 0.1 * Math.sin(t * 0.9), forward: 0.75 + 0.15 * Math.sin(t * 0.7), elbow: 1.2 + 0.2 * Math.sin(t * 1.4), wrist: 0.35 * Math.sin(t * 1.2) };
         p.arm[0].forward = 0.05 * Math.sin(t * 1.3);
       } else if (style === 4) {
         // Points at the one it talks to (the arm points where it looks, see `aim`) and marks the accents with the hand.
         p.arm[1] = { raise: 0.3 + 0.05 * Math.sin(t * 1.2), forward: 1.3 + 0.08 * Math.sin(t * 0.8) - 0.12 * accent, elbow: 0.4 + 0.3 * accent, wrist: -0.15 };
         p.tilt += 0.04;
       } else {
-        // One open hand following the phrase, as in the sheet; the other stays on the knee.
-        p.arm[1] = { raise: 0.8 + 0.15 * Math.sin(t * 1.7), forward: 0.7 + 0.2 * Math.sin(t * 1.1), elbow: 1.5 + 0.25 * Math.sin(t * 2.3), wrist: 0.3 * Math.sin(t * 3.1) };
+        // One open hand following the phrase, out to the side as in the sheets (in front, it covered the mouth).
+        p.arm[1] = { raise: 1.1 + 0.15 * Math.sin(t * 1.7), forward: 0.5 + 0.2 * Math.sin(t * 1.1), elbow: 1.0 + 0.25 * Math.sin(t * 2.3), wrist: 0.3 * Math.sin(t * 3.1) };
         p.arm[0].forward = 0.08 * Math.sin(t * 1.9);
       }
       // With arms hanging from the head, the face is at hand height (Clanky, the toaster, the cube):
@@ -389,7 +392,12 @@ export class Animator {
    */
   stepAside: ((hand: THREE.Bone) => { point: THREE.Vector3; weight: number } | null) | null = null;
   /** The applied reach, with a smoothed weight: if it is cut suddenly (it goes back, stands up), the hand comes down without jumping. */
-  private reachDone = { point: new THREE.Vector3(), weight: 0 };
+  private reachDone = { point: new THREE.Vector3(), weight: 0, from: null as THREE.Vector3 | null, sliding: false, speed: 0 };
+  /**
+   * Clock of the chains (tails, wings, cables): it runs faster while talking. Integrated, not `t × pace`: changing the pace
+   * with a big `t` jumped the wave's phase in one frame.
+   */
+  private chainClock = { t: 0, pace: 1 };
   /** This frame's arms, smoothed: an action that starts or is cut (standing, hanging or not) does not jump. */
   private arms: [Side, Side] = [side(), side()];
   /** Rest position of the loose bones (no parent), to raise the whole body (`rise`). */
@@ -683,8 +691,20 @@ export class Animator {
     // Without another reach, the hand does not cross the face (see `stepAside`): checked with the pose already set.
     if ((!x || x.weight <= 0.001) && this.stepAside && m && b?.parent) { b.parent.updateWorldMatrix(true, false); b.updateWorldMatrix(false, true); x = this.stepAside(m) ?? x; }
     const asks = x ? x.weight : 0;
-    if (x) h.point.copy(x.point);
-    h.weight = asks >= h.weight || dt <= 0 ? asks : h.weight + (asks - h.weight) * Math.min(1, dt * 12); // dt 0: reduced motion
+    // The point follows whoever asks; if another one takes over with the hand still held (the mouth after stepping aside from
+    // the face, another action), it slides there until it catches up: copying it jumped.
+    if (x) {
+      if (x.point !== h.from && h.weight > 0.001 && dt > 0) h.sliding = true;
+      h.from = x.point;
+      if (h.sliding) { h.point.lerp(x.point, Math.min(1, dt * 12)); h.sliding = h.point.distanceToSquared(x.point) > 1e-6; }
+      else h.point.copy(x.point);
+    }
+    // It falls with a critically damped spring (~0.3 s), from rest: a fall at full speed from the first frame was a jolt.
+    if (asks >= h.weight || dt <= 0) { h.weight = asks; h.speed = 0; } // dt 0: reduced motion
+    else for (let rest = Math.min(dt, 0.1); rest > 1e-6; rest -= 1 / 120) {
+      const k = 14, st = Math.min(rest, 1 / 120);
+      h.speed += ((asks - h.weight) * k * k - 2 * k * h.speed) * st; h.weight = Math.max(asks, h.weight + h.speed * st);
+    }
     if (!b || !a || !m || !b.parent || (!x && h.weight <= 0.001)) return;
     b.parent.updateWorldMatrix(true, false);
     const goal = b.parent.worldToLocal(T.r.copy(h.point)), l1 = a.position.length(), l2 = m.position.length();
@@ -705,7 +725,10 @@ export class Animator {
 
   /** Secondary motion: each bone in the chain bends a little more than the previous one. */
   private chains(p: Channels, status: Status, t: number, dt: number) {
-    const talk = status === 'talk' ? 1.6 : status === 'away' ? 0.4 : 1;
+    const talk = status === 'talk' ? 1.6 : status === 'away' ? 0.4 : 1, clock = this.chainClock;
+    clock.pace += (talk - clock.pace) * Math.min(1, dt * 3);
+    clock.t += dt * clock.pace;
+    const ct = clock.t;
     const push = dt > 0 ? { x: (p.nod + p.tilt - this.previous.nod) / dt, z: (p.lean + p.headRotation + p.turn - this.previous.lean) / dt } : { x: 0, z: 0 };
     this.previous = { nod: p.nod + p.tilt, lean: p.lean + p.headRotation + p.turn };
     this.pl.chains.forEach((c, i) => {
@@ -724,12 +747,12 @@ export class Animator {
         const f = (k + 1) / n;
         let a1 = 0, a2 = 0;
         if (type === 'wave') {
-          a1 = A * f * Math.sin(w * talk * t - k * 0.9 + phase);
-          a2 = A * 0.7 * f * Math.sin(w * 0.8 * talk * t - k * 0.9 + phase + 2);
+          a1 = A * f * Math.sin(w * ct - k * 0.9 + phase);
+          a2 = A * 0.7 * f * Math.sin(w * 0.8 * ct - k * 0.9 + phase + 2);
         } else if (type === 'flap') {
           // Flying (`flutter`) blends with a wide, fast flap: two oscillators, without phase jumps.
           const v = THREE.MathUtils.clamp(p.flutter, 0, 1), flight = Math.max(A * 2, 0.5) * Math.sin(Math.max(w * 2, 17) * t - k * 0.7 + phase);
-          a1 = (k ? 0.45 : 1) * (A * (1 - v) * Math.sin(w * talk * t - k * 0.7 + phase) + v * flight);
+          a1 = (k ? 0.45 : 1) * (A * (1 - v) * Math.sin(w * ct - k * 0.7 + phase) + v * flight);
         } else {
           a1 = r.x * f + A * 0.3 * Math.sin(w * t + phase + k);
           a2 = r.z * f + A * 0.2 * Math.sin(w * 0.7 * t + phase);

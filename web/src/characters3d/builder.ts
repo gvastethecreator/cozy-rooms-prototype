@@ -94,6 +94,11 @@ export type Char = {
    * hand that would hide them: the crab's claw holds them with the tip.
    */
   grip?: V3;
+  /**
+   * Drinking or eating: how far the wrist moves from where it would go at the mouth, in character space (+x its left,
+   * up, forward). For a big hand that would cover the face: the crab brings the claw from the side.
+   */
+  sip?: V3;
 };
 export type Description = {
   size?: number;                          // 1 = TARGET_HEIGHT

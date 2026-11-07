@@ -17,7 +17,7 @@ function face(g: CanvasRenderingContext2D, w: number, h: number, e: Expression) 
   g.strokeStyle = INK; g.lineWidth = w * 0.03; g.lineCap = 'round';
   g.beginPath();
   if (e.mouth > 0.05 && !asleep) {
-    const height = h * (0.08 + e.mouth * 0.14), width = m * 1.5;
+    const height = h * (0.1 + e.mouth * 0.2), width = m * 2.1; // as open as in the sheet: smaller, it did not read in the room
     g.fillStyle = '#5c1222'; g.moveTo(cx - width, by); g.quadraticCurveTo(cx, by - h * 0.03, cx + width, by);
     g.quadraticCurveTo(cx + width, by + height, cx, by + height); g.quadraticCurveTo(cx - width, by + height, cx - width, by); g.fill();
     g.save(); g.clip();

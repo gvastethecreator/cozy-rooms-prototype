@@ -227,6 +227,8 @@ export class Character3D {
   private pointMouth = new THREE.Vector3();
   private aside = new THREE.Vector3();
   private stepAsideWeight = 0;
+  /** When it was last asked (`Animator` does not ask while another reach holds the hand). */
+  private stepAsideT = -Infinity;
   private softAside = new THREE.Vector3();
   /** Where the hand-held item goes from the wrist, in character space (set by `handItems`). */
   private tipLocal = new THREE.Vector3();
@@ -587,22 +589,30 @@ export class Character3D {
     const [bu, bv, bm] = paintedMouth(this.d, this.pl) ?? [0.5, 0.75, 0.15], front = protrude(relief(this.d, this.pl), bu - 0.2, bu + 0.2, bv - 0.25, bv + 0.1);
     const forward = Q.d.set(0, 0, 1).applyQuaternion(this.group.quaternion).setY(0).normalize();
     this.pointMouth.addScaledVector(forward, (THREE.MathUtils.lerp(far[1], near[1], due) + front) * s).y += THREE.MathUtils.lerp(far[0], near[0], due) * s;
+    // Held with the tip of a big hand (`grip`): the item, not the wrist, goes to the mouth. The hand's turn is last frame's.
+    const ag = this.d.char.grip;
+    if (ag) this.pointMouth.sub(Q.o.set(...ag).applyQuaternion(hand.getWorldQuaternion(Q.b)).multiplyScalar(s));
+    const sip = this.d.char.sip;
+    if (sip) this.pointMouth.add(Q.o.set(sip[0], sip[1], sip[2]).applyQuaternion(this.group.quaternion).multiplyScalar(s));
     // Short arm (Pacman): if it does not reach the middle of the mouth, it goes toward the corner on its side, just enough to reach.
     const j = this.model.together, shoulder = j.armR?.getWorldPosition(Q.h), length = ((j.forearmR?.position.length() ?? 0) + hand.position.length()) * s * 0.95;
     if (shoulder && this.pointMouth.distanceTo(shoulder) > length) {
-      const side = Q.o.set(-1, 0, 0).applyQuaternion(this.group.quaternion), max = bm * this.pl.face!.width * s;
-      for (let k = 1; k <= 4 && this.pointMouth.distanceTo(shoulder) > length; k++) this.pointMouth.addScaledVector(side, max / 4);
+      const side = Q.o.set(-1, 0, 0).applyQuaternion(this.group.quaternion), max = bm * (this.pl.face?.width ?? 0) * s;
+      // The smallest shift `d` along `side` that leaves the point at `length` from the shoulder: |P + d·side − S| = length.
+      // Continuous: in steps of a quarter the hand jumped each time it crossed one.
+      const ps = Q.v3.subVectors(this.pointMouth, shoulder), b = ps.dot(side), c = ps.lengthSq() - length * length;
+      this.pointMouth.addScaledVector(side, THREE.MathUtils.clamp(-b - Math.sqrt(Math.max(0, b * b - c)), 0, max)); // the near root: 0 at the edge
     }
     return { point: this.pointMouth, weight };
   }
 
   /**
    * The mouth in the world (see `paintedMouth`); without a painted mouth (a beak or a 3D mouth), low in the face window,
-   * which is on the surface: the jaw stays inside the head. Null without a face.
+   * which is on the surface: the jaw stays inside the head. Without a face, its 3D mouth (the `jaw`, Moklo's lips) or null.
    */
   private mouth(v: THREE.Vector3) {
     const c = this.d.face, pc = this.pl.face;
-    if (!c || !pc) return null;
+    if (!c || !pc) return this.model.together.jaw?.getWorldPosition(v) ?? null;
     const [bu, bv] = paintedMouth(this.d, this.pl) ?? [0.5, 0.75], sk = this.model.mesh.skeleton;
     const i = sk.bones.indexOf(this.model.together[c.on] ?? this.model.together.body);
     return v.set(c.pos[0] + (bu - 0.5) * c.t[0], c.pos[1] + (0.5 - bv) * c.t[1], c.pos[2]).multiplyScalar(pc.width / c.t[0])
@@ -617,6 +627,9 @@ export class Character3D {
    */
   private stepAside(hand: THREE.Bone) {
     const meta = this.stepAsideMeta(hand), dt = this.frameDt;
+    // Not asked last frame (the hand went to the mouth): it starts from zero, or it came in at once with an old weight.
+    if (this.t - this.stepAsideT > 0.1) this.stepAsideWeight = 0;
+    this.stepAsideT = this.t;
     // The weight rises and falls gradually (in ~0.2 s): the arm pose and the reach pose are not the same, and a sudden change jumps.
     this.stepAsideWeight = dt > 0 ? this.stepAsideWeight + THREE.MathUtils.clamp(meta - this.stepAsideWeight, -5 * dt, 5 * dt) : meta;
     if (meta <= 0) hand.getWorldPosition(this.aside); // leaving: toward where the hand already is

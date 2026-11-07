@@ -10,7 +10,7 @@ const ANGER: FaceStyle = {
   skin: GRAY, stroke: 0.04,
   eyes: { x: 0.18, y: 0.44, r: [0.16, 0.18], pupil: 0.46 },
   brows: { y: 0.16, length: 0.3, thickness: 0.09, angle: 0.5 },
-  mouth: { y: 0.8, width: 0.18, smile: -0.7, interior: '#5a1420', tongue: '#e8707e' },
+  mouth: { y: 0.8, width: 0.24, smile: -0.7, interior: '#5a1420', tongue: '#e8707e' },
 };
 // When listening it softens a bit: relaxed brows and a half smile, as in the sheet.
 const CALM: FaceStyle = { ...ANGER, brows: { ...ANGER.brows!, angle: -0.15, thickness: 0.05 }, mouth: { ...ANGER.mouth!, smile: -0.1 } };
