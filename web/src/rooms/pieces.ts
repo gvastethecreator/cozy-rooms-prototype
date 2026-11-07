@@ -1,6 +1,6 @@
 // Pieces shared by several rooms: wall frames, neon signs, screens and organic pieces.
 import * as THREE from 'three';
-import { random, thin, type Kit, type Place } from './common';
+import { random, thin, type Display, type Kit, type Place } from './common';
 
 /** Local frame of a wall: x along the wall, inner face at z = -5, the room toward +z. */
 export const ROTATIONS = { n: 0, e: -Math.PI / 2, s: Math.PI, o: Math.PI / 2 } as const;
@@ -32,6 +32,19 @@ export function sign(k: Kit, parent: THREE.Object3D, text: string, x: number, y:
  * To make it "scroll" without redrawing, `map.offset` moves on a texture with RepeatWrapping.
  */
 export const screen = (map: THREE.Texture) => new THREE.MeshLambertMaterial({ color: '#000000', emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 1 });
+
+/**
+ * The room's display for the last attachment (see `Display`): a `w` × `h` plane at (x, y, z) of `parent`, facing +z.
+ * Color pass only and hidden until there is an attachment: one draw call while it shows, and none when it covers the
+ * room's own image (hidden meanwhile).
+ */
+export function display(k: Kit, parent: THREE.Object3D, w: number, h: number, x: number, y: number, z: number, o: Omit<Display, 'plane' | 'w' | 'h'>, rx = 0) {
+  const plane = k.effect(k.live(new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial(o.glow ? { color: '#000000', emissive: '#ffffff' } : {}))));
+  plane.position.set(x, y, z); plane.rotation.x = rx; plane.visible = false; plane.name = 'display';
+  if (o.covers) k.live(o.covers);
+  parent.add(plane);
+  return k.display = { plane, w, h, ...o };
+}
 
 const material = (k: Kit, c: string | THREE.Material) => typeof c === 'string' ? k.mat(c) : c;
 

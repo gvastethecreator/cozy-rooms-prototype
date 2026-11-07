@@ -8,7 +8,7 @@ import { library } from './library';
 import { greenhouse } from './greenhouse';
 import { arcade } from './arcade';
 
-export type { StandingAction, Interest, Place, Room } from './common';
+export type { StandingAction, Interest, Place, Room, Display } from './common';
 export { EFFECTS_LAYER } from './common';
 
 export const SCENES: Record<Scene, { create: () => Room }> = {

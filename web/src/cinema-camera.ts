@@ -14,7 +14,7 @@
 // with one cylinder per character, only when cutting (and every 0.3 s in the tracking shot).
 import * as THREE from 'three';
 import type { Character3D } from './characters3d';
-import type { Room } from './rooms';
+import type { Display, Room } from './rooms';
 
 export type Subject = { id: string; model: Character3D; talk: boolean };
 /**
@@ -29,9 +29,9 @@ export type Context = { pair: { who: [Character3D, Character3D]; phase: string }
  * the speaker. `shoulder`: the speaker (or chatter) over the other's shoulder. `reaction`: whoever listens or reacts.
  * `listeners`: two who listened together. `two`: a pair (with the game, if they are playing). `group`: the three in a chat.
  * `follow`: whoever is standing, from the front. `detail`: the object someone uses (the TV, the coffee machine).
- * `portrait`: a medium shot of someone seated while nothing happens.
+ * `portrait`: a medium shot of someone seated while nothing happens. `screen`: the room's display when an attachment arrives.
  */
-export type ShotType = 'entry' | 'wide' | 'talk' | 'closeup' | 'shoulder' | 'reaction' | 'listeners' | 'two' | 'group' | 'follow' | 'detail' | 'portrait';
+export type ShotType = 'entry' | 'wide' | 'talk' | 'closeup' | 'shoulder' | 'reaction' | 'listeners' | 'two' | 'group' | 'follow' | 'detail' | 'portrait' | 'screen';
 /** Shots of one person: they have to see the face. */
 const SINGLE_SHOTS: readonly ShotType[] = ['talk', 'closeup', 'shoulder', 'reaction', 'portrait', 'follow'];
 /** Shots of someone talking. */
@@ -81,6 +81,8 @@ const WIDE_GAP = 25;
 const LENGTH = 11;
 /** A cut that is not urgent waits at most this much longer for whoever is in the shot to finish walking. */
 const WAIT = 4;
+/** How long a new attachment waits for its shot (seconds): past that, it is no longer news. */
+const SCREEN_WAIT = 12;
 /**
  * Near plane of the close shots: hides the particles that pass right by the lens. Positions are picked
  * with nothing solid closer than `NEAR + 0.15 m` at the frame edge (see `works`), so it does not cut furniture.
@@ -278,8 +280,13 @@ export class Director {
   spotlight = 6;
   /** The most expensive cut (ms) since it was built: testing positions with rays. For checking. */
   cost = 0;
+  /** The display with a new attachment, waiting for its shot; `since`: when it was first asked for (-1 not yet). */
+  private board: { d: Display; since: number; key: string } | null = null;
   /** Until when (`performance.now()`) the current cut may test takes: 12 ms across all its attempts. */
   private until = Infinity;
+
+  /** A new attachment is on the room's display: a short shot of it once nobody is talking. */
+  showScreen(d: Display) { this.board = { d, since: -1, key: `screen|${Math.round(performance.now())}` }; }
 
   /** Moves `cam` for this frame. `t`: scene seconds; the wall clock picks the idle shots. */
   frame(cam: THREE.PerspectiveCamera, held: Subject[], ctx: Context, t: number, dt: number, moving: boolean) {
@@ -317,7 +324,8 @@ export class Director {
     // Motivated cuts: whoever starts talking or reacts strongly comes in right away. The others wait their time and,
     // if someone in the shot is halfway along a path, until they arrive (unless the shot is exactly following them).
     const startsTalking = !!talk && want.who[0] === talk && p?.who[0] !== talk;
-    const urgent = startsTalking || /^(strong|strong|moment)\|/.test(want.key);
+    // A new attachment on the display is also motivated: it comes right after whoever sent it finishes talking.
+    const urgent = startsTalking || /^(strong|moment|screen)\|/.test(want.key);
     // If everyone in the shot leaves, the shot has nobody left: it does not wait.
     const walking = !!p && p.type !== 'follow' && p.type !== 'wide' && p.type !== 'entry' && p.who.some(m => m.walking) && !p.who.every(m => m.walking);
     const arrived = p?.type === 'follow' && !p.who[0].walking;
@@ -355,6 +363,14 @@ export class Director {
       const against = !!other && u?.type === 'shoulder' && u.who === other && u.other === talk;
       const type: ShotType = other && r < (against ? 0.85 : 0.55) ? 'shoulder' : u?.type === 'closeup' || r < 0.8 ? 'talk' : 'closeup';
       return { type, who: [talk], other, key: `${type}|${talk.id}|${other?.id ?? ''}` };
+    }
+    // A new attachment: once whoever sent it finishes their phrase, the display (it never cuts a speaker: that goes first).
+    // Once its shot is on, it is not asked for again: the next request takes over after the usual 4 s (a new speaker, after 2.5 s).
+    const b = this.board;
+    if (b) {
+      if (b.since < 0) b.since = t;
+      if (p.key === b.key || t - b.since > SCREEN_WAIT) this.board = null;
+      else return { type: 'screen', who: [], other: null, key: b.key };
     }
     // A meeting reaches its big moment (the glasses touching, the shot, the high five, the phone): if the camera
     // is on something else, it cuts to the meeting right before (less than 1.8 s left). Never in the middle of a phrase: this goes
@@ -569,7 +585,7 @@ export class Director {
       take = this.compose(q)!;
     }
     // The dolly and the arc inside the shot also need a clear view at the end; otherwise, neither.
-    const dolly = q.type === 'talk' ? 0.38 : q.type === 'portrait' || q.type === 'reaction' || q.type === 'listeners' || q.type === 'detail' ? 0.08 : 0;
+    const dolly = q.type === 'talk' ? 0.38 : q.type === 'portrait' || q.type === 'reaction' || q.type === 'listeners' || q.type === 'detail' || q.type === 'screen' ? 0.08 : 0;
     const sees = q.who.map(m => face(m));
     const free = !dolly || this.works(take.pos.clone().lerp(take.lookAt, dolly), take.lookAt, take.fov, sees.slice(0, 1), q.who);
     let arc = 0;
@@ -631,6 +647,7 @@ export class Director {
       case 'two': case 'listeners': case 'group': return this.set(q.who, q.item);
       case 'follow': return this.follow(a);
       case 'detail': return this.detail(a, q.item!);
+      case 'screen': return this.board ? this.screen(this.board.d) : null;
     }
   }
 
@@ -995,6 +1012,27 @@ export class Director {
     return this.first(shots);
   }
 
+  /**
+   * The display from the front or up to 35° to a side, slightly from above, at the distance at which it takes 40 % of the
+   * frame. Without positions that lower a wall (whatever hangs on it would hide).
+   */
+  private screen(d: Display): Framing | null {
+    d.plane.updateWorldMatrix(true, false);
+    const c = d.plane.getWorldPosition(new THREE.Vector3()), normal = new THREE.Vector3(0, 0, 1).transformDirection(d.plane.matrixWorld);
+    const out = new THREE.Vector2(normal.x, normal.z).normalize(), fov = 34;
+    const base = Math.max(d.h, d.w / this.appearance) / (0.4 * 2 * Math.tan(rad(fov) / 2));
+    // The center and the four corners (a little inside) in view, and nobody in front covering more than 12 % of the frame.
+    const corners = [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].map(([x, y]) => d.plane.localToWorld(new THREE.Vector3(x * d.w, y * d.h, 0)));
+    const shots: Candidate[] = [];
+    for (const g of [0, 20, -20, 35, -35]) for (const k of [1, 1.25, 0.85]) {
+      const dir = out.clone().rotateAround(ZERO, rad(g)), dist = Math.max(0.9, base * k);
+      const pos = new THREE.Vector3(c.x + dir.x * dist, Math.max(0.6, c.y + 0.12 + dist * 0.08), c.z + dir.y * dist);
+      if (this.room?.walls.some(p => lidWall(p.normal, pos))) continue;
+      shots.push({ pos, lookAt: c.clone(), fov, points: Math.abs(g) + Math.abs(k - 1) * 40, sees: corners, ignore: [], inside: corners, clean: 0.12 });
+    }
+    return this.first(shots);
+  }
+
   /** The room's solid meshes, with the wall they hang from (the ones that go down do not cover). */
   private prepareMeshes() {
     if (this.roomMeshes === this.room) return;
@@ -1146,7 +1184,7 @@ export class Director {
     stamp++; // the characters moved: new boxes for this frame's tests
     // Whatever is framed is followed with the aim (pan); the camera stays where it is, except in the tracking shot.
     const lookAt = V.a;
-    if (p.type === 'wide' || p.type === 'entry' || p.type === 'detail') lookAt.copy(p.lookAt);
+    if (p.type === 'wide' || p.type === 'entry' || p.type === 'detail' || p.type === 'screen') lookAt.copy(p.lookAt);
     else if (p.type === 'follow') {
       lookAt.copy(face(a, V.b)).y -= height(a) * 0.2;
       const fov = this.zoom(a, p.base);
@@ -1175,7 +1213,7 @@ export class Director {
     const stick = age > 0 ? this.stuck(cam, p) : 0;
     p.covered = stick ? p.covered + dt * stick : 0;
     // No face of those in the shot is in the frame (they left, the object was left alone): the shot is empty.
-    if (age > 0 && p.type !== 'wide' && p.type !== 'entry') p.empty = p.who.some(m => { const n = face(m, this.q3).project(cam); return n.z < 1 && Math.abs(n.x) < 1 && Math.abs(n.y) < 1; }) ? 0 : p.empty + dt;
+    if (age > 0 && p.type !== 'wide' && p.type !== 'entry' && p.type !== 'screen') p.empty = p.who.some(m => { const n = face(m, this.q3).project(cam); return n.z < 1 && Math.abs(n.x) < 1 && Math.abs(n.y) < 1; }) ? 0 : p.empty + dt;
     const pos = V.c.copy(p.base);
     if (moving && p.type === 'wide') {
       // A slow drift around the room.

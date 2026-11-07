@@ -8,7 +8,7 @@ import {
   HEIGHT, Kit, Lights, random, puddle, thin, halo, flames, place, rock, particles, fishbowl, clock, texture, steam, window,
   type Room,
 } from './common';
-import { ROTATIONS, detailsInSeats, frameOf, screen } from './pieces';
+import { ROTATIONS, detailsInSeats, frameOf, screen, display } from './pieces';
 
 const WOOD = '#8e5a3a', DARK_WOOD = '#6b3f2c', LIGHT_WOOD = '#b07a4c', CREAM = '#f0d9b5', WINE = '#8f3340', MUSTARD = '#c9932f';
 const GREEN = '#3f6b55', DARK_GREEN = '#2f4a3f', LIGHT_GREEN = '#6c9a72', BLUE = '#46608a', RED = '#c4584f', NIGHT = '#2a1c26';
@@ -301,6 +301,8 @@ export function livingRoom(): Room {
   tvTex.magFilter = tvTex.minFilter = THREE.NearestFilter; tvTex.colorSpace = THREE.SRGBColorSpace; tvTex.generateMipmaps = false;
   const image = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4), screen(tvTex));
   image.position.set(TX - 0.05, 0.8, TZ + 0.217); tv.add(image);
+  // The last attachment goes on the TV, except while two play the console.
+  display(k, tv, 0.5, 0.4, TX - 0.05, 0.8, TZ + 0.219, { glow: true, bg: '#10142c', ink: '#f4f4f4', covers: image, busy: () => console[0].use > 0 });
   const paintTv = (t: number, playing: boolean) => {
     const g = tvCanvas.getContext('2d')!;
     g.fillStyle = '#10142c'; g.fillRect(0, 0, 32, 24);

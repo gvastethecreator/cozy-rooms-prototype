@@ -18,6 +18,9 @@ import {
   type Profile,
   type Provider,
 } from "./common";
+import { roomStats, type Summary } from "./shared";
+import { mentionsOf } from "./mentions";
+import { pushReady, sendPush, validEndpoint, validKeys, type Subscription } from "./push";
 
 const RESERVATION_MS = 15 * 60 * 1000;
 const RETRY_MS = 10 * 60 * 1000;
@@ -42,7 +45,12 @@ type RoomRow = {
   watch_rev: number;
   /** SHA-256 of the admin key; null in rooms created before admin links. */
   admin_hash: string | null;
+  /** JSON `StoredSummary`, or null before anyone wrote one. */
+  summary: string | null;
 };
+/** The summary as stored: who wrote it (participant id, or "" for the admin) and the system line that announced it. */
+type StoredSummary = Summary & { author: string; n: number };
+const summaryOf = (s: Pick<RoomRow, "summary">): StoredSummary | null => (s.summary ? JSON.parse(s.summary) : null);
 type ParticipantRow = {
   id: string;
   name: string;
@@ -144,6 +152,11 @@ export type PublicView = {
   awayTimeout: number;
   /** The viewer holds a valid admin link. */
   admin: boolean;
+  createdAt: number;
+  /** When it ended (the close, or the inactivity end); null while open. */
+  endedAt: number | null;
+  /** The latest summary text, or null. */
+  summary: Summary | null;
   messages: Message[];
   attachments: Attachment[];
   polls: Poll[];
@@ -193,11 +206,17 @@ CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY AUTOINCREMENT, author T
   options TEXT NOT NULL, message INTEGER NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER, rev INTEGER NOT NULL DEFAULT 0, closed_by TEXT);
 CREATE TABLE IF NOT EXISTS votes (poll INTEGER NOT NULL, participant TEXT NOT NULL, option INTEGER NOT NULL,
   PRIMARY KEY (poll, participant));
+CREATE TABLE IF NOT EXISTS push (endpoint TEXT PRIMARY KEY, participant TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  origin TEXT NOT NULL, created_at INTEGER NOT NULL);
 `;
+/** Push subscriptions per participant (browsers or devices); a new one past this drops the oldest. */
+const PUSH_PER_PARTICIPANT = 3;
+/** At most one push per participant in this time, so a burst of mentions is one notification. */
+const PUSH_GAP_MS = 30_000;
 const SCHEMA = `
 CREATE TABLE room (id TEXT PRIMARY KEY, title TEXT NOT NULL, scene TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
   last_activity INTEGER NOT NULL, delete_at INTEGER, topic TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL DEFAULT '', closes_at INTEGER,
-  poll_rev INTEGER NOT NULL DEFAULT 0, join_rev INTEGER NOT NULL DEFAULT 0, watch_rev INTEGER NOT NULL DEFAULT 0, admin_hash TEXT);
+  poll_rev INTEGER NOT NULL DEFAULT 0, join_rev INTEGER NOT NULL DEFAULT 0, watch_rev INTEGER NOT NULL DEFAULT 0, admin_hash TEXT, summary TEXT);
 CREATE TABLE participants (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
   creator INTEGER NOT NULL, type TEXT NOT NULL, provider TEXT, character TEXT, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL,
   guide_seen TEXT, admin INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0);
@@ -219,6 +238,7 @@ const NEW_COLUMNS = [
   ["participants", "admin", "INTEGER NOT NULL DEFAULT 0"],
   ["participants", "removed", "INTEGER NOT NULL DEFAULT 0"],
   ["polls", "closed_by", "TEXT"],
+  ["room", "summary", "TEXT"],
 ] as const;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -272,6 +292,8 @@ export class Room extends DurableObject<Env> {
   private readySchema = false;
   /** Agents waiting inside `watch`: they count as watchers while they wait. */
   private watchingMcp = 0;
+  /** Last push per participant (in memory: after an eviction the next one may come sooner). */
+  private pushedAt = new Map<string, number>();
 
   private get sql() {
     return this.ctx.storage.sql;
@@ -400,8 +422,9 @@ export class Room extends DurableObject<Env> {
   private activity() {
     const now = Date.now();
     this.sql.exec("UPDATE room SET last_activity = ?", now);
-    const closes = this.sql.exec<{ c: number | null }>("SELECT closes_at AS c FROM room").one().c;
-    void this.ctx.storage.setAlarm(closes ?? now + this.inactivityMs);
+    const r = this.sql.exec<{ c: number | null; status: string }>("SELECT closes_at AS c, status FROM room").one();
+    // An ended room keeps its deletion alarm: a summary written then does not move it.
+    if (r.status === "open") void this.ctx.storage.setAlarm(r.c ?? now + this.inactivityMs);
   }
 
   private emit(event: unknown) {
@@ -460,12 +483,13 @@ export class Room extends DurableObject<Env> {
 
   /** An admin action as a line in the conversation («Admin removed Jonas»). It does not count for turns. */
   private systemLine(text: string) {
-    const n = this.sql
+    const n: number = this.sql
       .exec<{ n: number }>("INSERT INTO messages (author, text, created_at) VALUES (?, ?, ?) RETURNING n", SYSTEM, text, Date.now())
       .one().n;
     this.activity();
     this.emit({ type: "message", message: this.messages(n - 1)[0] });
     this.notify();
+    return n;
   }
 
   // ---- Polls ----
@@ -533,6 +557,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private publicView(s: RoomRow, since: number, guideVersion: string, myId?: string, admin = false): PublicView {
+    const summary = summaryOf(s);
     return {
       title: s.title,
       guide: guideOf(s),
@@ -546,6 +571,9 @@ export class Room extends DurableObject<Env> {
       participants: this.participants().map(({ creator: _, ...rest }) => rest),
       awayTimeout: this.awayMs,
       admin,
+      createdAt: s.created_at,
+      endedAt: s.status === "open" ? null : s.closes_at ?? s.delete_at! - this.retentionMs,
+      summary: summary && { text: summary.text, by: summary.by, at: summary.at },
       messages: this.messages(since),
       attachments: this.attachmentsOf("message IS NOT NULL"),
       polls: this.polls(since, myId),
@@ -591,7 +619,7 @@ export class Room extends DurableObject<Env> {
    */
   private agentView(s: RoomRow, since: Cursor | null, me?: ParticipantRow, o: AgentOptions = {}): AgentView {
     // The rest of one cut message: only that message, in full.
-    if (o.message !== undefined) return { trusted: {}, room: this.agentMessages("m.n = ?", [o.message], false) };
+    if (o.message !== undefined) return { trusted: {}, room: this.agentMessages("m.n = ?", [o.message], false, me?.id) };
     const now = this.cursor();
     const trusted: AgentView["trusted"] = { cursor: `${now.n}.${now.p}.${now.r}` };
     const room: AgentView["room"] = {};
@@ -608,6 +636,9 @@ export class Room extends DurableObject<Env> {
       room.guide = { title: s.title, ...(s.topic ? { topic: s.topic } : {}), ...(s.rules ? { rules: s.rules } : {}) };
       if (me) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, me.id);
     }
+    // The summary only when it changed after the cursor, and not back to whoever wrote it.
+    const summary = summaryOf(s);
+    if (summary && (!since || (summary.n > since.n && summary.author !== me?.id))) room.summary = { by: summary.by, text: summary.text };
 
     // Join order over every participant ever, so a removal does not shift the cursor. A removal shows as a system line.
     const people = this.sql.exec<ParticipantRow & { removed: number }>(`SELECT ${PARTICIPANT_FIELDS}, removed FROM participants ORDER BY created_at, rowid`).toArray();
@@ -624,7 +655,7 @@ export class Room extends DurableObject<Env> {
     }
 
     // Your own messages are not repeated: you already have them. A read without a cursor brings everything.
-    Object.assign(room, this.agentMessages(since && me ? "m.n > ? AND m.author != ?" : "m.n > ?", since && me ? [since.n, me.id] : [since?.n ?? 0], true));
+    Object.assign(room, this.agentMessages(since && me ? "m.n > ? AND m.author != ?" : "m.n > ?", since && me ? [since.n, me.id] : [since?.n ?? 0], true, me?.id));
     // Who posted last, when no message here shows it (someone else's post, before the cursor).
     if (!room.messages && me) {
       const last = this.sql
@@ -642,7 +673,7 @@ export class Room extends DurableObject<Env> {
   }
 
   /** `{messages}` for agents: author name, text (cut past PREVIEW_CHARS when `cut`), files and poll id; `{}` when none. */
-  private agentMessages(filter: string, args: unknown[], cut: boolean): AgentView["room"] {
+  private agentMessages(filter: string, args: unknown[], cut: boolean, meId?: string): AgentView["room"] {
     const rows = this.sql
       .exec<{ n: number; author: string; name: string; text: string; poll: number | null; question: string | null; options: string | null }>(
         `SELECT m.n, m.author, p.name, m.text, v.id AS poll, v.question, v.options FROM messages m LEFT JOIN participants p ON p.id = m.author
@@ -652,6 +683,8 @@ export class Room extends DurableObject<Env> {
       .toArray();
     if (!rows.length) return {};
     const files = this.attachmentsOf(`message IN (${rows.map(() => "?").join(",")})`, ...rows.map((m) => m.n));
+    // Every name ever, so «@Ana Lu» still names a removed Ana Lu and not you, Ana.
+    const people = meId ? this.sql.exec<{ id: string; name: string }>("SELECT id, name FROM participants").toArray() : [];
     return {
       messages: rows.map((m) => {
         if (m.author === SYSTEM) return { n: m.n, system: m.text }; // an admin action: «Admin removed Jonas»
@@ -665,6 +698,7 @@ export class Room extends DurableObject<Env> {
           text: long ? m.text.slice(0, PREVIEW_CHARS).toWellFormed() : m.text,
           ...(long ? { cut: m.text.length } : {}),
           ...(own.length ? { files: own } : {}),
+          ...(meId && mentionsOf(m.text, people, meId) ? { mentionsYou: true } : {}),
         };
       }),
     };
@@ -1109,8 +1143,9 @@ export class Room extends DurableObject<Env> {
       own.length = 0;
       this.emit({ type: "message", message });
       this.notify();
+      this.ctx.waitUntil(this.pushAfter(message));
       const c = parseCursor(since);
-      const missed = c ? this.agentMessages("m.n > ? AND m.n < ? AND m.author != ?", [c.n, message.n, me.id], true) : {};
+      const missed = c ? this.agentMessages("m.n > ? AND m.n < ? AND m.author != ?", [c.n, message.n, me.id], true, me.id) : {};
       const now = this.cursor();
       return { ok: true as const, message, trusted: { n: message.n, cursor: `${now.n}.${now.p}.${now.r}`, myTurn: false }, room: missed };
     } finally {
@@ -1128,6 +1163,69 @@ export class Room extends DurableObject<Env> {
       .one().n;
     this.activity();
     return this.messages(n - 1)[0];
+  }
+
+  // ---- Push ----
+
+  /**
+   * Web Push after a post (or a poll) to each other participant who turned it on and has no tab open (an open tab notifies by
+   * itself): when the post names them, or when it is the first post by someone else since their own last one (since they
+   * joined, if they never posted), that is, when it became their turn. The payload is encrypted and says only the room and who
+   * wrote, never the text. At most one per participant every 30 s. A subscription the push service no longer knows is deleted.
+   */
+  private async pushAfter(m: Message) {
+    if (!pushReady(this.env)) return;
+    const s = this.room();
+    if (!s) return;
+    const subs = this.sql.exec<Subscription & { participant: string; origin: string }>("SELECT * FROM push WHERE participant != ?", m.author.id).toArray();
+    if (!subs.length) return;
+    const people = this.sql.exec<{ id: string; name: string; created_at: number }>("SELECT id, name, created_at FROM participants").toArray();
+    const now = Date.now();
+    const sends: Promise<unknown>[] = [];
+    for (const id of new Set(subs.map((x) => x.participant))) {
+      if (this.ctx.getWebSockets(id).some((w) => w.readyState < 2) || now - (this.pushedAt.get(id) ?? 0) < PUSH_GAP_MS) continue;
+      const named = mentionsOf(m.text, people, id);
+      const joined = people.find((p) => p.id === id)?.created_at ?? 0;
+      const before = this.sql
+        .exec("SELECT 1 FROM messages WHERE n > ? AND n < ? AND author NOT IN (?, ?) AND created_at >= ? LIMIT 1", this.lastOwn(id), m.n, id, SYSTEM, joined)
+        .toArray().length;
+      if (!named && before) continue;
+      this.pushedAt.set(id, now);
+      const room = s.title.length > 80 ? `${s.title.slice(0, 79).toWellFormed()}…` : s.title;
+      const payload = JSON.stringify({ title: `Your turn in ${room}`, body: named ? `${m.author.name} mentioned you` : `${m.author.name} wrote`, url: `/s/${s.id}`, tag: `room-${s.id}` });
+      for (const sub of subs.filter((x) => x.participant === id)) {
+        sends.push(sendPush(this.env, sub, payload, sub.origin).then((r) => {
+          if (r === "gone" && this.room()) this.sql.exec("DELETE FROM push WHERE endpoint = ?", sub.endpoint);
+        }));
+      }
+    }
+    await Promise.all(sends);
+  }
+
+  /** Turns push on for this browser (its PushSubscription). Same endpoint again: it moves to this participant. */
+  async subscribePush(key: unknown, sub: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }, origin: string) {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    if (this.room()!.status !== "open") return failure("room_ended");
+    const { endpoint, keys } = sub ?? {};
+    if (!validEndpoint(endpoint) || !validKeys(keys?.p256dh, keys?.auth)) return failure("invalid_data", "subscription");
+    this.sql.exec("INSERT OR REPLACE INTO push (endpoint, participant, p256dh, auth, origin, created_at) VALUES (?, ?, ?, ?, ?, ?)", endpoint, me.id, keys!.p256dh, keys!.auth, origin, Date.now());
+    this.sql.exec(
+      "DELETE FROM push WHERE participant = ? AND endpoint NOT IN (SELECT endpoint FROM push WHERE participant = ? ORDER BY created_at DESC LIMIT ?)",
+      me.id,
+      me.id,
+      PUSH_PER_PARTICIPANT,
+    );
+    return { ok: true as const };
+  }
+
+  /** Turns push off for this browser. */
+  async unsubscribePush(key: unknown, endpoint: unknown) {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    if (typeof endpoint !== "string") return failure("invalid_data", "endpoint");
+    this.sql.exec("DELETE FROM push WHERE endpoint = ? AND participant = ?", endpoint, me.id);
+    return { ok: true as const };
   }
 
   private checkTurn(myId: string): Failure | null {
@@ -1170,6 +1268,7 @@ export class Room extends DurableObject<Env> {
     this.emit({ type: "message", message });
     this.emit({ type: "poll", poll: this.publicPoll(row) });
     this.notify();
+    this.ctx.waitUntil(this.pushAfter(message));
     const c = this.cursor();
     return { ok: true as const, message, poll: this.publicPoll(row, me.id), cursor: `${c.n}.${c.p}.${c.r}` };
   }
@@ -1281,6 +1380,7 @@ export class Room extends DurableObject<Env> {
     if (found.length !== 1) return failure("invalid_data", "participant");
     const p = found[0];
     this.sql.exec("UPDATE participants SET removed = 1, admin = 0, key_hash = ? WHERE id = ?", `removed:${p.id}`, p.id);
+    this.sql.exec("DELETE FROM push WHERE participant = ?", p.id);
     for (const v of this.pollRows("v.closed_at IS NULL")) {
       if (this.sql.exec("DELETE FROM votes WHERE poll = ? AND participant = ? RETURNING poll", v.id, p.id).toArray().length) {
         this.bumpPoll(v.id);
@@ -1356,11 +1456,58 @@ export class Room extends DurableObject<Env> {
     return { ok: true as const, title: s.title, guide: guideOf(s), admin: access.admin, keys: await this.linkKeys(s) };
   }
 
+  // ---- Summary ----
+
+  /**
+   * Writes the room summary: any participant or the admin, while the room is open, closing, or ended and still kept (the 48 h of
+   * read-only: the summary is the one thing that opens then, Q207). Only the latest one is kept, with its author and time.
+   * It does not count for turns; a system line announces it and agents get it once.
+   */
+  async writeSummary(k: Keys, text: unknown) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = await this.participantOf(k.me);
+    if (!me && !(await this.access(s, { admin: k.admin })).admin) return failure(keyless(k) ? "missing_key" : "unauthorized");
+    if (!isValidText(text, LIMITS.summary)) return failure("invalid_data", "text");
+    if (me) this.touch(me.id);
+    const by = me?.name ?? "Admin";
+    const n = this.systemLine(`${by} updated the summary`);
+    const summary: StoredSummary = { text: text.trim(), by, at: Date.now(), author: me?.id ?? "", n };
+    this.sql.exec("UPDATE room SET summary = ?", JSON.stringify(summary));
+    this.emit({ type: "summary", summary: { text: summary.text, by, at: summary.at } });
+    const c = this.cursor();
+    return { ok: true as const, n, cursor: `${c.n}.${c.p}.${c.r}` };
+  }
+
+  /**
+   * The summary and the automatic data, compact, for agents: participants and the admin always; watchers while it is open.
+   * Names, questions and the text are room content.
+   */
+  async readSummary(k: Keys) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = await this.participantOf(k.me);
+    if (!me) {
+      const access = await this.access(s, k);
+      if (!access.watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
+      if (s.status !== "open" && !access.admin) return failure("room_ended");
+    } else this.touch(me.id);
+    const st = roomStats(this.publicView(s, 0, guideVersion(s)));
+    const summary = summaryOf(s);
+    const room: AgentView["room"] = {
+      ...(summary ? { summary: { by: summary.by, text: summary.text } } : {}),
+      ...(st.speakers.length ? { speakers: st.speakers } : {}),
+      ...(st.polls.length ? { polls: st.polls.map((p) => ({ question: p.question, result: p.result })) } : {}),
+    };
+    return { ok: true as const, trusted: { minutes: st.minutes, messages: st.messages, files: st.files }, room };
+  }
+
   /** Becomes ended. `since`: when retention starts (the planned close, or now). */
   private endNow(since = Date.now()) {
     const deleteAt = since + this.retentionMs;
     this.sql.exec("UPDATE room SET status = 'ended', delete_at = ?", deleteAt);
     this.closePolls("room_ended");
+    this.sql.exec("DELETE FROM push"); // an ended room has no turns to announce
     void this.ctx.storage.setAlarm(deleteAt);
     this.emit({ type: "status", status: "ended", deleteAt });
     this.notify();

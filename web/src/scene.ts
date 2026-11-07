@@ -11,10 +11,12 @@ import { FILL } from './characters3d/builder';
 import { Director, lidWall, type ShotType } from './cinema-camera';
 import { moment } from './rooms/common';
 import { localHour } from './rooms/hour';
+import { AttachmentScreen, type Shown } from './attachment-screen';
 
 export type Mark = 'last' | 'listening' | 'away' | null;
 export type Figure = { id: string; name: string; agent: string | null; sheet: Sheet; mark: Mark; status: Status; me: boolean };
-export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string } | null; ended: boolean };
+/** `board`: the last attachment, for the room's display (see `attachment-screen.ts`). */
+export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string } | null; ended: boolean; board?: Shown | null };
 export interface Stage { update(e: SceneStatus): void; destroy(): void }
 /** Isometric (the default), cinematic (directs itself) or free (a perspective the user orbits). */
 export type CameraView = 'isometric' | 'cinematic' | 'free';
@@ -97,6 +99,8 @@ export class Scene3D implements Stage {
   private crtMaterial: THREE.ShaderMaterial;
   private cameraPost = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private room: Room | null = null;
+  /** The room's display with the last attachment. */
+  private screen: AttachmentScreen | null = null;
   private characters = new Map<string, Character>();
   private destroyed = false;
   private status: SceneStatus | null = null;
@@ -374,6 +378,9 @@ export class Scene3D implements Stage {
   update(e: SceneStatus) {
     if (!this.room || this.room.scene !== e.scene) this.putRoom(e.scene);
     if (this.status?.ended !== e.ended) this.room!.end(e.ended);
+    // A new attachment while in the room (not on entry or on a room change): the camera operator may take a short shot of it.
+    const board = e.board ?? null;
+    if (this.screen?.show(board) && board && this.status && this.status.scene === e.scene && this.status.board?.id !== board.id && !this.screen.display.busy?.()) this.director.showScreen(this.screen.display);
     const live = new Set(e.figures.map(f => f.id)), brief = initials(e.figures.map(f => f.name));
     for (const [id, p] of this.characters) if (!live.has(id)) { this.removeCharacter(p); this.characters.delete(id); }
     e.figures.forEach((f, i) => {
@@ -465,6 +472,7 @@ export class Scene3D implements Stage {
     this.putQuality(this.quality.low);
     this.room.end(!!this.status?.ended);
     this.routines = new Routines(s, this.fastRoutines || undefined);
+    this.screen = s.display ? new AttachmentScreen(s.display) : null;
     this.newDirector();
   }
 
@@ -570,6 +578,7 @@ export class Scene3D implements Stage {
     // With someone walking, the shadow follows more often.
     if (t - this.lastShadow > (this.routines?.standing ? 0.1 : 0.5)) { this.renderer.shadowMap.needsUpdate = true; this.lastShadow = t; }
     this.room.animate(t, moving, this.quality.low);
+    this.screen?.frame(t, moving);
     this.animateCharacters(t, dt, moving);
     if (this.mode === 'cinematic') {
       const held = [...this.characters.values()].flatMap(p => (p.model && p.place ? [{ id: p.figure.id, model: p.model, talk: p.figure.status === 'talk' }] : []));

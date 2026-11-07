@@ -2,6 +2,8 @@
 import { TONES, type Attachment, type Message, type Participant, type View, type Poll } from './data';
 import type { SceneStatus, Stage, Mark } from './scene';
 import { draw, badge, liveCanvas, PROVIDERS, hasSprite, type Sheet } from './characters';
+import { previewKind } from '../../src/shared';
+import { highlightMentions } from './mentions-ui';
 
 /** Seats per room (spec §4); the server answers `room_full` past it. */
 export const SEATS = 8;
@@ -106,19 +108,42 @@ export const markLabel = (m: Mark) => LABEL[m ?? 'in-line'];
 
 /** `talk(id, n)`: who is talking now (with `n`, only if that is also the last message). */
 export type Context = {
-  view: View; sheet: (id: string) => Sheet; attachmentUrl: (a: Attachment) => string; mark: (id: string) => Mark; tone: (id: string) => number; talk: (id: string, n?: number) => boolean;
+  view: View; sheet: (id: string) => Sheet; attachmentUrl: (a: Attachment) => string; previewUrl: (a: Attachment) => string; mark: (id: string) => Mark; tone: (id: string) => number; talk: (id: string, n?: number) => boolean;
   poll: (id: number) => Poll | undefined;
 };
 
 /** Without `url` (watchers do not download), the file shows its name and size, without a link. */
-function fileHTML(a: Attachment, url: string) {
+function fileCard(a: Attachment, url: string) {
   const ext = (a.name.split('.').pop() ?? '').slice(0, 4).toUpperCase();
   const img = a.type.startsWith('image/');
   const data = `<span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
     <span class="fn"><b>${esc(a.name)}</b><small>${size(a.size)}</small></span>`;
   return url
-    ? `<li><a class="file" href="${esc(url)}" download="${esc(a.name)}">${data}${ic('lower')}<span class="vh">Download</span></a></li>`
-    : `<li><span class="file">${data}</span></li>`;
+    ? `<a class="file" href="${esc(url)}" download="${esc(a.name)}">${data}${ic('lower')}<span class="vh">Download ${esc(a.name)}</span></a>`
+    : `<span class="file">${data}</span>`;
+}
+const fileHTML = (a: Attachment, url: string) => `<li>${fileCard(a, url)}</li>`;
+
+/** Images up to this size load by themselves (lazily, when they scroll into view); bigger ones wait for a tap. */
+const AUTO_IMAGE = 4 * 1024 * 1024;
+/**
+ * An attachment inside a message: a preview by kind, with the file card under it (`view`: the inline URL; '' for watchers,
+ * who get only the card). Nothing big downloads before it is asked for: images lazily, the rest on a tap (preview.ts).
+ */
+function attachmentHTML(a: Attachment, url: string, view: string) {
+  const kind = view ? previewKind(a.name, a.type) : null;
+  if (!kind) return fileHTML(a, url);
+  const name = esc(a.name), src = esc(view);
+  const media = kind === 'image' || kind === 'svg'
+    ? (a.size <= AUTO_IMAGE
+      ? `<button type="button" class="thumb" data-lightbox="${src}" data-name="${name}" data-size="${size(a.size)}"><img src="${src}" alt="" loading="lazy" decoding="async"><span class="vh">Open the image ${name}</span></button>`
+      : `<button type="button" class="button small" data-load-image="${src}" data-name="${name}" data-size="${size(a.size)}">${ic('eye')}Show image · ${size(a.size)}</button>`)
+    : kind === 'audio' ? `<audio controls preload="none" src="${src}"></audio>`
+    : kind === 'video' ? `<video controls preload="none" playsinline src="${src}"></video>`
+    : kind === 'pdf' || kind === 'html'
+      ? `<button type="button" class="button small" data-frame="${src}" data-kind="${kind}" data-name="${name}" aria-expanded="false">${ic('eye')}${kind === 'pdf' ? 'Preview PDF' : 'Run preview'}</button>${kind === 'html' ? '<small class="pv-note">Runs isolated: no access to the room or your session.</small>' : ''}`
+    : `<div class="pv-head" data-text="${src}" data-kind="${kind}" data-size="${a.size}" role="region" tabindex="0" aria-label="Start of ${name}"><p class="pv-wait">Loading the start of the file…</p></div>`;
+  return `<li class="pv pv-${kind}">${media}${fileCard(a, url)}</li>`;
 }
 
 /**
@@ -171,10 +196,11 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
     <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>
     <span class="actions-msg">${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
     <div class="mb">${markdown(m.text)}</div>
-    ${m.attachments.length ? `<ul class="files" aria-label="Attachments">${m.attachments.map(a => fileHTML(a, ctx.attachmentUrl(a))).join('')}</ul>` : ''}`;
+    ${m.attachments.length ? `<ul class="files" aria-label="Attachments">${m.attachments.map(a => attachmentHTML(a, ctx.attachmentUrl(a), ctx.previewUrl(a))).join('')}</ul>` : ''}`;
   // The poll replaces its text («Poll: …», for clients that do not know polls) with the card.
   const poll = m.poll === undefined ? undefined : ctx.poll(m.poll);
   if (poll) el.querySelector('.mb')!.replaceChildren(pollEl(poll, ctx));
+  else if (highlightMentions(el.querySelector('.mb')!, ctx.view.participants, ctx.view.me.id) && !me) el.classList.add('named');
   // The message that just arrived shows its avatar talking while the bubble plays.
   el.prepend(avatar(ctx.sheet(m.author.id), 'av', ctx.talk(m.author.id, m.n) ? () => ctx.talk(m.author.id, m.n) : undefined, true));
   if (agent) el.querySelector('.type')!.prepend(badge(agent));

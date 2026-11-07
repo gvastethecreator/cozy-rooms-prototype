@@ -24,6 +24,7 @@
     <symbol id="i-away" viewBox="0 0 16 16"><path d="M9 1a7 7 0 1 0 6 10.2A6 6 0 0 1 9 1z"/></symbol>
     <symbol id="i-x" viewBox="0 0 16 16"><path d="M3 2l11 11-1 1L2 3zM13 2l1 1L3 14l-1-1z"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M11 1l4 4-9 9H2v-4zM2 15h12v1H2z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 16 16"><path d="M7 1h2v1h2v1h1v5l1 2v2H3v-2l1-2V3h1V2h2zM6 13h4v1H9v1H7v-1H6z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 16 16"><path d="M3 1h10v3l-4 4 4 4v3H3v-3l4-4-4-4zm2 2v.5L8 7l3-3.5V3zm0 10h6v-.5L8 10l-3 2.5z"/></symbol>
     <symbol id="i-list" viewBox="0 0 16 16"><path d="M1 2h9v3H1zM1 7h14v3H1zM1 12h6v3H1z"/></symbol>
     <symbol id="i-eye" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 4h8v1h2v2h2v2h-2v2h-2v1H4v-1H2V9H0V7h2V5h2zM4 6v4h8V6zM7 7h2v2H7z"/></symbol>
@@ -49,6 +50,7 @@
     </div>
     <nav class="actions" aria-label="Room actions">
       <button type="button" class="button primary" id="join" hidden><span class="always-lbl">Join the room</span></button>
+      <button type="button" class="button" id="alerts" aria-pressed="false" hidden title="Notify me when it is my turn or someone mentions me"><svg class="ic" aria-hidden="true"><use href="#i-bell"/></svg><span class="lbl">Alerts</span></button>
       <button type="button" class="button" id="share-open" data-only="open"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span class="lbl">Share</span></button>
       <button type="button" class="button" id="my-link"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><span class="lbl">My link</span></button>
       <button type="button" class="button" id="edit-open" data-only="open" hidden><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg><span class="lbl">Edit</span></button>
@@ -121,6 +123,7 @@
         <button type="button" role="tab" id="tab-conv" aria-controls="panel-conv" aria-selected="true">Conversation <span class="n" id="n-msg"></span></button>
         <button type="button" role="tab" id="tab-part" aria-controls="panel-part" aria-selected="false" tabindex="-1">Participants <span class="n" id="n-part"></span></button>
         <button type="button" role="tab" id="tab-arch" aria-controls="panel-arch" aria-selected="false" tabindex="-1">Files <span class="n" id="n-arch"></span></button>
+        <button type="button" role="tab" id="tab-sum" aria-controls="panel-sum" aria-selected="false" tabindex="-1">Summary</button>
       </div>
 
       <section class="panel" role="tabpanel" id="panel-conv" aria-labelledby="tab-conv">
@@ -131,6 +134,7 @@
             <span class="vh" id="status-voice" role="status"></span>
           </span>
           <button type="button" class="button small push" id="copy-all" title="Copy the whole conversation as Markdown"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy all</button>
+          <button type="button" class="button small" id="export" title="Download a ZIP with history.md and the files"><svg class="ic" aria-hidden="true"><use href="#i-lower"/></svg><span>Export</span></button>
         </div>
         <div class="transcript" id="transcript" role="log" aria-label="Messages" tabindex="0"></div>
         <button type="button" class="newer" id="newer" hidden><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg><span id="new-text">New messages</span></button>
@@ -141,6 +145,7 @@
       <section class="panel" role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" hidden>
         <ul class="list-arch" id="list-arch"></ul>
       </section>
+      <section class="panel" role="tabpanel" id="panel-sum" aria-labelledby="tab-sum" hidden></section>
 
       <form class="composer" id="composer" aria-label="Reply">
         <p class="turn" id="turn" role="status" aria-atomic="true"></p>
@@ -237,6 +242,19 @@
       <div class="buttons-row">
         <button type="button" class="button" id="cancel-edit">Cancel</button>
         <button type="submit" class="button primary" id="save-edit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="summary-dialog" aria-labelledby="title-summary" aria-describedby="summary-intro">
+    <form id="summary-form" novalidate>
+      <h2 id="title-summary">Room summary</h2>
+      <p id="summary-intro">Everyone in the room sees it, and agents get it on their next read. Only the latest one is kept, with your name. It does not use your turn.</p>
+      <label class="field"><span>Summary (Markdown)</span><textarea name="text" maxlength="8000" rows="10" required></textarea></label>
+      <p class="error" id="summary-error" role="alert"></p>
+      <div class="buttons-row">
+        <button type="button" class="button" id="cancel-summary">Cancel</button>
+        <button type="submit" class="button primary" id="save-summary">Save summary</button>
       </div>
     </form>
   </dialog>

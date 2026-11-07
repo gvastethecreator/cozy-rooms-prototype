@@ -9,7 +9,7 @@ import {
   Kit, Lights, random, puddle, chairCircle, exterior, thin, halo, rock, particles, clock, texture, steam, window,
   type Place, type Room,
 } from './common';
-import { ROTATIONS, ball, detailsInSeats, leaf, pot, frameOf, segment, type Side } from './pieces';
+import { ROTATIONS, ball, detailsInSeats, leaf, pot, frameOf, segment, type Side, display } from './pieces';
 
 const IRON = '#3f6a5c', DARK_IRON = '#2c4d43', WOOD = '#9a6a42', DARK_WOOD = '#6a4630', LIGHT_WOOD = '#c08a58';
 const TERRACOTTA = '#c0683f', SOIL = '#4a3226', STONE = '#b4b09c', DARK_STONE = '#848676', BRASS = '#d0a048', CABLE = '#2a2a2a';
@@ -413,6 +413,10 @@ export function greenhouse(): Room {
     thin(ball(k, g, xt, 1.31, -4.86, 0.025, RED));
     // Raised bed full of flowers.
     k.box(g, 2.3, 0.5, 0.58, WOOD, 0.2, 0, -4.52);
+    // A garden sign staked in the bed: it shows the last attachment.
+    for (const dx of [-0.36, 0.36]) thin(k.box(g, 0.04, 0.6, 0.04, DARK_WOOD, -0.45 + dx, 0.5, -4.74));
+    k.box(g, 0.92, 0.64, 0.04, WOOD, -0.45, 1.05, -4.74);
+    display(k, g, 0.84, 0.56, -0.45, 1.37, -4.716, { glow: false, bg: '#f4ead2', ink: '#2c4d43' });
     for (const y of [0.16, 0.33]) thin(k.box(g, 2.32, 0.025, 0.6, DARK_WOOD, 0.2, y, -4.52));
     thin(k.box(g, 2.2, 0.02, 0.5, SOIL, 0.2, 0.5, -4.52));
     for (let i = 0; i < 9; i++) {

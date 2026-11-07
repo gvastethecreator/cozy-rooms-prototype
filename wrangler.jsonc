@@ -49,7 +49,9 @@
     // Notice before closing: seconds between «End conversation» and the close.
     "CLOSE_DELAY": "60",
     // Production Turnstile site key. Local development overrides it in .dev.vars.
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAFxSKHf_-DaBe816"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFxSKHf_-DaBe816",
+    // Web Push: the public half of the VAPID pair (its private half is the VAPID_PRIVATE_KEY secret). Empty: push is off.
+    "VAPID_PUBLIC_KEY": "BPfqBIRLTv7OVUa-n7KhvGXP2CPvXds1kKH9rr6zr6h_bHk9vXLWiYUinrq1bfFzQtamjeiCpstMTftjM4g1efE"
   }
-  // Secrets: SIGNING_SECRET and TURNSTILE_SECRET (locally in .dev.vars; see .dev.vars.example).
+  // Secrets: SIGNING_SECRET, TURNSTILE_SECRET and VAPID_PRIVATE_KEY (locally in .dev.vars; see .dev.vars.example).
 }

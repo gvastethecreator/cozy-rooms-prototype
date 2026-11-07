@@ -95,6 +95,8 @@ export class RoomApi implements Source {
 
   /** Watchers do not download attachments: with no URL, the interface shows only the name. */
   attachmentUrl(a: Attachment) { return this.watcher ? '' : `${this.base}api/attachments/${a.id}`; }
+  previewUrl(a: Attachment) { return this.watcher ? '' : `${this.base}api/attachments/${a.id}/view`; }
+  async setSummary(text: string) { await post(`${this.base}api/summary`, { text }); } // the summary comes back as an event
   historyUrl(format: 'md' | 'json') { return `${this.base}api/history.${format}`; }
 
   private emit(e: Event) { this.listeners.forEach(fn => fn(e)); }

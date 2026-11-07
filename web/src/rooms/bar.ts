@@ -9,7 +9,7 @@ import {
   HEIGHT, Kit, Lights, random, puddle, exterior, thin, halo, flames, place, rock, particles, clock, texture, steam, window,
   type Place, type Room,
 } from './common';
-import { ROTATIONS, detailsInSeats, sign, frameOf, screen } from './pieces';
+import { ROTATIONS, detailsInSeats, sign, frameOf, screen, display } from './pieces';
 import { POOL } from '../characters3d/actions';
 
 const WOOD = '#8a5232', DARK_WOOD = '#5c3222', LIGHT_WOOD = '#b8804c', BRASS = '#d9a640', CREAM = '#f2dfb8';
@@ -254,6 +254,10 @@ export function bar(): Room {
     g.fillStyle = '#d88a2a'; g.fillRect(6, 6, 6, 5);
     g.fillStyle = '#5a3020'; g.fillRect(12, 7, 2, 1); g.fillRect(13, 7, 1, 3); g.fillRect(12, 9, 2, 1);
   }), -3.9, 1.49, -4.975));
+  // A TV up high over the tin sign, off until someone attaches a file. Its colors are already on this wall: no extra draw calls.
+  k.box(n, 0.74, 0.5, 0.1, DARK_WOOD, -3.9, 2.18, -4.94);
+  k.box(n, 0.64, 0.4, 0.02, NIGHT, -3.9, 2.23, -4.88);
+  display(k, n, 0.62, 0.38, -3.9, 2.43, -4.866, { glow: true, bg: '#101418', ink: CREAM });
   for (const [x, y, c] of [[4.15, 1.6, '#9fb7d8'], [4.55, 1.85, '#c9932f'], [4.3, 2.2, '#6c9a72']] as const) {
     k.box(n, 0.3, 0.36, 0.03, DARK_WOOD, x, y, -4.98);
     thin(k.box(n, 0.22, 0.28, 0.035, c, x, y + 0.04, -4.975));
