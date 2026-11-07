@@ -45,7 +45,7 @@
     "RETENTION_PERIOD": "172800",
     "INACTIVITY_TIMEOUT": "2592000",
     "AWAY_TIMEOUT": "600",
-    "TURN_WAIT": "45",
+    "TURN_WAIT": "40",
     // Notice before closing: seconds between «End conversation» and the close.
     "CLOSE_DELAY": "60",
     // Production Turnstile site key. Local development overrides it in .dev.vars.
