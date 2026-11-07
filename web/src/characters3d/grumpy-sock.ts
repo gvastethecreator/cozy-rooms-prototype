@@ -87,9 +87,10 @@ export default {
     { on: 'head', shape: { type: 'lathe', profile: [[0.14, 0.33], [0.162, 0.4], [0.172, 0.5], [0.172, 0.6], [0.175, 0.64], [0.15, 0.66]] }, pos: [0, 0, -0.01], color: FABRIC },
     { on: 'head', shape: { type: 'lathe', profile: [[0.16, 0.62], [0.195, 0.63], [0.208, 0.68], [0.206, 0.73], [0.19, 0.75], [0.165, 0.745], [0.16, 0.7]], segs: 20 }, pos: [0, 0, -0.01], color: FIST },
     { on: 'head', shape: { type: 'cylinder', r: [0.165, 0.165], h: 0.01, segs: 16 }, pos: [0, 0.725, -0.01], color: '#3b2a1c', outline: 0 },
-    ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k): Piece => {
-      const a = (k / 12) * Math.PI * 2;
-      return { on: 'head', shape: { type: 'box', t: [0.008, 0.08, 0.008], radio: 0 }, pos: [Math.sin(a) * 0.208, 0.687, Math.cos(a) * 0.208 - 0.01], rot: [0, (a * 180) / Math.PI, 0], color: '#8a7660', outline: 0 };
+    // The cuff's ribs: dark and wide enough to read from the room (thin and almost the cuff's color, they were lost).
+    ...Array.from({ length: 16 }, (_, k): Piece => {
+      const a = (k / 16) * Math.PI * 2;
+      return { on: 'head', shape: { type: 'box', t: [0.016, 0.1, 0.012], radio: 0 }, pos: [Math.sin(a) * 0.205, 0.687, Math.cos(a) * 0.205 - 0.01], rot: [0, (a * 180) / Math.PI, 0], color: '#6a553f', outline: 0 };
     }),
     blotch('head', 2.2, 0.52, 0.06, GREEN, 0.178), blotch('head', -2.0, 0.58, 0.055, BROWN, 0.178), blotch('head', 3.1, 0.45, 0.055, BROWN, 0.175),
 

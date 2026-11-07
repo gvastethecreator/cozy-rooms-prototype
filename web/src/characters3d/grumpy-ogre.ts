@@ -4,12 +4,14 @@ import type { Description, Piece } from './builder';
 import { envelope } from './animation';
 import { paintFace, type FaceStyle, type Expression } from './face';
 
-const OLIVE = '#86733f', BLOTCH = '#614d26', BELLY = '#937c49', INK = '#141418';
+// Greener than before: with the room's warm light the skin came out golden, and the sheet is olive.
+const OLIVE = '#7d7440', BLOTCH = '#57502a', BELLY = '#8a804c', INK = '#141418';
 
 const EYES: FaceStyle = {
   skin: OLIVE, stroke: 0.03,
-  eyes: { x: 0.17, y: 0.36, r: [0.1, 0.07], white: '#ff9a3a', iris: '#2a1a08', pupil: 0.45 },
-  brows: { y: 0.14, length: 0.26, thickness: 0.07, angle: 0.42, color: '#5c4826' },
+  // Eyes, brows and mouth as big as in the sheet: smaller, the face did not read from the room.
+  eyes: { x: 0.19, y: 0.37, r: [0.13, 0.09], white: '#ff9a3a', iris: '#2a1a08', pupil: 0.45 },
+  brows: { y: 0.14, length: 0.32, thickness: 0.085, angle: 0.42, color: '#4a4220' },
 };
 
 /** Orange eyes under the frown, wrinkles on the forehead and a downturned grimace; when talking, it shouts. */
@@ -20,8 +22,8 @@ function face(g: CanvasRenderingContext2D, w: number, h: number, e: Expression) 
   // Frown line and chubby cheeks.
   g.beginPath(); g.moveTo(w / 2, h * 0.08); g.lineTo(w / 2, h * 0.18); g.stroke();
   for (const l of [-1, 1]) { g.beginPath(); g.arc(w / 2 + l * w * 0.3, h * 0.58, w * 0.07, l > 0 ? Math.PI * 0.6 : Math.PI * 0.1, l > 0 ? Math.PI * 0.9 : Math.PI * 0.4); g.stroke(); }
-  const cx = w / 2, y = h * 0.66, m = w * 0.16;
-  g.lineWidth = w * 0.028;
+  const cx = w / 2, y = h * 0.68, m = w * 0.22;
+  g.lineWidth = w * 0.034;
   if (e.mouth > 0.05 && !asleep) {
     const height = h * (0.08 + 0.2 * e.mouth);
     g.beginPath(); g.moveTo(cx - m * 1.2, y + height * 0.2); g.quadraticCurveTo(cx, y - height * 0.6, cx + m * 1.2, y + height * 0.2);

@@ -34,13 +34,26 @@ const lump = (dir: V3, r: number, k = 0.7): Piece => {
   return { on: 'head', shape: { type: 'ellipsoid', r: [r, r * 0.95, r * 0.9], segs: [12, 8] }, pos: [C[0] + d[0] * R[0] * k, C[1] + d[1] * R[1] * k, C[2] + d[2] * R[2] * k], color: ROCK, outline: 0.8 };
 };
 
-/** Cracks on the back and the sides: lines on the stone, given in degrees (longitude from the front, latitude). */
+const LUMPS = ([[0.6, 0.7, -0.4], [-0.5, 0.75, -0.4], [0, 0.55, -0.85], [0.8, 0.1, -0.6], [-0.8, 0.15, -0.55], [0.5, -0.3, -0.8], [-0.45, -0.35, -0.8], [0, 0.95, 0.2], [0.9, 0.3, 0.25], [-0.9, 0.35, 0.2], [0.05, 0.1, -1]] as V3[])
+  .map((d, i) => lump(d, 0.14 + (i % 3) * 0.012));
+/** Where a ray from the center in direction `d` leaves the stone: the farthest exit among the body and its bumps. */
+const surface = (d: V3) => Math.max(...[{ pos: C, r: R }, ...LUMPS.map(l => ({ pos: l.pos!, r: (l.shape as { r: V3 }).r }))].map(({ pos, r }) => {
+  // |(C + t·d − pos) / r|² = 1, the larger root.
+  const o = [0, 1, 2].map(i => (C[i] - pos[i]) / r[i]), v = [0, 1, 2].map(i => d[i] / r[i]);
+  const a = v[0] ** 2 + v[1] ** 2 + v[2] ** 2, b = o[0] * v[0] + o[1] * v[1] + o[2] * v[2], c = o[0] ** 2 + o[1] ** 2 + o[2] ** 2 - 1;
+  return b * b - a * c < 0 ? 0 : (-b + Math.sqrt(b * b - a * c)) / a;
+}));
+/**
+ * Cracks on the back and the sides: lines on the stone, given in degrees (longitude from the front, latitude). Each point
+ * sits on the real surface, bumps included, with three more between each pair: on the bare ellipsoid the bumps covered them.
+ */
 const crack = (points: [number, number][]): Piece => ({
   on: 'head', color: CRACK, outline: 0,
-  shape: { type: 'tube', r: 0.012, points: points.map(([lon, lat]): V3 => {
-    const a = (lon * Math.PI) / 180, b = (lat * Math.PI) / 180, k = 1.035;
-    return [Math.sin(a) * Math.cos(b) * R[0] * k + C[0], Math.sin(b) * R[1] * k + C[1], Math.cos(a) * Math.cos(b) * R[2] * k + C[2]];
-  }) },
+  shape: { type: 'tube', r: 0.014, points: points.flatMap(([lon, lat], i) => (i ? [0.25, 0.5, 0.75, 1] : [1]).map(f => {
+    const [l0, b0] = points[Math.max(0, i - 1)], a = ((l0 + (((lon - l0 + 540) % 360) - 180) * f) * Math.PI) / 180, b = ((b0 + (lat - b0) * f) * Math.PI) / 180;
+    const d: V3 = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)], t = surface(d) + 0.004;
+    return [C[0] + d[0] * t, C[1] + d[1] * t, C[2] + d[2] * t] as V3;
+  })) },
 });
 const CRACKS: [number, number][][] = [
   [[120, 60], [150, 35], [175, 40], [200, 20], [230, 30], [260, 50]], [[150, 35], [140, 5], [160, -20], [150, -45]],
@@ -76,8 +89,7 @@ export default {
   face: { on: 'head', pos: [0, 0.41, 0.2], t: [0.46, 0.4], eyebrow: { center: C, r: R }, paint: face },
   pieces: [
     { on: 'head', shape: { type: 'ellipsoid', r: R, segs: [16, 11] }, pos: C, color: ROCK },
-    ...([[0.6, 0.7, -0.4], [-0.5, 0.75, -0.4], [0, 0.55, -0.85], [0.8, 0.1, -0.6], [-0.8, 0.15, -0.55], [0.5, -0.3, -0.8], [-0.45, -0.35, -0.8], [0, 0.95, 0.2], [0.9, 0.3, 0.25], [-0.9, 0.35, 0.2], [0.05, 0.1, -1]] as V3[])
-      .map((d, i) => lump(d, 0.14 + (i % 3) * 0.012)),
+    ...LUMPS,
     ...CRACKS.map(crack),
 
     // Short little arms and legs in the same brown, with the hands on the knees.
