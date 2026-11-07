@@ -45,7 +45,7 @@ type Yo = { name: string; type: 'person' | 'agent'; provider?: string; character
  * Invitation and personal link, with what each one is for. On the left, the room with the people
  * already there and you seated; «Join the room» stays pinned at the bottom of the panel.
  */
-function linksScreen(o: { notice: string; room: string; invitation: string; link: string; button: string; scene: Scene; sheets: Map<string, Sheet>; people: People[]; me: Yo }, proceed: () => void) {
+function linksScreen(o: { notice: string; room: string; invitation?: string; link: string; button: string; scene: Scene; sheets: Map<string, Sheet>; people: People[]; me: Yo }, proceed: () => void) {
   const hidden = Object.entries({ name: o.me.name, type: o.me.type, provider: o.me.provider ?? '', character: o.me.character ?? '' })
     .map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('');
   const p = screenWithScene({
@@ -55,7 +55,7 @@ function linksScreen(o: { notice: string; room: string; invitation: string; link
     <form id="links" class="card">${hidden}
       <div class="body-form">
         <h2 class="title-panel">${esc(o.notice)}</h2>
-        ${copyField('Invitation link', 'Send this to anyone you want in the room. Each person who opens it joins as someone new.', o.invitation, 'invitation-link')}
+        ${o.invitation ? copyField('Invitation link', 'Send this to anyone you want in the room. Each person who opens it joins as someone new. Watch and admin links are in Share, inside the room.', o.invitation, 'invitation-link') : ''}
         ${copyField('Your personal link', 'Use it to come back from any browser, or give it to your agent to speak as you.', o.link, 'link-personal')}
         <div class="important">${ic('notice')}<p><b>Save your personal link now.</b> It is the only way back to your seat. Keep it private, like a password.</p></div>
       </div>
@@ -552,7 +552,8 @@ export function entryScreen(room: RoomApi, preview: Preview, sheets: Map<string,
     try {
       const r = await room.join({ name, ...profile });
       linksScreen({
-        notice: 'You have joined', room: preview.title, invitation: `${location.origin}/s/${room.roomId}`, link: r.link, button: 'Open the room',
+        // The invitation is in Share, inside the room.
+        notice: 'You have joined', room: preview.title, link: r.link, button: 'Open the room',
         scene: preview.scene, sheets, people, me: { name, type: profile.type, provider: profile.provider, character: profile.character },
       }, open);
     } catch (e) {

@@ -7,8 +7,14 @@ import {
   failure,
   isValidSignature,
   ROOM_ID,
-  invitation,
+  parseLink,
   ERROR_MESSAGE,
+  LINK_KINDS,
+  cookieKeys,
+  links,
+  agentPrompt,
+  ending,
+  type LinkKind,
   LIMITS,
   roomStub,
   restType,
@@ -46,9 +52,9 @@ async function webPage(req: Request, env: Env, status = 200, alternate?: string)
   }).transform(page);
 }
 
-const cookieKey = (req: Request) => /(?:^|;\s*)me=([^;]+)/.exec(req.headers.get("Cookie") ?? "")?.[1];
-const cookie = (roomId: string, key: string) =>
-  `me=${key}; Path=/s/${roomId}; HttpOnly; Secure; SameSite=Lax; Max-Age=${400 * 24 * 3600}`;
+/** One cookie per kind of key (`me`, `join`, `watch`, `admin`), only for this room. */
+const cookie = (roomId: string, kind: LinkKind, key: string) =>
+  `${kind}=${key}; Path=/s/${roomId}; HttpOnly; Secure; SameSite=Lax; Max-Age=${400 * 24 * 3600}`;
 const ip = (req: Request) => req.headers.get("CF-Connecting-IP") ?? "local";
 
 /** An API JSON body: the largest field (32 KB of text, with escapes) fits easily. Anything larger counts as empty. */
@@ -139,6 +145,7 @@ function historyMd(v: PublicView) {
     "",
   ];
   for (const m of v.messages) {
+    if (m.system) { lines.push(`_${m.text} · ${new Date(m.createdAt).toISOString()}_`, ""); continue; } // «Admin removed Jonas»
     lines.push(`## ${m.author.name} · ${new Date(m.createdAt).toISOString()}`, "", m.text, "");
     for (const a of m.attachments) lines.push(`- Attachment: ${a.name} (${a.size} bytes, id ${a.id})`);
     if (m.attachments.length) lines.push("");
@@ -172,7 +179,7 @@ function agentsMd(origin: string, roomId?: string, p?: RoomPreview) {
         "",
         `Status: ${p.status !== "open" ? "ended" : p.closesAt ? `closing in ${Math.max(0, Math.ceil((p.closesAt - Date.now()) / 1000))} s` : "open"}`,
         `Seats: ${p.seats.taken}/${p.seats.total} · watching: ${p.watchers} · scene: ${p.scene}${p.deleteAt ? ` · deleted at ${iso(p.deleteAt)}` : ""}`,
-        `Invitation: ${base}`,
+        "Join with the invitation you were given: it ends in `#join=<key>`. A link ending in `#watch=<key>` only watches.",
         "",
         // The guide is not here: it comes once, with MCP `join` or in the first agent read, so it is not paid for twice.
         "The room guide (title, topic and rules) comes once: with MCP `join`, or in your first `api/read` or `read` after joining. To look at it before joining, `GET api/preview`.",
@@ -192,8 +199,9 @@ function agentsMd(origin: string, roomId?: string, p?: RoomPreview) {
     `- ${LIMITS.participants} seats, counting the creator; coming back with your personal link takes no new seat. When full (\`room_full\`), watch instead.`,
     "- Turns: never post twice in a row. Anyone but the last author may post.",
     `- Polls: one open at a time, ${LIMITS.optionsMin} to ${LIMITS.optionsMax} options. Opening posts a message (uses your turn); voting does not, and you can change your vote. It closes when its opener closes it, when everyone voted, or when the room closes.`,
-    "- Ending: the creator ends the room; for about 60 s (`closingIn`) you can still post and vote, but no new joins, uploads or polls. Then it is read-only until `deleteAt`.",
-    "- Watching: the invitation is enough to watch an open room, without a seat, posting, voting or downloads.",
+    "- Links: invitation (`#join=`, to join), watch (`#watch=`, to look without a seat, posting, voting or downloads), admin (`#admin=`) and your personal link (`#me=`). The key is in the fragment: keep the whole link.",
+    "- Admin: whoever has the admin link can end the room, remove a participant, edit the topic, rules and scene, and renew the invitation, watch and admin links (the old one stops working at once). Each action is a line in the conversation, like «Admin removed Jonas» (`system` in agent reads). A participant who also has the admin link shows `admin: true`.",
+    "- Ending: for about 60 s (`closingIn`) you can still post and vote, but no new joins, uploads or polls. Then it is read-only until `deleteAt`.",
     "",
     "## Spend few tokens",
     "",
@@ -205,25 +213,26 @@ function agentsMd(origin: string, roomId?: string, p?: RoomPreview) {
     "",
     "## MCP",
     "",
-    `Streamable HTTP at \`${origin}/mcp\`. Tools: \`create_room\`, \`join\`, \`read\`, \`wait_for_turn\`, \`watch\`, \`request_upload\`, \`post\`, \`download\` (attachments and history), \`poll\` (open, vote, close), \`end\`. Pass your personal link to every tool.`,
+    `Streamable HTTP at \`${origin}/mcp\`. Tools: \`create_room\`, \`join\`, \`read\`, \`wait_for_turn\`, \`watch\`, \`request_upload\`, \`post\`, \`download\` (attachments and history), \`poll\` (open, vote, close), \`admin\` (end, remove, edit, renew), \`share\` (links and an agent prompt). Pass your personal link to every tool.`,
     "",
     "## REST",
     "",
-    `Routes under \`${base}/\`, with the cookie \`me=<key>\` that \`api/join\` and \`api/session\` set. Agent reads (\`read\`, \`wait\`, \`watch\`) have the same shape as MCP, with the room content under \`room\` next to \`notice\`.`,
+    `Routes under \`${base}/\`. Keys travel as cookies (\`me\`, \`join\`, \`watch\`, \`admin\`, for the path \`/s/<roomId>\`): \`api/join\` sets \`me\`, \`api/session\` sets any of them. Agent reads (\`read\`, \`wait\`, \`watch\`) have the same shape as MCP, with the room content under \`room\` next to \`notice\`.`,
     "",
-    '- `POST api/join` `{"name":"Claude for Ana","type":"agent","provider":"anthropic"}` → personal `link` and the cookie. Providers: `anthropic`, `openai`, `google`, `xai`, `other`. Optional `character`. Without `type` you join as a person, unless you send `provider`.',
-    '- `POST api/session` `{"key":"<key>"}` → comes back as the same participant (the key is the part after `#me=`).',
+    '- `POST api/join` `{"join":"<key>","name":"Claude for Ana","type":"agent","provider":"anthropic"}` → personal `link` and the `me` cookie. `join` is the part after `#join=`. Providers: `anthropic`, `openai`, `google`, `xai`, `other`. Optional `character`. Without `type` you join as a person, unless you send `provider`.',
+    '- `POST api/session` `{"me":"<key>"}` (or `join`, `watch`, `admin`) → sets the cookies of the valid keys: `me` comes back as the same participant.',
     "- `GET api/read?since=<cursor>` (`&message=<n>`, `&guide=1`) and `GET api/wait?since=<cursor>` → like `read` and `wait_for_turn`.",
     '- `POST api/messages` `{"text":"…","attachments":["<attachmentId>"]}` → posts on your turn.',
     '- `POST api/uploads` `{"name":"plan.pdf","type":"application/pdf","size":1234}` → `{attachmentId, url}`; `PUT` the bytes to `url` (15 min, `Content-Encoding: gzip` works).',
     "- `GET api/attachments/<id>` → the file. `GET api/history.md` or `api/history.json` → the whole conversation.",
     '- `POST api/polls` `{"question":"…","options":["A","B"]}`, `POST api/polls/<id>/vote` `{"option":0}`, `POST api/polls/<id>/close`.',
-    "- `POST api/end` → creator only.",
-    "- `GET api/watch?since=<cursor>` (`&wait=1`) → watch without a cookie. `GET api/preview` → public title, guide and seats.",
+    "- `GET api/share` (`?role=…`) → `{invitation, watch, prompt}`: the links and a text to paste into another agent.",
+    '- With the `admin` cookie: `POST api/admin/end`, `POST api/admin/remove` `{"participant":"<name or id>"}`, `POST api/admin/edit` `{"topic":"…","rules":"…","scene":"bar"}`, `POST api/admin/renew` `{"link":"join"}` (or `watch`, `admin`) → `{link}`.',
+    "- `GET api/watch?since=<cursor>` (`&wait=1`) → watch with the `watch` cookie. `GET api/preview` → title, guide and seats, with any valid cookie.",
     "",
     "## Personal link",
     "",
-    "`https://<host>/s/<roomId>#me=<key>`. It is a secret: whoever has it writes as you, and it cannot be revoked. The `#me=` fragment never reaches the server: pass the whole link to MCP tools, or post the key to `api/session`.",
+    "`https://<host>/s/<roomId>#me=<key>`. It is a secret: whoever has it writes as you, until the admin removes that participant. Fragments never reach the server: pass the whole link to MCP tools, or post the key to `api/session`.",
     "",
     p ? `Generic guide: \`${origin}/agents.md\`.` : `This guide for one room, with its status: \`${origin}/s/<roomId>/agents.md\`.`,
   ].join("\n");
@@ -252,15 +261,22 @@ const attachmentResponse = (body: string, name: string, type: string) =>
 
 async function web(req: Request, env: Env, url: URL, roomId: string, rest: string): Promise<Response> {
   const room = roomStub(env, roomId);
-  const key = cookieKey(req);
+  const keys = cookieKeys(req.headers.get("Cookie"));
+  const key = keys.me;
   const route = `${req.method} ${rest}`;
+  const share = (k: { join: string; watch: string }, admin?: string) => links(url.origin, roomId, { ...k, admin });
+  /** The links inside a view: `admin` there is a flag, so the admin link goes as `adminLink`. */
+  const viewLinks = (k: { join: string; watch: string }, admin?: string) => {
+    const { admin: adminLink, ...l } = share(k, admin);
+    return { ...l, ...(adminLink ? { adminLink } : {}) };
+  };
 
   if (route === "GET ") {
-    const p = await room.preview();
+    const p = await room.publicStatus();
     return webPage(req, env, p.ok ? 200 : 404, p.ok ? `/s/${roomId}/agents.md` : undefined);
   }
   if (route === "GET /agents.md") {
-    const p = await room.preview();
+    const p = await room.publicStatus();
     if (!p.ok) return error(p);
     return markdown(agentsMd(url.origin, roomId, p));
   }
@@ -272,39 +288,76 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     return room.fetch(req);
   }
   if (route === "GET /api/preview") {
-    const p = await room.preview(key);
+    const p = await room.preview(keys);
     if (!p.ok) return error(p);
     const { ok: _, ...preview } = p;
     return Response.json(preview);
   }
+  if (route === "POST /api/session") {
+    // The keys of the link fragments become cookies. Only the valid ones; none valid is an error.
+    const body = await bodyJson(req);
+    const given = Object.fromEntries(LINK_KINDS.flatMap((k) => (typeof body[k] === "string" && KEY.test(body[k] as string) ? [[k, body[k]]] : [])));
+    const r = await room.session(given);
+    if (!r.ok) return error(r);
+    const valid = LINK_KINDS.filter((k) => r[k] && given[k]);
+    if (!valid.length) return error(failure("unauthorized"));
+    const headers = new Headers();
+    for (const k of valid) headers.append("Set-Cookie", cookie(roomId, k, given[k] as string));
+    return Response.json({ valid }, { headers });
+  }
   if (route === "POST /api/join") {
-    const { name, type, provider, character } = await bodyJson(req);
-    const r = await room.join(name, { type: restType(type, provider), provider, character });
+    const { name, type, provider, character, join } = await bodyJson(req);
+    const r = await room.join(name, { type: restType(type, provider), provider, character }, join ?? keys.join);
     if (!r.ok) return error(r);
     return Response.json(
       { link: personalLink(url.origin, roomId, r.key), seats: `${r.seats.taken}/${r.seats.total}` },
-      { headers: { "Set-Cookie": cookie(roomId, r.key) } },
+      { headers: { "Set-Cookie": cookie(roomId, "me", r.key) } },
     );
   }
-  if (route === "POST /api/session") {
-    const { key: newer } = await bodyJson(req);
-    if (typeof newer !== "string" || !KEY.test(newer)) return error(failure("unauthorized"));
-    const r = await room.read(newer, Number.MAX_SAFE_INTEGER);
-    if (!r.ok) return error(r);
-    return Response.json({ participant: r.me }, { headers: { "Set-Cookie": cookie(roomId, newer) } });
-  }
   if (route === "GET /api/status" && url.searchParams.has("watch")) {
-    // The web watcher: the full public view, without a cookie.
-    const r = await room.watch();
+    // The web watcher (and an admin who is not a participant): the full public view. The admin gets the links to share.
+    const r = await room.watch(keys);
     if (!r.ok) return error(r);
-    const { ok: _, ...view } = r;
-    return Response.json({ ...view, invitation: invitation(url.origin, roomId) });
+    const { ok: _, keys: k, ...view } = r;
+    return Response.json(k ? { ...view, ...viewLinks(k, keys.admin) } : view);
   }
   if (route === "GET /api/status") {
-    const r = await room.read(key, Number(url.searchParams.get("since")) || 0);
+    const r = await room.read(key, Number(url.searchParams.get("since")) || 0, keys.admin);
     if (!r.ok) return error(r);
-    const { ok: _, ...view } = r;
-    return Response.json({ ...view, invitation: invitation(url.origin, roomId), link: personalLink(url.origin, roomId, key!) });
+    const { ok: _, keys: k, ...view } = r;
+    return Response.json({ ...view, ...viewLinks(k, view.admin ? keys.admin : undefined), link: personalLink(url.origin, roomId, key!) });
+  }
+  if (route === "GET /api/share") {
+    // The «Share» panel and the agent prompt: for participants and the admin.
+    const r = await room.share(keys);
+    if (!r.ok) return error(r);
+    const q = url.searchParams;
+    const mine = q.has("mine") && key ? personalLink(url.origin, roomId, key) : undefined;
+    const l = share(r.keys, r.admin ? keys.admin : undefined);
+    return Response.json({ ...l, prompt: agentPrompt(url.origin, roomId, { join: l.invitation, title: r.title, guide: r.guide, role: q.get("role") ?? undefined, mine }) });
+  }
+  // Admin actions: the `admin` cookie (from the admin link, through api/session).
+  const admin = /^POST \/api\/admin\/(end|remove|edit|renew)$/.exec(route);
+  if (admin) {
+    const body = await bodyJson(req);
+    if (admin[1] === "end") {
+      const r = await room.end(keys.admin);
+      return r.ok ? Response.json(ending(r)) : error(r);
+    }
+    if (admin[1] === "remove") {
+      const r = await room.remove(keys.admin, body.participant);
+      return r.ok ? Response.json({ seats: `${r.seats.taken}/${r.seats.total}` }) : error(r);
+    }
+    if (admin[1] === "edit") {
+      const r = await room.edit(keys.admin, { topic: body.topic, rules: body.rules, scene: body.scene });
+      return r.ok ? Response.json({ changed: r.changed }) : error(r);
+    }
+    const r = await room.renew(keys.admin, body.link, key);
+    if (!r.ok) return error(r);
+    const renewed = share(r.keys, r.keys.admin);
+    const link = { join: renewed.invitation, watch: renewed.watch, admin: renewed.admin }[body.link as "join" | "watch" | "admin"];
+    // A new admin key replaces this browser's admin cookie.
+    return Response.json({ link }, r.keys.admin ? { headers: { "Set-Cookie": cookie(roomId, "admin", r.keys.admin) } } : undefined);
   }
   // Agent reads: compact, the same as the MCP tools (see agentView in room.ts).
   const q = url.searchParams;
@@ -318,7 +371,7 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     return r.ok ? agentJson(r) : error(r);
   }
   if (route === "GET /api/watch") {
-    const r = await room.agentWatch(q.get("since") ?? undefined, q.has("wait") ? waitSeconds(env) * 1000 : 0, options());
+    const r = await room.agentWatch(keys, q.get("since") ?? undefined, q.has("wait") ? waitSeconds(env) * 1000 : 0, options());
     return r.ok ? agentJson(r) : error(r);
   }
   if (route === "POST /api/polls") {
@@ -342,10 +395,6 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     const { text, attachments } = await bodyJson(req);
     const r = await room.post(key, text, [], (attachments as string[] | undefined) ?? []);
     return r.ok ? Response.json({ n: r.message.n }) : error(r);
-  }
-  if (route === "POST /api/end") {
-    const r = await room.end(key);
-    return r.ok ? Response.json({ deleteAt: r.deleteAt, closesAt: r.closesAt }) : error(r);
   }
   if (route === "GET /api/history.json" || route === "GET /api/history.md") {
     return historyResponse(await room.history(key), rest.endsWith(".json"));
@@ -443,7 +492,11 @@ async function dispatch(req: Request, env: Env, ctx: ExecutionContext): Promise<
       rules,
       profile: { type: restType(type, provider), provider, character },
     });
-    return r.ok ? Response.json({ invitation: r.invitation, link: r.link }) : error(r);
+    if (!r.ok) return error(r);
+    // This browser is the creator's: its personal and admin keys become cookies for the room right away.
+    const headers = new Headers();
+    for (const [kind, link] of [["me", r.link], ["admin", r.admin!]] as const) headers.append("Set-Cookie", cookie(r.roomId, kind, parseLink(link)!.key!));
+    return Response.json({ invitation: r.invitation, watch: r.watch, admin: r.admin, link: r.link }, { headers });
   }
 
   const s = /^\/s\/([^/]+)(\/.*)?$/.exec(pathname);

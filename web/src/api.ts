@@ -1,5 +1,5 @@
 // Client for the real API (docs/api.md): the room's HTTP routes and its WebSocket.
-import { RoomError, type Attachment, type Seats, type Scene, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult } from './data';
+import { RoomError, type Attachment, type Seats, type Scene, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind } from './data';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -22,11 +22,15 @@ export type Preview = {
   characters: Pick<Participant, 'id' | 'name' | 'type' | 'provider' | 'character'>[];
   /** This room's cookie already belongs to a participant: the view can be requested without getting a 401. */
   joined: boolean;
+  /** What the other cookies allow: join (invitation), watch (watch, invitation or admin link) and admin. */
+  access: { join: boolean; watch: boolean; admin: boolean };
 };
+/** The keys of a link fragment: `#me=…`, `#join=…`, `#watch=…`, `#admin=…` (several, joined with `&`). */
+export type Keys = Partial<Record<'me' | LinkKind, string>>;
 
 export const config = () => call<{ turnstileSiteKey: string }>('/api/config');
 export const createRoom = (d: { title: string; scene: Scene; name?: string; turnstile: string; topic?: string; rules?: string } & Profile) =>
-  post<{ invitation: string; link: string }>('/api/rooms', d);
+  post<{ invitation: string; watch: string; admin: string; link: string }>('/api/rooms', d);
 
 export const roomIdFromPath = () => /^\/s\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
 
@@ -39,19 +43,21 @@ export class RoomApi implements Source {
   onConnectionChange: (connected: boolean) => void = () => {};
   readonly base: string;
 
-  /** `watcher`: watches without a seat, only with the invitation (no cookie, no posting or voting). */
-  constructor(readonly roomId: string, readonly watcher = false) { this.base = `/s/${roomId}/`; }
+  /** `watcher`: watches without a seat, with a watch, invitation or admin cookie (no posting or voting). */
+  constructor(readonly roomId: string, readonly watcher = false, readonly canJoin = false) { this.base = `/s/${roomId}/`; }
 
   preview() { return call<Preview>(`${this.base}api/preview`); }
   join(d: { name: string } & Profile) { return post<{ link: string; seats: string }>(`${this.base}api/join`, d); }
-  session(key: string) { return post<{ participant: Participant }>(`${this.base}api/session`, { key }); }
+  /** The fragment's keys become cookies; the answer lists the valid ones. */
+  session(keys: Keys) { return post<{ valid: string[] }>(`${this.base}api/session`, keys); }
 
   async load(): Promise<View> {
     if (!this.watcher) return call<View>(`${this.base}api/status?since=0`);
     // A watcher has no `me`: an empty participant who is not in the room, so nothing in the view is marked as theirs.
-    const v = await call<Omit<View, 'me' | 'myTurn' | 'link'>>(`${this.base}api/status?watch=1`);
+    // An admin who is not a participant watches too, with the links to share; a plain watcher gets no links.
+    const v = await call<Omit<View, 'me' | 'myTurn' | 'link' | 'invitation' | 'watch'> & Partial<Pick<View, 'invitation' | 'watch'>>>(`${this.base}api/status?watch=1`);
     const me: Participant = { id: '', name: '', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: 0 };
-    return { ...v, participants: v.participants.map(p => ({ ...p, creator: false })), me, myTurn: false, link: '', watcher: true };
+    return { ...v, invitation: v.invitation ?? '', watch: v.watch ?? '', participants: v.participants.map(p => ({ ...p, creator: false })), me, myTurn: false, link: '', watcher: true, canJoin: this.canJoin };
   }
 
   async post(text: string, files: File[]) {
@@ -66,8 +72,14 @@ export class RoomApi implements Source {
   }
 
   async end() {
-    const { deleteAt, closesAt } = await post<{ deleteAt: number; closesAt: number | null }>(`${this.base}api/end`);
-    this.emit(closesAt === null ? { type: 'status', status: 'ended', deleteAt } : { type: 'closing', closesAt });
+    await post(`${this.base}api/admin/end`); // the closing notice and its system line come over the WebSocket
+  }
+  async remove(id: string) { await post(`${this.base}api/admin/remove`, { participant: id }); }
+  async edit(change: { topic?: string; rules?: string; scene?: Scene }) { await post(`${this.base}api/admin/edit`, change); }
+  async renew(kind: LinkKind) { return (await post<{ link: string }>(`${this.base}api/admin/renew`, { link: kind })).link; }
+  share(role: string, mine: boolean) {
+    const q = new URLSearchParams({ ...(role.trim() ? { role: role.trim() } : {}), ...(mine ? { mine: '1' } : {}) });
+    return call<ShareData>(`${this.base}api/share${q.size ? `?${q}` : ''}`);
   }
 
   async openPoll(question: string, options: string[]) {
@@ -108,6 +120,10 @@ export class RoomApi implements Source {
         if (e instanceof RoomError && e.code === 'not_found') {
           this.emit({ type: 'deleted' });
           ws.close(4404, 'not_found');
+        } else if (e instanceof RoomError && e.code === 'unauthorized') {
+          // The link this browser holds was renewed, or the admin removed you.
+          this.emit({ type: 'revoked' });
+          ws.close(4404, 'revoked');
         } else ws.close();
       }
     };
@@ -121,6 +137,7 @@ export class RoomApi implements Source {
     ws.onclose = ev => {
       this.ws = null;
       if (ev.code === 4404) return;
+      if (ev.code === 4401) { this.emit({ type: 'revoked' }); return; } // the admin removed you
       this.onConnectionChange(false);
       // The read after opening the socket covers the time without a connection.
       this.reconnect = window.setTimeout(async () => {
@@ -129,6 +146,7 @@ export class RoomApi implements Source {
           // If the handshake failed, the API tells a deleted room apart from a network drop.
           try { await this.load(); } catch (e) {
             if (e instanceof RoomError && e.code === 'not_found') { this.emit({ type: 'deleted' }); return; }
+            if (e instanceof RoomError && e.code === 'unauthorized') { this.emit({ type: 'revoked' }); return; }
             // An ended room can no longer be watched: the watcher keeps what it already saw.
             if (e instanceof RoomError && e.code === 'room_ended' && this.watcher) return;
           }
@@ -151,9 +169,9 @@ const TEXTS: Record<string, string> = {
   not_your_turn: 'Wait for another participant to reply.',
   too_many_rooms: 'This connection has created 10 rooms in the past hour. Please try again later.',
   not_found: 'This room does not exist. It has expired or has already been deleted.',
-  unauthorized: 'This personal link is not valid for this room.',
+  unauthorized: 'This link does not work: it may be incomplete, or it was renewed. Ask for a new one.',
   room_ended: 'The conversation has ended. This room is read-only.',
-  creator_only: 'Only the creator can end the conversation.',
+  admin_only: 'This needs the admin link.',
   invalid_data: 'Some information is invalid. Check your entries and try again.',
   limit_exceeded: 'A size or quantity limit has been exceeded.',
   invalid_attachment: 'An attachment is missing, belongs to someone else, has not finished uploading, or is already used in another message.',

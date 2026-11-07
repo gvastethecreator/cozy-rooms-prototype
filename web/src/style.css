@@ -346,21 +346,16 @@ dialog::backdrop { background: #0b0c14c0; }
 dialog h2 { margin: 0 0 8px; font-size: var(--t-lg); }
 dialog p { margin: 0 0 16px; color: var(--text-2); }
 dialog .buttons-row { justify-content: flex-end; }
-#agent { width: min(680px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); overflow-y: auto; border-top-color: var(--accent); }
-#agent form { display: grid; gap: 14px; }
-#agent p { margin: 0; }
+#share { width: min(940px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); overflow-y: auto; border-top-color: var(--accent); }
+#share form { display: grid; gap: 14px; }
+#share p { margin: 0; }
 .agent-cab { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .agent-cab h2 { margin: 0 0 4px; }
 .agent-cab p { color: var(--text-2); }
-#agent .field > legend { margin-bottom: 6px; }
-.agent-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.agent-steps h3 { margin: 0 0 4px; font-size: var(--t-sm); }
-.agent-steps p { color: var(--text-2); font-size: var(--t-sm); margin-bottom: 6px !important; }
-.step-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 4px; }
-.step-cab h3 { margin: 0; }
+#share .field > legend { margin-bottom: 6px; }
 /* A shade at the bottom (and top) of a block while there is more to scroll: the shades scroll with the content and
    uncover the fixed ones only where text continues. */
-.agent-steps pre {
+.share-link, .share-text {
   background:
     linear-gradient(var(--code) 40%, transparent) top / 100% 28px no-repeat local,
     linear-gradient(transparent, var(--code) 60%) bottom / 100% 28px no-repeat local,
@@ -370,9 +365,9 @@ dialog .buttons-row { justify-content: flex-end; }
   width: 100%; margin: 0; padding: 10px 12px; max-height: 230px; overflow: auto; border: 2px solid var(--edge);
   font: var(--t-sm)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
 }
-#message-agent { max-height: 210px; }
-#agent .important p { color: var(--text); }
-#agent .options:not(.two) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.share-link { max-height: none; } /* a link is short: show all of it */
+#share .important p { color: var(--text); }
+#share .options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 dialog .button.danger { background: var(--danger); color: var(--over-light); border-color: var(--danger); }
 
 /* ---------------------------------------------------------------- phone: scene above the conversation */
@@ -422,7 +417,7 @@ dialog .button.danger { background: var(--danger); color: var(--over-light); bor
   /* Title and help share a row when both fit («Your turn  Ana wrote last»); if not, the help drops below. Never two lines of title. */
   .turn .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
   .turn b, .turn .last { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #agent .options:not(.two) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #share .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .content-guide { max-height: 30dvh; }
   .sign { top: 6px; padding: 3px 10px; font-size: var(--t-xs); }
   .lateral { border-left: 0; }
@@ -709,3 +704,35 @@ button.option-poll:hover { border-color: var(--accent); }
 .form-footer .foot-row .button + .button { margin-top: 0; }
 #watch-help { margin: 0; font-size: var(--t-xs); color: var(--text-2); }
 .actions #join, .actions #join:hover { background: var(--accent); color: var(--over-accent); border-color: var(--accent); }
+
+/* «Share»: the watch, join and admin links in three cards, and the agent prompt below them (one column on a phone). */
+.share-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.share-card { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 12px; background: var(--sup-2); border: 2px solid var(--edge); }
+.share-card h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-md); }
+.share-card > p { color: var(--text-2); font-size: var(--t-sm); }
+.share-card.admin { border-color: var(--danger); }
+.share-card.prompt { grid-column: 1 / -1; }
+.share-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.share-text { max-height: 220px; }
+#share input:not([type]) { width: 100%; min-height: 40px; padding: 6px 10px; background: var(--rear); border: 2px solid var(--strong-edge); border-radius: 0; color: var(--text); }
+#share input::placeholder { color: var(--text-2); opacity: .6; font-style: italic; }
+.check { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.connect summary { cursor: pointer; font-weight: 700; font-size: var(--t-sm); padding: 4px 0; }
+.connect[open] { display: grid; gap: 8px; }
+.connect p { color: var(--text-2); font-size: var(--t-sm); }
+@media (max-width: 860px) { .share-grid { grid-template-columns: 1fr; } }
+
+/* Admin: edit the room. */
+#edit-room { width: min(560px, calc(100vw - 32px)); border-top-color: var(--accent); }
+#edit-form { display: grid; gap: 12px; }
+#edit-form p { margin: 0; }
+#edit-form textarea, #edit-form select { width: 100%; min-height: 40px; padding: 6px 10px; background: var(--rear); border: 2px solid var(--strong-edge); border-radius: 0; color: var(--text); }
+#edit-form textarea { resize: vertical; }
+#edit-form select { appearance: auto; }
+
+/* A system line in the conversation: an admin action («Admin removed Jonas»). */
+.sys { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 6px; margin: 6px 14px; padding: 4px 8px; border: 1px dashed var(--edge); color: var(--text-2); font: var(--t-xs)/1.5 var(--mono); text-align: center; }
+.sys .ic { width: 14px; height: 14px; }
+.chip.admin { border-color: var(--danger); color: var(--text); }
+.list-part .remove-part { grid-column: 2; justify-self: start; margin-top: 6px; }
