@@ -9,7 +9,7 @@ import {
   HEIGHT, Kit, Lights, random, puddle, thin, halo, place, rock, particles, clock, texture, steam, window,
   type Place, type Room,
 } from './common';
-import { ROTATIONS, detailsInSeats, back, frameOf, screen } from './pieces';
+import { ROTATIONS, detailsInSeats, back, frameOf, screen, display } from './pieces';
 import { PINGPONG } from '../characters3d/actions';
 
 const WHITE = '#eef1f3', PAPER = '#fbfaf5', GRAY = '#a7b4c4', DARK_GRAY = '#7a8ba2', BOARD = '#55667d', INK = '#3a4a5e';
@@ -242,7 +242,9 @@ export function office(): Room {
   callTex.wrapT = THREE.RepeatWrapping; callTex.repeat.set(1, 0.25);
   const tvMat = screen(callTex);
   k.box(n, 1.36, 0.8, 0.06, BLACK2, 1.0, 1.3, -4.95);
-  thin(k.box(n, 1.26, 0.7, 0.01, tvMat, 1.0, 1.35, -4.917));
+  const call = thin(k.box(n, 1.26, 0.7, 0.01, tvMat, 1.0, 1.35, -4.917));
+  // The last attachment takes the video call's place, as if someone shared their screen.
+  display(k, n, 1.26, 0.7, 1.0, 1.7, -4.909, { glow: true, bg: '#141b26', ink: '#e8f0f8', covers: call });
   k.box(n, 0.34, 0.05, 0.07, BLACK, 1.0, 2.1, -4.93);
   const cameraLed = thin(k.box(n, 0.02, 0.02, 0.01, k.mat('#e05a5b', 2), 1.12, 2.115, -4.893));
   k.box(nb, 1.3, 0.5, 0.42, WOOD, 1.0, 0, -4.76);

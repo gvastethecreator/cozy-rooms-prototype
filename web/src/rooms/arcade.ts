@@ -9,7 +9,7 @@ import {
   HEIGHT, Kit, Lights, random, puddle, chairCircle, exterior, thin, halo, rock, particles, clock, texture, window,
   type Interest, type Room,
 } from './common';
-import { ROTATIONS, detailsInSeats, sign, frameOf } from './pieces';
+import { ROTATIONS, detailsInSeats, sign, frameOf, display } from './pieces';
 
 const NIGHT = '#1c1a30', PANEL = '#3a3670', PINK = '#ff5aa0', CYAN = '#5ee8f0', AMBER = '#ffc050', CREAM = '#f4ecd8';
 const METAL = '#b8bcc8';
@@ -234,6 +234,8 @@ export function arcade(): Room {
     k.box(c, W - 0.08, 0.72, 0.04, '#121424', 0, 1.1, 0.12);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.5), createScreen(32, 24, GAMES[i], i * 1.7));
     screen.position.set(0, 1.47, 0.145); screen.rotation.x = -0.08; c.add(k.live(screen));
+    // The middle cabinet on the north wall shows the last attachment while nobody plays it.
+    if (i === 1) display(k, c, 0.66, 0.5, 0, 1.47, 0.148, { glow: true, bg: '#0a0a12', ink: '#f4f4f4', covers: screen, busy: () => machines[1].use > 0 }, -0.08);
     k.box(c, W + 0.04, 0.34, 0.6, color, 0, 2.0, -0.12);
     const marquee = new THREE.MeshBasicMaterial({ map: texture(32, 8, g => {
       g.fillStyle = ['#ff5aa0', '#41a6f6', '#ffcd75', '#a070f0', '#38b764', '#ef7d57'][i]; g.fillRect(0, 0, 32, 8);

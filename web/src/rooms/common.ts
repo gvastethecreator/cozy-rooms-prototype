@@ -38,6 +38,13 @@ export type Interest = {
   since?: number;
 };
 export type Wall = { group: THREE.Group; normal: THREE.Vector3; low: number };
+/**
+ * Where the room shows the last attachment (painted by `attachment-screen.ts`): a `w` × `h` plane facing +z, hidden
+ * until there is one. `glow`: a screen that lights itself (the same by day and by night); otherwise a board or a painting
+ * that the room light reaches. `bg` and `ink`: the card colors. `covers`: what it replaces while it shows (the TV's own image).
+ * `busy`: the room uses the surface for something else right now (someone playing the console).
+ */
+export type Display = { plane: THREE.Mesh; w: number; h: number; glow: boolean; bg: string; ink: string; covers?: THREE.Object3D; busy?: () => boolean };
 export type Room = {
   scene: Scene;
   group: THREE.Group;
@@ -51,6 +58,7 @@ export type Room = {
   drink: 'tumbler' | 'cup';
   /** Seats with someone (assigned, even while standing): the routines fill it every frame. */
   taken: Set<Place>;
+  display?: Display;
   /** `little`: automatic low quality, half of the particles. */
   animate(t: number, movement: boolean, little: boolean): void;
   end(si: boolean): void;
@@ -102,6 +110,8 @@ export class Kit {
   extras: Place[] = [];
   /** See `Room.taken`. */
   readonly taken = new Set<Place>();
+  /** See `Room.display` (`display` in `pieces.ts`). */
+  display?: Display;
   end = false;
   hour = moment(localHour());
 
@@ -249,7 +259,7 @@ export class Kit {
     for (const p of this.walls) this.fuse(p.group, 2);
     this.fuse(this.group, 0);
     return {
-      scene, group: this.group, rear, seats, extras: this.extras, walls: this.walls, interest: this.interest, drink: this.drink, taken: this.taken,
+      scene, group: this.group, rear, seats, extras: this.extras, walls: this.walls, interest: this.interest, drink: this.drink, taken: this.taken, display: this.display,
       animate: (t, moving, little) => this.animate(t, moving, little),
       end: si => { this.end = si; },
     };

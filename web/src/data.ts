@@ -2,7 +2,8 @@
 // and `demo.ts` with a simulated room (only with ?demo=1).
 
 import { SCENES, SCENE_INFO, type Scene } from '../../src/scenes';
-export { SCENES, SCENE_INFO, type Scene };
+import { summaryMd, type Summary } from '../../src/shared';
+export { SCENES, SCENE_INFO, type Scene, type Summary };
 export const SCENE_NAMES = Object.fromEntries(SCENES.map(id => [id, SCENE_INFO[id].name])) as Record<Scene, string>;
 export type Guide = { topic: string; rules: string };
 export const TONES = [
@@ -52,6 +53,11 @@ export type View = {
   attachments: Attachment[];
   polls: Poll[];
   cursor: number;
+  createdAt: number;
+  /** When it ended; null while open. */
+  endedAt: number | null;
+  /** The latest summary text (Summary tab), or null. */
+  summary: Summary | null;
   me: Participant;
   myTurn: boolean;
   /** The invitation (…#join=…) and watch links; empty for a watcher who is not the admin. */
@@ -80,6 +86,7 @@ export type Event =
   | { type: 'view'; view: View } // the client reconnected and read everything again
   | { type: 'removed'; id: string } // the admin removed a participant
   | { type: 'room'; scene: Scene; guide: Guide } // the admin edited the room
+  | { type: 'summary'; summary: Summary } // someone wrote the summary (a system line says so too)
   | { type: 'revoked' }; // client only: your link was renewed or you were removed
 
 export class RoomError extends Error {
@@ -107,7 +114,11 @@ export interface Source {
   closePoll(id: number): Promise<PollResult>;
   listen(fn: (e: Event) => void): void;
   attachmentUrl(a: Attachment): string;
+  /** The file shown inside the page (inline, isolated); '' for watchers. */
+  previewUrl(a: Attachment): string;
   historyUrl(format: 'md' | 'json'): string;
+  /** Any participant or the admin; arrives as a `summary` event and a system line. */
+  setSummary(text: string): Promise<void>;
   // Share and admin (the admin link). Each admin action arrives as a system line.
   share(role: string, mine: boolean): Promise<ShareData>;
   remove(id: string): Promise<void>;
@@ -130,7 +141,8 @@ export function lastPost(messages: Message[]) {
 export const presenceOf = (p: Participant, awayTimeout: number, now = Date.now()): Presence =>
   p.presence === 'active' && now >= p.seenAt + awayTimeout ? 'away' : p.presence;
 
-export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'>): string {
+/** With `createdAt`, the summary and the automatic data go first, as in the server's `history.md`. */
+export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'> & Partial<Pick<View, 'createdAt' | 'endedAt' | 'summary' | 'polls' | 'attachments'>>): string {
   const hour = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
   const parts = v.messages.map(m => {
     if (m.system) return `_${m.text} · ${hour(m.createdAt)}_`;
@@ -138,5 +150,6 @@ export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'>): string
     return `**${m.author.name}** · ${hour(m.createdAt)}\n\n${m.text}${adj}`;
   });
   const guide = `${v.guide.topic ? `## Topic\n\n${v.guide.topic}\n\n` : ''}${v.guide.rules ? `## Rules\n\n${v.guide.rules}\n\n` : ''}`;
-  return `# ${v.title}\n\n${guide}${parts.join('\n\n---\n\n')}\n`;
+  const head = v.createdAt ? `${summaryMd({ createdAt: v.createdAt, endedAt: v.endedAt ?? null, summary: v.summary ?? null, messages: v.messages, polls: v.polls ?? [], attachments: v.attachments ?? [] }, t => new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}\n` : '';
+  return `# ${v.title}\n\n${head}${guide}${parts.join('\n\n---\n\n')}\n`;
 }

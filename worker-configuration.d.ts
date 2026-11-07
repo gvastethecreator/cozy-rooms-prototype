@@ -13,6 +13,8 @@ interface __BaseEnv_Env {
 	SIGNING_SECRET: string;
 	TURNSTILE_SECRET: string;
 	TURNSTILE_SITE_KEY: string;
+	VAPID_PUBLIC_KEY: string;
+	VAPID_PRIVATE_KEY: string;
 	ROOM: DurableObjectNamespace<import("./src/index").Room>;
 	IP_LIMIT: DurableObjectNamespace<import("./src/index").IpLimit>;
 }

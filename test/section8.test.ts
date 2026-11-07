@@ -594,7 +594,7 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   if (list.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).at(-1)!.slice(5);
   const tools: any[] = JSON.parse(body).result.tools;
   expect(tools.map((h) => h.name).sort()).toEqual(
-    ["admin", "create_room", "download", "join", "poll", "post", "read", "request_upload", "share", "wait_for_turn", "watch"],
+    ["admin", "create_room", "download", "join", "poll", "post", "read", "request_upload", "share", "summary", "wait_for_turn", "watch"],
   );
   expect(tools.filter((h) => h.outputSchema).map((h) => h.name)).toEqual([]);
   expect(tools.find((h) => h.name === "join").inputSchema.properties.name.description).toMatch(/^your display name$/);

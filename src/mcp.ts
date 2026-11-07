@@ -302,6 +302,26 @@ function createServer(env: Env, origin: string, ip: string) {
     },
   );
 
+  s.registerTool(
+    "summary",
+    {
+      description:
+        "The room summary. With text: write it (any participant or the admin, also after the room ended; replaces the last one; no turn used). Without: read it with the automatic data (minutes, messages per speaker, poll results). Reads bring it only when it changed.",
+      inputSchema: z.object({ link: z.string().describe("personal or admin link; watch link to read"), text: z.string().max(LIMITS.summary).optional().describe("Markdown") }),
+    },
+    async ({ link, text }) => {
+      const e = text === undefined ? keyed(link, "me", "admin", "watch", "join") : keyed(link, "me", "admin");
+      if ("ok" in e) return fail(e);
+      const room = roomStub(env, e.roomId);
+      if (text === undefined) {
+        const r = await room.readSummary({ [e.kind]: e.key });
+        return r.ok ? view(r) : fail(r);
+      }
+      const r = await room.writeSummary({ [e.kind]: e.key }, text);
+      return r.ok ? response({ n: r.n, cursor: r.cursor }) : fail(r);
+    },
+  );
+
   return s;
 }
 

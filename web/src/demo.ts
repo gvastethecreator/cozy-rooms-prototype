@@ -66,10 +66,11 @@ export class SimulatedRoom implements Source {
       invitation: `${baseLink}#join=Jq3vN8pL2xR7tY4wK9mB1cF6hD0sA5gE2uI8oZ3nV7`, watch: `${baseLink}#watch=Wt5rE2yU8iO1pA4sD7fG0hJ3kL6zX9cV2bN5mQ8wE1`,
       link: `${baseLink}#me=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
       admin: true, adminLink: `${baseLink}#admin=Ad7mN2bV5cX8zL1kJ4hG7fD0sA3pO6iU9yT2rE5wQ8`,
+      createdAt: now - 25 * MIN, endedAt: null, summary: null,
     };
     participants[0].admin = true;
     START.forEach((g, i) => this.add(author(g, i), now - (START.length - i) * 3 * MIN));
-    if (options.ended) { this.v.status = 'ended'; this.v.deleteAt = now + 48 * 60 * MIN - 47 * MIN; }
+    if (options.ended) { this.v.status = 'ended'; this.v.deleteAt = now + 48 * 60 * MIN - 47 * MIN; this.v.endedAt = now - 47 * MIN; this.v.createdAt = now - 95 * MIN; }
     if (options.auto !== false && !options.ended) this.schedule(2600);
   }
 
@@ -133,6 +134,7 @@ export class SimulatedRoom implements Source {
       this.v.status = 'ended';
       this.v.closesAt = null;
       this.v.deleteAt = Date.now() + 48 * 60 * MIN;
+      this.v.endedAt = Date.now();
       this.v.myTurn = false;
       for (const v of this.v.polls) if (v.open) this.close(v);
       this.emit({ type: 'status', status: 'ended', deleteAt: this.v.deleteAt });
@@ -236,6 +238,13 @@ export class SimulatedRoom implements Source {
   }
 
   attachmentUrl(a: Attachment) { return this.url(a.id, () => this.content.get(a.id) ?? new Blob([''])); }
+  previewUrl(a: Attachment) { return this.attachmentUrl(a); }
+
+  async setSummary(text: string) {
+    this.v.summary = { text: text.trim(), by: this.v.me.name, at: Date.now() };
+    this.system(`${this.v.me.name} updated the summary`);
+    this.emit({ type: 'summary', summary: { ...this.v.summary } });
+  }
 
   historyUrl(format: 'md' | 'json') {
     const { invitation: _i, link: _e, ...view } = this.v;

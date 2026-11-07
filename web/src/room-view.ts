@@ -1,11 +1,16 @@
 import { SCENES, historyMd, LIMITS, myTurn, lastPost, SCENE_NAMES, presenceOf, TONES, type Scene, type Event, type Source, type Message, type View, type Poll } from './data';
 import type { SimulatedRoom } from './demo';
 import { RoomApi, errorText } from './api';
+import { mountAlerts } from './alerts';
+import { mentionSuggest } from './mentions-ui';
 import type { Scene3D, Stage, SceneStatus, Mark, CameraView } from './scene';
 import { sheetsFor, type Status, type Sheet } from './characters';
 import { Voice } from './voice';
 import { errorScreen } from './screens';
 import { connectShare, ask } from './share';
+import { connectPreviews, scanPreviews, announceAttachment } from './preview';
+import { summaryHTML, canWriteSummary, exportPlan, exportZip, ASK_ABOVE } from './summary';
+import { megabytes } from '../../src/shared';
 import { soundButton, closeSound, releaseSoundButton, sceneSound, charactersSound, turnSound } from './sound';
 import { CRT_CONTROLS, INITIAL_CRT, PRESETS_CRT, saveCRT, readCRT, crtValue, type CrtKey } from './crt-settings';
 import {
@@ -30,6 +35,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   let light = false;
   const crtPreferences = readCRT();
   const entryControls = new AbortController();
+  const alerts = mountAlerts(source instanceof RoomApi ? source.roomId : null, $<HTMLButtonElement>('#alerts'), () => view);
   const panelCRT = $('#panel-crt');
   const presetCRT = $<HTMLSelectElement>('#preset-crt');
   presetCRT.innerHTML = PRESETS_CRT.map(p => `<option value="${p.id}">${p.name}</option>`).join('') + '<option value="custom" disabled>Custom</option>';
@@ -135,9 +141,19 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       id: p.id, name: p.name, agent: providerOf(p), sheet: sheet(p.id),
       mark: mark(p.id), status: animation(p.id), me: p.id === view.me.id,
     })),
+    board: board(),
   });
+  /** The newest attachment for the room's display; watchers get no URL, so only its card. */
+  function board(): SceneStatus['board'] {
+    const a = view.attachments.at(-1);
+    if (!a) return null;
+    const by = view.participants.find(p => p.id === a.author)?.name ?? view.messages.find(m => m.n === a.message)?.author.name ?? 'Someone';
+    return { id: a.id, name: a.name, type: a.type, size: a.size, by, url: source.previewUrl(a) };
+  }
   const talk = (id: string, n?: number) => talking?.id === id && (n === undefined || view.messages.at(-1)?.n === n);
-  const ctx = (): Context => ({ view, sheet, attachmentUrl: a => source.attachmentUrl(a), mark, tone, talk, poll: id => polls.get(id) });
+  const ctx = (): Context => ({ view, sheet, attachmentUrl: a => source.attachmentUrl(a), previewUrl: a => source.previewUrl(a), mark, tone, talk, poll: id => polls.get(id) });
+  /** The newest attachment, for the scene's display (`room:attachment`, `latestAttachment()` in preview.ts). */
+  const announce = () => { const a = view.attachments.at(-1); announceAttachment(a, a ? source.previewUrl(a) : ''); };
 
   // ---------------------------------------------------------------- scene or row of seats
 
@@ -256,7 +272,8 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const end = view.status === 'ended';
     document.documentElement.dataset.scene = view.scene;
     document.documentElement.dataset.status = view.status;
-    document.title = `${view.title} · Agents Rooms`;
+    alerts.title(view.title); // with the page in the background, the title and the icon count new messages
+    alerts.paint();
     $('#title').textContent = view.title;
     const creator = view.participants.find(p => p.creator);
     const closes = !end && view.closesAt !== null;
@@ -291,6 +308,16 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     participantsHTML($('#list-part'), ctx());
     paintVoice();
     filesHTML($('#list-arch'), ctx());
+    paintSummary();
+  }
+
+  /** Only while its tab is open; keyboard focus stays on its button. */
+  function paintSummary() {
+    const panel = $('#panel-sum');
+    if (panel.hidden) return;
+    const focused = panel.contains(document.activeElement);
+    summaryHTML(panel, view);
+    if (focused) panel.querySelector<HTMLElement>('[data-write-summary]')?.focus({ preventScroll: true });
   }
 
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
@@ -305,6 +332,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     }
     if (spotlight) t.focus();
     if (t.id === 'tab-conv') { if (positionTx === null) down(); else tx.scrollTop = positionTx; }
+    if (t.id === 'tab-sum') paintSummary();
   }
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => pickTab(t));
@@ -380,6 +408,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       : view.participants.length > 1 ? '<p class="empty"><b>No messages yet</b>Anyone can write first.</p>'
       : `<div class="empty"><b>No messages yet</b>${EMPTY_INVITE}</div>`;
     else tx.append(...withDays(view.messages));
+    scanPreviews(tx);
     paintVoice();
     requestAnimationFrame(down);
   }
@@ -390,6 +419,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const newer = withDays([m], view.messages.at(-2));
     newer.at(-1)!.classList.add('arrive');
     tx.append(...newer);
+    scanPreviews(tx);
     paintVoice();
     if (follow || m.author.id === view.me.id) down();
     else {
@@ -399,9 +429,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     }
   }
   tx.addEventListener('scroll', () => { if (near()) { unread = 0; $('#newer').hidden = true; } });
+  connectPreviews(tx);
   $('#newer').addEventListener('click', down);
 
-  const asMarkdown = (m: Message) => historyMd({ ...view, guide: { topic: '', rules: '' }, messages: [m] }).replace(/^# .*\n\n/, '');
+  const asMarkdown = (m: Message) => historyMd({ title: view.title, guide: { topic: '', rules: '' }, messages: [m] }).replace(/^# .*\n\n/, '');
   tx.addEventListener('click', async e => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.copy');
     if (!b) return;
@@ -414,11 +445,48 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const ok = await copy(historyMd(view));
     notice(ok ? 'Conversation copied as Markdown.' : COPY_FAILURE, { bad: !ok });
   });
+  // «Export»: a ZIP with history.md and the files (watchers: only history.md). A big room says its size first.
+  const exportButton = $<HTMLButtonElement>('#export');
+  exportButton.addEventListener('click', async () => {
+    if (exportButton.getAttribute('aria-busy') === 'true') return;
+    const plan = exportPlan(view, source);
+    if (plan.bytes > ASK_ABOVE && !await ask(`Export ${megabytes(plan.bytes)}?`, `The ZIP has the history and ${plan.files.length} files. They download one by one before it saves.`, 'Export')) return;
+    const label = exportButton.querySelector('span')!;
+    exportButton.setAttribute('aria-busy', 'true');
+    try {
+      await exportZip(view, source, text => { label.textContent = text; });
+      notice(view.watcher ? 'Exported history.md. Watchers do not download files.' : 'Exported the conversation and its files.');
+    } catch (err) {
+      notice(errorText(err, 'Could not export. Check your connection and try again.'), { bad: true });
+    } finally {
+      exportButton.removeAttribute('aria-busy');
+      label.textContent = 'Export';
+    }
+  });
+
+  // Summary: anyone with a seat or the admin link writes it; only the latest is kept.
+  const summaryDialog = $<HTMLDialogElement>('#summary-dialog'), summaryForm = $<HTMLFormElement>('#summary-form');
+  $('#panel-sum').addEventListener('click', e => {
+    if (!(e.target as HTMLElement).closest('[data-write-summary]') || !canWriteSummary(view)) return;
+    (summaryForm.elements.namedItem('text') as HTMLTextAreaElement).value = view.summary?.text ?? '';
+    $('#summary-error').textContent = '';
+    summaryDialog.showModal();
+  });
+  $('#cancel-summary').addEventListener('click', () => summaryDialog.close());
+  summaryForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = String(new FormData(summaryForm).get('text') ?? '').trim();
+    if (!text) { $('#summary-error').textContent = 'Write the summary first.'; return; }
+    const save = $<HTMLButtonElement>('#save-summary');
+    save.setAttribute('aria-busy', 'true'); save.disabled = true;
+    try { await source.setSummary(text); summaryDialog.close(); } catch (err) { $('#summary-error').textContent = errorText(err, 'Could not save the summary.'); } finally { save.removeAttribute('aria-busy'); save.disabled = false; }
+  });
 
   // ---------------------------------------------------------------- composer
 
   const text = $<HTMLTextAreaElement>('#text');
   const send = $<HTMLButtonElement>('#send');
+  mentionSuggest(text, () => view.participants.filter(p => p.id !== view.me.id), entryControls.signal);
 
   function paintComposer() {
     const end = view.status === 'ended';
@@ -436,7 +504,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     $('#composer').hidden = end;
     $('#read-only').hidden = !end;
     if (end) {
-      $('#text-end').textContent = `Read-only until ${deletionDate(view.deleteAt!)}. Messages and files will then be deleted.`;
+      $('#text-end').textContent = `Read-only until ${deletionDate(view.deleteAt!)}; only the summary can still be written. Messages and files will then be deleted.`;
       for (const [id, f] of [['#end-md', 'md'], ['#end-json', 'json']] as const) {
         const a = $<HTMLAnchorElement>(id);
         a.href = source.historyUrl(f);
@@ -691,8 +759,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       if (m.n <= view.cursor) return;
       view.messages.push(m);
       view.attachments.push(...m.attachments);
+      if (m.attachments.length) announce();
       view.cursor = m.n;
       view.myTurn = myTurn(view);
+      alerts.message(m);
       // A system line («Admin removed Jonas») has nobody to speak it: straight to the transcript.
       if (m.system) { addMessage(m); paintComposer(); return; }
       voice.new(m, view.me.id);
@@ -742,6 +812,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       view.polls.forEach(savePoll);
       assigned = sheetsFor(sheets, view.participants);
       talking = null;
+      announce();
       paintEncabezado(); paintTranscript(); paintComposer(); paintScene();
     } else if (e.type === 'status') {
       view.status = 'ended';
@@ -755,6 +826,9 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       if (e.scene !== view.scene) { location.reload(); return; }
       view.guide = e.guide;
       paintEncabezado();
+    } else if (e.type === 'summary') {
+      view.summary = e.summary;
+      paintSummary();
     } else if (e.type === 'deleted') {
       destroy();
       errorScreen('This room was deleted', 'Its messages and files are gone. You can start a new room.');
@@ -792,6 +866,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   paintEncabezado();
   paintTranscript();
   paintComposer();
+  announce();
   void mountStage();
   document.querySelectorAll('.cd').forEach(el => { if (view.deleteAt) el.textContent = count(view.deleteAt); });
 
@@ -809,6 +884,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     stage?.destroy();
     voice.destroy();
     releaseSoundButton();
+    alerts.destroy();
     closeSound();
   }
   window.addEventListener('pagehide', e => {

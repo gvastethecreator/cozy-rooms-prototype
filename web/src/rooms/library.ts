@@ -9,7 +9,7 @@ import {
   HEIGHT, Kit, Lights, random, puddle, thin, halo, flames, place, rock, lookAtCenter, particles, clock, texture, steam, window,
   type Room,
 } from './common';
-import { ROTATIONS, detailsInSeats, back, frameOf } from './pieces';
+import { ROTATIONS, detailsInSeats, back, frameOf, display } from './pieces';
 
 const WOOD = '#6e4c34', DARK_WOOD = '#4e3628', LIGHT_WOOD = '#94683f', GOLD = '#c49a52', GREEN = '#426c56', DARK_GREEN = '#2f4a3f';
 const LEATHER = '#7a3b2e', DARK_LEATHER = '#5a2a22', PAPER = '#f4e5bf', CREAM = '#e6d4ac', MARBLE = '#d8d4cc', LEAF = '#5c754d';
@@ -257,7 +257,10 @@ export function library(): Room {
     g.fillStyle = '#5d275d'; g.fillRect(0, 19, 28, 3);
   }) });
   k.box(n, 1.18, 0.9, 0.06, GOLD, 0, 1.45, -4.96);
-  thin(k.box(n, 1.04, 0.76, 0.065, oil, 0, 1.52, -4.955));
+  const canvasOil = thin(k.box(n, 1.04, 0.76, 0.065, oil, 0, 1.52, -4.955));
+  // The last attachment hangs in the frame instead of the landscape, under the picture lamp. In front of the lamp's pool of
+  // light (z = -4.9), which would wash it out.
+  display(k, n, 1.04, 0.76, 0, 1.9, -4.896, { glow: false, bg: '#efe4c6', ink: '#24180f', covers: canvasOil });
   thin(k.box(n, 0.5, 0.04, 0.06, GOLD, 0, 2.43, -4.86));
   const paintingLamp = k.mat('#ffe9a4', 1.4);
   thin(k.box(n, 0.46, 0.015, 0.04, paintingLamp, 0, 2.42, -4.85));

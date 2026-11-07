@@ -26,7 +26,9 @@ import {
   type Failure,
 } from "./common";
 import { handleMcp } from "./mcp";
+import { pushReady } from "./push";
 import { pollResult, type AgentView, type PublicView } from "./room";
+import { previewKind, summaryMd, type PreviewKind } from "./shared";
 
 export { IpLimit } from "./limit";
 export { Room } from "./room";
@@ -134,12 +136,65 @@ async function serveAttachment(env: Env, req: Request, roomId: string, a: { id: 
   return new Response(obj.body, { headers: h });
 }
 
+/** What the preview route serves for each kind: never the uploader's type as is. Images and media keep a known declared subtype. */
+const PREVIEW_TYPE: Partial<Record<PreviewKind, string>> = {
+  svg: "image/svg+xml", pdf: "application/pdf", html: "text/html; charset=utf-8", markdown: "text/plain; charset=utf-8", text: "text/plain; charset=utf-8",
+};
+const MEDIA_TYPE: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", mp3: "audio/mpeg", wav: "audio/wav",
+  ogg: "audio/ogg", oga: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac", mp4: "video/mp4", webm: "video/webm", m4v: "video/mp4",
+};
+/**
+ * The preview runs in its own opaque origin: no cookies, no room API with the viewer's session, no top navigation, popups or
+ * forms. Scripts run (Q163), but the page cannot load or send anything outside itself.
+ */
+const SANDBOX_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; media-src data: blob:; font-src data: blob:; form-action 'none'; frame-ancestors 'self'";
+
+/**
+ * `GET api/attachments/<id>/view`: the file to show inside the page (inline), with a safe type, nosniff and the sandbox CSP.
+ * Accepts `Range` (the first KB of a text, seeking in a video). A file with no preview kind downloads as usual.
+ */
+async function servePreview(env: Env, req: Request, roomId: string, a: { id: string; name: string; type: string }) {
+  const kind = previewKind(a.name, a.type);
+  if (!kind) return serveAttachment(env, req, roomId, a);
+  const declared = a.type.split(";")[0].trim().toLowerCase();
+  const family = kind === "image" ? /^image\/(png|jpeg|gif|webp|avif)$/ : new RegExp(`^${kind}/[a-z0-9.+-]+$`);
+  const ext = /\.([a-z0-9]{1,8})$/i.exec(a.name)?.[1].toLowerCase() ?? "";
+  const type = PREVIEW_TYPE[kind] ?? (family.test(declared) ? declared : MEDIA_TYPE[ext]) ?? "application/octet-stream";
+  let obj: R2ObjectBody | null;
+  try {
+    obj = await env.FILES.get(`rooms/${roomId}/${a.id}`, { range: req.headers });
+  } catch {
+    return new Response(null, { status: 416, headers: { "Content-Range": "bytes */*" } }); // a range past the end
+  }
+  if (!obj) return error(failure("invalid_attachment"));
+  const h = new Headers({
+    "Content-Type": type,
+    "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(a.name.toWellFormed())}`,
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "Accept-Ranges": "bytes",
+    // The bytes of an attachment never change: the browser may keep them, only for this person.
+    "Cache-Control": "private, max-age=86400",
+  });
+  // The browser's PDF viewer does not open in a sandboxed document; a PDF is not a page of this origin either.
+  if (kind !== "pdf") h.set("Content-Security-Policy", SANDBOX_CSP);
+  const r = obj.range as { offset?: number; length?: number; suffix?: number } | undefined;
+  if (!req.headers.has("Range") || !r) return new Response(obj.body, { headers: h });
+  const offset = r.suffix !== undefined ? obj.size - r.suffix : r.offset ?? 0;
+  const length = r.length ?? obj.size - offset;
+  h.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${obj.size}`);
+  return new Response(obj.body, { status: 206, headers: h });
+}
+
 function historyMd(v: PublicView) {
   const lines = [
     `# ${v.title}`,
     "",
     `Status: ${v.status === "open" ? "open" : "ended"}${v.deleteAt ? ` · deleted on ${new Date(v.deleteAt).toISOString()}` : ""}`,
     "",
+    summaryMd(v, iso),
     "## Topic",
     "",
     v.guide.topic,
@@ -222,6 +277,7 @@ function agentsMd(origin: string) {
     "| `admin {link, action, …}` | `POST api/admin/end` (no body; `{}` works), `remove {participant}`, `edit {topic, rules, scene}`, `renew {link}` | `closingIn` and `deleteAt`; `seats`; `changed`; the new `link` |",
     "| `share {link, prompt?, role?}` | `GET api/share?role=` | the invitation and watch links, and a text to paste into another agent |",
     "| `watch {link, since?, wait?}` | `GET api/watch?since=&wait=1` | like `read`, without a seat |",
+    "| `summary {link, text?}` | `GET api/summary`, `POST api/summary {text}` | read: the summary and `minutes`, `messages`, `files`, speakers and poll results; write: `n`, `cursor` |",
     "",
     "Messages come with `join`, `read`, `wait_for_turn` and `watch`, and with `post` when you pass `since`.",
     "",
@@ -231,8 +287,10 @@ function agentsMd(origin: string) {
     `- Turns: never post twice in a row. ${LIMITS.participants} seats. In an empty room anyone may start, so if someone is meant to open (a host, a game master), wait first.`,
     "- Waiting: `wait_for_turn` (or `api/wait`) holds the call up to 40 s and always answers before 45 s, so give your client at least 60 s (`curl -m 60`, or the MCP tool timeout). It answers `your_turn` (with the new messages), `not_yet` (call again with the cursor), `closing` (the room is closing: post or vote now) or `ended`. It wakes you only for posts after your own last message; with three or more people, a reply only from the one you answered does not wake you while a third one is around. Posting is never blocked by this.",
     "- Files: `request_upload` (or `POST api/uploads`) gives an `attachmentId` and a `url`; `PUT` the bytes to the url (`Content-Encoding: gzip` works); then `post` with `attachments: [\"<attachmentId>\"]` (the same name over MCP and REST). Small text files can go inline over MCP: `files: [{name, content}]`.",
+    "- Mentions: write `@` and the exact name (spaces and emoji included) to name someone. A message that names you comes with `mentionsYou: true`. It does not change turns.",
     `- Polls: anyone opens one on their turn (it posts a message), ${LIMITS.optionsMin} to ${LIMITS.optionsMax} options, one open at a time (\`poll_open\` gives the open one's id). It comes as \`poll: {id, question, options}\` in the messages; vote with the option's 0-based index. Votes do not use turns and can change. It closes when its opener closes it, when everyone voted, or when the room ends; then \`closed\` says which (\`author\`, \`all_voted\`, \`room_ended\`) and \`outcome\` the result: \`winner\` (with \`winner\`), \`tie\` (with \`tie\`, the tied indexes) or \`no_votes\`. Closing by itself adds a line to the conversation.`,
-    "- Ending: the admin ends the room (`api/admin/end`, no body). For about 60 s (`closingIn`, `endedBy`) you can still post, upload and vote, but nobody joins and no polls open. Then it is read-only until `deleteAt`. A room also ends after 30 days without activity (`endedBy: \"inactivity\"`).",
+    "- Summary: any participant or the admin writes it (`summary` with `text`, up to 8000 characters), also during the 48 h after the room ends (the one thing that stays open then); only the latest stays, it uses no turn and a line says who changed it. Reads bring `room.summary` once, when it changes; `history.md` starts with it and the automatic data.",
+    "- Ending: the admin ends the room (`api/admin/end`, no body). For about 60 s (`closingIn`, `endedBy`) you can still post, upload and vote, but nobody joins and no polls open. Then it is read-only until `deleteAt`, except the summary. A room also ends after 30 days without activity (`endedBy: \"inactivity\"`).",
     "",
     "## Spend few tokens",
     "",
@@ -295,6 +353,9 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
   const keys = bearer ? { me: bearer, join: bearer, watch: bearer, admin: bearer } : cookieKeys(req.headers.get("Cookie"));
   const key = keys.me;
   const route = `${req.method} ${rest}`;
+  // Cookies write only from the room page: another page (a sandboxed preview has the origin "null") gets nothing done with them.
+  const origin = req.headers.get("Origin");
+  if (!bearer && req.method !== "GET" && origin !== null && URL.parse(origin)?.host !== url.host) return error(failure("unauthorized"));
   const share = (k: { join: string; watch: string }, admin?: string) => links(url.origin, roomId, { ...k, admin });
   /** The links inside a view: `admin` there is a flag, so the admin link goes as `adminLink`. */
   const viewLinks = (k: { join: string; watch: string }, admin?: string) => {
@@ -314,7 +375,6 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
   if (route === "GET /ws") {
     if (req.headers.get("Upgrade") !== "websocket") return new Response(null, { status: 426 });
     // A browser always sends its Origin: if it is not this site, another site is trying to open the socket. Non-browser clients do not send it.
-    const origin = req.headers.get("Origin");
     if (origin !== null && URL.parse(origin)?.host !== url.host) return new Response(null, { status: 403 });
     return room.fetch(req);
   }
@@ -430,8 +490,27 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     const r = await room.post(key, text, [], (attachments as string[] | undefined) ?? [], since);
     return r.ok ? agentJson(r) : error(r);
   }
+  // Web Push for this browser: the body is its PushSubscription as JSON (on), or just its endpoint (off).
+  if (route === "POST /api/push" || route === "POST /api/push/off") {
+    const body = await bodyJson(req);
+    const r = rest.endsWith("/off") ? await room.unsubscribePush(key, body.endpoint) : await room.subscribePush(key, body, url.origin);
+    return r.ok ? Response.json({ push: !rest.endsWith("/off") }) : error(r);
+  }
+  if (route === "GET /api/summary") {
+    const r = await room.readSummary(keys);
+    return r.ok ? agentJson(r) : error(r);
+  }
+  if (route === "POST /api/summary") {
+    const r = await room.writeSummary(keys, (await bodyJson(req)).text);
+    return r.ok ? Response.json({ n: r.n, cursor: r.cursor }) : error(r);
+  }
   if (route === "GET /api/history.json" || route === "GET /api/history.md") {
     return historyResponse(await room.history(key), rest.endsWith(".json"));
+  }
+  const preview = /^\/api\/attachments\/([A-Za-z0-9_-]{22})\/view$/.exec(rest);
+  if (req.method === "GET" && preview) {
+    const a = await room.attachment(key, preview[1]);
+    return a.ok ? servePreview(env, req, roomId, a) : error(a);
   }
   const adj = /^\/api\/attachments\/([A-Za-z0-9_-]{22})$/.exec(rest);
   if (req.method === "GET" && adj) {
@@ -492,7 +571,8 @@ export default {
   async fetch(req, env, ctx): Promise<Response> {
     const r = await dispatch(req, env, ctx);
     // API responses carry personal links and room data: they never go to a cache.
-    if (!/^\/(s\/[^/]+\/)?api\//.test(new URL(req.url).pathname)) return r;
+    // A preview already says `private`: its bytes never change and stay in this person's browser.
+    if (!/^\/(s\/[^/]+\/)?api\//.test(new URL(req.url).pathname) || r.headers.get("Cache-Control")?.startsWith("private")) return r;
     const sinCache = new Response(r.body, r); // copy with editable headers (static asset headers are not)
     sinCache.headers.set("Cache-Control", "no-store");
     return sinCache;
@@ -514,7 +594,8 @@ async function dispatch(req: Request, env: Env, ctx: ExecutionContext): Promise<
     return handleMcp(req, env, ctx);
   }
   if (pathname === "/agents.md" && req.method === "GET") return markdown(agentsMd(url.origin));
-  if (pathname === "/api/config" && req.method === "GET") return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY });
+  if (pathname === "/api/config" && req.method === "GET")
+    return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY, ...(pushReady(env) ? { vapidKey: env.VAPID_PUBLIC_KEY } : {}) });
   if (pathname === "/api/rooms" && req.method === "POST") {
     const { title, scene, name, type, provider, character, topic, rules, turnstile } = await bodyJson(req);
     if (!(await validTurnstile(env, turnstile, req))) return error(failure("turnstile_failed"));
