@@ -31,6 +31,8 @@ export type Poll = {
   id: number; author: { id: string; name: string }; question: string; options: string[];
   votes: number[]; voters: number; open: boolean; message: number; createdAt: number; closedAt: number | null;
   myVote?: number | null;
+  /** Once closed: why, and the winning option or the tied ones. */
+  closedBy?: ClosedBy; winner?: number; tie?: number[];
 };
 export type Seats = { taken: number; total: number };
 export type View = {
@@ -85,7 +87,9 @@ export class RoomError extends Error {
 }
 
 /** Answer to a vote or a close (docs/api.md): the counts, your vote, and `closed` once it closed. */
-export type PollResult = { votes: number[]; mine?: number; closed?: true };
+export type PollResult = { votes: number[]; mine?: number; closed?: ClosedBy; winner?: number; tie?: number[] };
+/** Why a poll closed: its opener closed it, everyone voted, or the room ended. */
+export type ClosedBy = 'author' | 'all_voted' | 'room_ended';
 
 /** What `Share` shows: the links and the text to paste into an agent. */
 export type ShareData = { invitation: string; watch: string; admin?: string; prompt: string };
