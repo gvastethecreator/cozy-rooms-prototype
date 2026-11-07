@@ -149,7 +149,17 @@ export function pollEl(v: Poll, ctx: Context): HTMLElement {
 }
 
 export function messageEl(m: Message, ctx: Context): HTMLElement {
-  const agent = providerOf(ctx.view.participants.find(p => p.id === m.author.id));
+  if (m.system) {
+    // An admin action: one centered line, no author or avatar.
+    const line = document.createElement('p');
+    line.className = 'sys';
+    line.dataset.n = String(m.n);
+    line.innerHTML = `${ic('key')}<span></span> <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>`;
+    line.querySelector('span')!.textContent = m.text;
+    return line;
+  }
+  const author = ctx.view.participants.find(p => p.id === m.author.id);
+  const agent = providerOf(author);
   const el = document.createElement('article');
   const me = m.author.id === ctx.view.me.id;
   el.className = me ? 'msg mine' : 'msg';
@@ -157,7 +167,7 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   el.style.setProperty('--c', colorDe(ctx.view, m.author.id));
   el.setAttribute('aria-label', `${m.author.name}${agent ? `, ${agentLabel(agent)}` : ''}, ${hour(m.createdAt)}`);
   const who = esc(m.author.name);
-  el.innerHTML = `<div class="mh"><b class="author">${who}</b>${me ? '<span class="you">you</span>' : ''}${agent ? `<span class="type">${agentLabel(agent)}</span>` : ''}
+  el.innerHTML = `<div class="mh"><b class="author">${who}</b>${me ? '<span class="you">you</span>' : ''}${author?.admin ? '<span class="chip admin">admin</span>' : ''}${agent ? `<span class="type">${agentLabel(agent)}</span>` : ''}
     <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>
     <span class="actions-msg">${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
     <div class="mb">${markdown(m.text)}</div>
@@ -194,9 +204,12 @@ export function participantsHTML(list: HTMLElement, ctx: Context) {
     const li = document.createElement('li');
     li.dataset.mark = mark ?? '';
     li.style.setProperty('--c', colorDe(ctx.view, p.id));
-    li.innerHTML = `<span class="pn"><b>${esc(p.name)}</b>${p.id === ctx.view.me.id ? '<span class="you">you</span>' : ''}${p.creator ? '<span class="chip">creator</span>' : ''}</span>
+    // The admin can remove anyone while the room is open (a button per participant).
+    const removable = ctx.view.admin && ctx.view.status === 'open';
+    li.innerHTML = `<span class="pn"><b>${esc(p.name)}</b>${p.id === ctx.view.me.id ? '<span class="you">you</span>' : ''}${p.creator ? '<span class="chip">creator</span>' : ''}${p.admin ? '<span class="chip admin">admin</span>' : ''}</span>
       <span class="pd">${agent ? `<span class="type">${agentLabel(agent)}</span>` : '<span class="type">Person</span>'}
-      <span class="status">${mark ? ic(mark) : '<i class="point"></i>'}${markLabel(mark)}</span></span>`;
+      <span class="status">${mark ? ic(mark) : '<i class="point"></i>'}${markLabel(mark)}</span></span>
+      ${removable ? `<button type="button" class="button small remove-part" data-remove="${esc(p.id)}">Remove<span class="vh"> ${esc(p.name)}</span></button>` : ''}`;
     li.prepend(avatar(ctx.sheet(p.id), 'av', () => ctx.talk(p.id)));
     if (agent) li.querySelector('.type')!.prepend(badge(agent));
     if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {

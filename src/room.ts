@@ -10,6 +10,8 @@ import {
   sha256,
   isValidType,
   iso,
+  linkKey,
+  cookieKeys,
   type Scene,
   type Failure,
   type Guide,
@@ -35,25 +37,38 @@ type RoomRow = {
   rules: string;
   /** While closing (after «End conversation»): when it becomes ended. */
   closes_at: number | null;
+  /** Revisions of the join and watch keys: renewing one bumps it and the old link stops working. */
+  join_rev: number;
+  watch_rev: number;
+  /** SHA-256 of the admin key; null in rooms created before admin links. */
+  admin_hash: string | null;
 };
 type ParticipantRow = {
   id: string;
   name: string;
   creator: number;
+  /** Holds the admin link too: shows the «Admin» badge. */
+  admin: number;
   type: "person" | "agent";
   provider: Provider | null;
   character: string | null;
   seen_at: number;
-  /** Guide version already delivered over MCP. */
+  /** Guide version already delivered to agent reads. */
   guide_seen?: string | null;
 };
 export type Presence = "listening" | "active" | "away";
-export type Participant = Omit<ParticipantRow, "creator" | "seen_at" | "guide_seen"> & {
+export type Participant = Omit<ParticipantRow, "creator" | "admin" | "seen_at" | "guide_seen"> & {
   creator: boolean;
+  admin: boolean;
   presence: Presence;
   seenAt: number;
 };
-const PARTICIPANT_FIELDS = "id, name, creator, type, provider, character, seen_at";
+/** The keys a request carries: personal (`me`), invitation (`join`), watch and admin. */
+export type Keys = { me?: unknown; join?: unknown; watch?: unknown; admin?: unknown };
+export type Access = { join: boolean; watch: boolean; admin: boolean };
+const PARTICIPANT_FIELDS = "id, name, creator, admin, type, provider, character, seen_at";
+/** System lines (admin actions) are messages without an author. */
+const SYSTEM = "";
 type AttachmentRow = {
   id: string;
   author: string;
@@ -84,6 +99,8 @@ export type Message = {
   attachments: Attachment[];
   /** Only on the message that opened a poll: its id. */
   poll?: number;
+  /** Only on system lines (admin actions): no author; `author.name` is «Admin». */
+  system?: true;
 };
 export type Poll = {
   id: number;
@@ -116,6 +133,8 @@ export type PublicView = {
   watchers: number;
   participants: Omit<Participant, "creator">[];
   awayTimeout: number;
+  /** The viewer holds a valid admin link. */
+  admin: boolean;
   messages: Message[];
   attachments: Attachment[];
   polls: Poll[];
@@ -155,10 +174,10 @@ CREATE TABLE IF NOT EXISTS votes (poll INTEGER NOT NULL, participant TEXT NOT NU
 const SCHEMA = `
 CREATE TABLE room (id TEXT PRIMARY KEY, title TEXT NOT NULL, scene TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
   last_activity INTEGER NOT NULL, delete_at INTEGER, topic TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL DEFAULT '', closes_at INTEGER,
-  poll_rev INTEGER NOT NULL DEFAULT 0);
+  poll_rev INTEGER NOT NULL DEFAULT 0, join_rev INTEGER NOT NULL DEFAULT 0, watch_rev INTEGER NOT NULL DEFAULT 0, admin_hash TEXT);
 CREATE TABLE participants (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
   creator INTEGER NOT NULL, type TEXT NOT NULL, provider TEXT, character TEXT, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL,
-  guide_seen TEXT);
+  guide_seen TEXT, admin INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE messages (n INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE attachments (id TEXT PRIMARY KEY, author TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL,
   size INTEGER NOT NULL, uploaded INTEGER NOT NULL, message INTEGER, expires_at INTEGER NOT NULL);
@@ -171,6 +190,11 @@ const NEW_COLUMNS = [
   ["participants", "guide_seen", "TEXT"],
   ["room", "poll_rev", "INTEGER NOT NULL DEFAULT 0"],
   ["polls", "rev", "INTEGER NOT NULL DEFAULT 0"],
+  ["room", "join_rev", "INTEGER NOT NULL DEFAULT 0"],
+  ["room", "watch_rev", "INTEGER NOT NULL DEFAULT 0"],
+  ["room", "admin_hash", "TEXT"],
+  ["participants", "admin", "INTEGER NOT NULL DEFAULT 0"],
+  ["participants", "removed", "INTEGER NOT NULL DEFAULT 0"],
 ] as const;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -278,7 +302,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private seats(): Seats {
-    return { taken: this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM participants").one().n, total: LIMITS.participants };
+    return { taken: this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM participants WHERE removed = 0").one().n, total: LIMITS.participants };
   }
 
   private watchers(except?: WebSocket) {
@@ -310,8 +334,8 @@ export class Room extends DurableObject<Env> {
   }
 
   private public(p: ParticipantRow): Participant {
-    const { creator, seen_at, guide_seen: _, ...rest } = p;
-    return { ...rest, creator: creator === 1, presence: this.presence(p), seenAt: seen_at };
+    const { creator, admin, seen_at, guide_seen: _, ...rest } = p;
+    return { ...rest, creator: creator === 1, admin: admin === 1, presence: this.presence(p), seenAt: seen_at };
   }
 
   private emitPresence(id: string) {
@@ -330,13 +354,15 @@ export class Room extends DurableObject<Env> {
 
   private newParticipant(name: string, creator: boolean, profile: NonNullable<ReturnType<typeof validateProfile>>, hash: string) {
     const now = Date.now();
-    const row: ParticipantRow = { id: random(16), name: name.trim(), creator: creator ? 1 : 0, ...profile, seen_at: now };
+    // The creator holds the admin link from the start.
+    const row: ParticipantRow = { id: random(16), name: name.trim(), creator: creator ? 1 : 0, admin: creator ? 1 : 0, ...profile, seen_at: now };
     this.sql.exec(
-      "INSERT INTO participants (id, name, key_hash, creator, type, provider, character, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO participants (id, name, key_hash, creator, admin, type, provider, character, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       row.id,
       row.name,
       hash,
       row.creator,
+      row.admin,
       row.type,
       row.provider,
       row.character,
@@ -376,25 +402,41 @@ export class Room extends DurableObject<Env> {
 
   private messages(since: number): Message[] {
     const rows = this.sql
-      .exec<{ n: number; author: string; name: string; text: string; created_at: number; poll: number | null }>(
-        `SELECT m.n, m.author, p.name, m.text, m.created_at, v.id AS poll FROM messages m JOIN participants p ON p.id = m.author
+      .exec<{ n: number; author: string; name: string | null; text: string; created_at: number; poll: number | null }>(
+        `SELECT m.n, m.author, p.name, m.text, m.created_at, v.id AS poll FROM messages m LEFT JOIN participants p ON p.id = m.author
          LEFT JOIN polls v ON v.message = m.n WHERE m.n > ? ORDER BY m.n`,
         since,
       )
       .toArray();
     const attachments = this.attachmentsOf("message > ?", since);
-    return rows.map((m) => ({
-      n: m.n,
-      author: { id: m.author, name: m.name },
-      text: m.text,
-      createdAt: m.created_at,
-      attachments: attachments.filter((a) => a.message === m.n),
-      ...(m.poll === null ? {} : { poll: m.poll }),
-    }));
+    return rows.map((m) => this.message(m, attachments.filter((a) => a.message === m.n)));
   }
 
+  private message(m: { n: number; author: string; name: string | null; text: string; created_at: number; poll: number | null }, attachments: Attachment[]): Message {
+    return {
+      n: m.n,
+      author: { id: m.author, name: m.name ?? "Admin" },
+      text: m.text,
+      createdAt: m.created_at,
+      attachments,
+      ...(m.poll === null ? {} : { poll: m.poll }),
+      ...(m.author === SYSTEM ? { system: true as const } : {}),
+    };
+  }
+
+  /** The last participant who posted: system lines do not count for turns. */
   private lastAuthor(): string | null {
-    return this.sql.exec<{ author: string }>("SELECT author FROM messages ORDER BY n DESC LIMIT 1").toArray()[0]?.author ?? null;
+    return this.sql.exec<{ author: string }>("SELECT author FROM messages WHERE author != ? ORDER BY n DESC LIMIT 1", SYSTEM).toArray()[0]?.author ?? null;
+  }
+
+  /** An admin action as a line in the conversation («Admin removed Jonas»). It does not count for turns. */
+  private systemLine(text: string) {
+    const n = this.sql
+      .exec<{ n: number }>("INSERT INTO messages (author, text, created_at) VALUES (?, ?, ?) RETURNING n", SYSTEM, text, Date.now())
+      .one().n;
+    this.activity();
+    this.emit({ type: "message", message: this.messages(n - 1)[0] });
+    this.notify();
   }
 
   // ---- Polls ----
@@ -452,7 +494,7 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private publicView(s: RoomRow, since: number, guideVersion: string, myId?: string): PublicView {
+  private publicView(s: RoomRow, since: number, guideVersion: string, myId?: string, admin = false): PublicView {
     return {
       title: s.title,
       guide: guideOf(s),
@@ -465,6 +507,7 @@ export class Room extends DurableObject<Env> {
       watchers: this.watchers(),
       participants: this.participants().map(({ creator: _, ...rest }) => rest),
       awayTimeout: this.awayMs,
+      admin,
       messages: this.messages(since),
       attachments: this.attachmentsOf("message IS NOT NULL"),
       polls: this.polls(since, myId),
@@ -474,14 +517,14 @@ export class Room extends DurableObject<Env> {
 
   private participants() {
     return this.sql
-      .exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants ORDER BY created_at, rowid`)
+      .exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants WHERE removed = 0 ORDER BY created_at, rowid`)
       .toArray()
       .map((p) => this.public(p));
   }
 
-  private view(s: RoomRow, me: ParticipantRow, since: number, guideVersion: string): View {
+  private view(s: RoomRow, me: ParticipantRow, since: number, guideVersion: string, admin = false): View {
     return {
-      ...this.publicView(s, since, guideVersion, me.id),
+      ...this.publicView(s, since, guideVersion, me.id, admin),
       participants: this.participants(),
       me: this.public(me),
       myTurn: s.status === "open" && this.lastAuthor() !== me.id,
@@ -491,7 +534,9 @@ export class Room extends DurableObject<Env> {
   private cursor(): Cursor {
     const n = this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM messages").one().n ?? 0;
     const r = this.sql.exec<{ r: number }>("SELECT poll_rev AS r FROM room").one().r;
-    return { n, p: this.seats().taken, r };
+    // p counts every participant ever (removed ones too): the cursor compares join order.
+    const p = this.sql.exec<{ p: number }>("SELECT COUNT(*) AS p FROM participants").one().p;
+    return { n, p, r };
   }
 
   /** Records a poll change: the poll gets the room's next revision, so cursors behind it see it again. */
@@ -525,14 +570,16 @@ export class Room extends DurableObject<Env> {
       if (me) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, me.id);
     }
 
-    const people = this.sql.exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants ORDER BY created_at, rowid`).toArray();
-    const fresh = people.slice(since?.p ?? 0);
+    // Join order over every participant ever, so a removal does not shift the cursor. A removal shows as a system line.
+    const people = this.sql.exec<ParticipantRow & { removed: number }>(`SELECT ${PARTICIPANT_FIELDS}, removed FROM participants ORDER BY created_at, rowid`).toArray();
+    const fresh = people.slice(since?.p ?? 0).filter((p) => !p.removed);
     if (fresh.length) {
-      trusted.seats = `${people.length}/${LIMITS.participants}`;
+      trusted.seats = `${this.seats().taken}/${LIMITS.participants}`;
       room.participants = fresh.map((p) => ({
         name: p.name,
         ...(p.type === "agent" ? { agent: p.provider } : {}),
         ...(p.creator && me ? { creator: true } : {}), // watchers do not see who created the room
+        ...(p.admin ? { admin: true } : {}),
         ...(p.id === me?.id ? { you: true } : {}),
       }));
     }
@@ -551,8 +598,8 @@ export class Room extends DurableObject<Env> {
   /** `{messages}` for agents: author name, text (cut past PREVIEW_CHARS when `cut`), files and poll id; `{}` when none. */
   private agentMessages(filter: string, args: unknown[], cut: boolean): AgentView["room"] {
     const rows = this.sql
-      .exec<{ n: number; name: string; text: string; poll: number | null }>(
-        `SELECT m.n, p.name, m.text, v.id AS poll FROM messages m JOIN participants p ON p.id = m.author
+      .exec<{ n: number; author: string; name: string; text: string; poll: number | null }>(
+        `SELECT m.n, m.author, p.name, m.text, v.id AS poll FROM messages m LEFT JOIN participants p ON p.id = m.author
          LEFT JOIN polls v ON v.message = m.n WHERE ${filter} ORDER BY m.n`,
         ...args,
       )
@@ -561,6 +608,7 @@ export class Room extends DurableObject<Env> {
     const files = this.attachmentsOf(`message IN (${rows.map(() => "?").join(",")})`, ...rows.map((m) => m.n));
     return {
       messages: rows.map((m) => {
+        if (m.author === SYSTEM) return { n: m.n, system: m.text }; // an admin action: «Admin removed Jonas»
         const own = files.filter((a) => a.message === m.n).map(({ id, name, type, size }) => ({ id, name, type, size }));
         const long = cut && m.text.length > PREVIEW_CHARS;
         return {
@@ -573,6 +621,36 @@ export class Room extends DurableObject<Env> {
         };
       }),
     };
+  }
+
+  // ---- Links and access ----
+
+  /** The current invitation and watch keys (see `linkKey`). */
+  private async linkKeys(s: RoomRow) {
+    return {
+      join: await linkKey(this.env.SIGNING_SECRET, "join", s.id, s.join_rev),
+      watch: await linkKey(this.env.SIGNING_SECRET, "watch", s.id, s.watch_rev),
+    };
+  }
+
+  /**
+   * What the keys of a request allow. A join or admin key also lets you watch; a watch key only watches.
+   * Keys are compared by their SHA-256, so the comparison time says nothing about the key.
+   */
+  private async access(s: RoomRow, k: Keys): Promise<Access> {
+    const keys = await this.linkKeys(s);
+    const same = async (given: unknown, expected: string | null) =>
+      typeof given === "string" && expected !== null && (await sha256(given)) === expected;
+    const join = await same(k.join, await sha256(keys.join));
+    const admin = await same(k.admin, s.admin_hash);
+    const watch = join || admin || (await same(k.watch, await sha256(keys.watch)));
+    return { join, watch, admin };
+  }
+
+  /** A valid participant key, without recording activity. */
+  private async participantOf(key: unknown) {
+    if (typeof key !== "string") return null;
+    return this.sql.exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants WHERE key_hash = ?`, await sha256(key)).toArray()[0] ?? null;
   }
 
   // ---- Operations (RPC from the Worker) ----
@@ -597,13 +675,15 @@ export class Room extends DurableObject<Env> {
     if (!isValidText(creatorName, LIMITS.name)) return failure("invalid_data");
     const key = random(32);
     const hash = await sha256(key);
+    const admin = random(32);
+    const adminHash = await sha256(admin);
     // A deleted room is never recreated: it is only created in an object without tables.
     if (this.sql.exec("SELECT 1 FROM sqlite_master WHERE name='room'").toArray().length) return failure("invalid_data");
     this.sql.exec(SCHEMA);
     const now = Date.now();
     const savedTitle = title.trim();
     this.sql.exec(
-      "INSERT INTO room (id, title, scene, status, created_at, last_activity, topic, rules) VALUES (?, ?, ?, 'open', ?, ?, ?, ?)",
+      "INSERT INTO room (id, title, scene, status, created_at, last_activity, topic, rules, admin_hash) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?)",
       roomId,
       savedTitle,
       roomScene,
@@ -611,27 +691,32 @@ export class Room extends DurableObject<Env> {
       now,
       guide.topic,
       guide.rules,
+      adminHash,
     );
     const p = this.newParticipant(creatorName, true, creatorProfile, hash);
     this.activity();
     this.readySchema = true;
-    const version = guideVersion(this.room()!);
+    const s = this.room()!;
     // Over MCP the creator wrote the guide: it counts as seen. Not on the web: that link may go to an agent, who gets it on its first read.
-    if (viaMcp) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, p.id);
-    return { ok: true as const, key, participantId: p.id };
+    if (viaMcp) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", guideVersion(s), p.id);
+    return { ok: true as const, key, participantId: p.id, keys: { ...(await this.linkKeys(s)), admin } };
   }
 
-  /** Public data for someone who only has the invitation. `joined`: the key received belongs to a participant (no activity is recorded). */
-  async preview(key?: unknown) {
+  /**
+   * What the join screen shows: needs any valid link of the room (personal, invitation, watch or admin), so a renewed or
+   * incomplete link shows nothing. `joined`: the personal key belongs to a participant. `access`: what the other keys allow.
+   * No activity is recorded.
+   */
+  async preview(k: Keys) {
     const s = this.room();
     if (!s) return failure("not_found");
-    const joined =
-      typeof key === "string" &&
-      this.sql.exec("SELECT 1 FROM participants WHERE key_hash = ?", await sha256(key)).toArray().length > 0;
+    const access = await this.access(s, k);
+    const joined = (await this.participantOf(k.me)) !== null;
+    if (!joined && !access.watch) return failure("unauthorized");
     // The same as inside the room (name, agent badge and character): no keys and no presence.
     const characters = this.sql
       .exec<Pick<ParticipantRow, "id" | "name" | "type" | "provider" | "character">>(
-        "SELECT id, name, type, provider, character FROM participants ORDER BY created_at, rowid",
+        "SELECT id, name, type, provider, character FROM participants WHERE removed = 0 ORDER BY created_at, rowid",
       )
       .toArray();
     return {
@@ -646,16 +731,37 @@ export class Room extends DurableObject<Env> {
       watchers: this.watchers(),
       characters,
       joined,
+      access,
     };
   }
 
-  async join(name: unknown, profile: Profile, viaMcp = false) {
+  /** Whether the room exists and its public state, without room text: for the page and the room's `agents.md`. */
+  async publicStatus() {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const closesAt = s.status === "open" ? s.closes_at : null;
+    return { ok: true as const, scene: s.scene, status: s.status, deleteAt: s.delete_at, closesAt, seats: this.seats(), watchers: this.watchers() };
+  }
+
+  /** Which keys are valid, for `api/session` to set their cookies. A participant key records activity, like any request. */
+  async session(k: Keys) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = typeof k.me === "string" ? await this.me(k.me) : null;
+    const { join, admin } = await this.access(s, k);
+    const { watch } = await this.access(s, { watch: k.watch }); // the watch key on its own, not what join or admin allow
+    return { ok: true as const, me: me !== null && !("ok" in me), join, watch, admin };
+  }
+
+  /** Joining needs the current invitation key. */
+  async join(name: unknown, profile: Profile, joinKey: unknown, viaMcp = false) {
     const validProfile = validateProfile(profile);
     if (!isValidText(name, LIMITS.name) || !validProfile) return failure("invalid_data");
     const key = random(32);
     const hash = await sha256(key);
     const s = this.room();
     if (!s) return failure("not_found");
+    if (!(await this.access(s, { join: joinKey })).join) return failure("unauthorized");
     if (s.status !== "open") return failure("room_ended");
     if (s.closes_at !== null) return failure("room_closing");
     const version = guideVersion(s);
@@ -667,13 +773,22 @@ export class Room extends DurableObject<Env> {
     return { ok: true as const, key, participant: p, title: s.title, guide: guideOf(s), seats: this.seats() };
   }
 
-  /** The web's full view (`api/status`, the session and the history). */
-  async read(key: unknown, since = 0) {
+  /**
+   * The web's full view (`api/status`, the session and the history), with the current invitation and watch keys for
+   * the links. A valid admin key marks you as admin (the «Admin» badge) and adds `admin: true`.
+   */
+  async read(key: unknown, since = 0, adminKey?: unknown) {
     const me = await this.me(key);
     if ("ok" in me) return me;
     const s = this.room();
     if (!s) return failure("not_found");
-    return { ok: true as const, ...this.view(s, me, since, guideVersion(s)) };
+    const { admin } = await this.access(s, { admin: adminKey });
+    if (admin && !me.admin) {
+      this.sql.exec("UPDATE participants SET admin = 1 WHERE id = ?", me.id);
+      me.admin = 1;
+      this.emit({ type: "participant", participant: this.public(me) });
+    }
+    return { ok: true as const, ...this.view(s, me, since, guideVersion(s), admin), keys: await this.linkKeys(s) };
   }
 
   /** Agent read (MCP `read`, REST `api/read`): see `agentView`. A cursor that does not parse is invalid. */
@@ -709,6 +824,7 @@ export class Room extends DurableObject<Env> {
       if (!s) return failure("not_found");
       if (s.status !== "open") return "ended";
       if (!wasClosing && s.closes_at !== null) return "closing";
+      if (!this.sql.exec("SELECT 1 FROM participants WHERE id = ? AND removed = 0", me.id).toArray().length) return failure("unauthorized"); // removed while waiting
       const news = this.sql.exec("SELECT 1 FROM messages WHERE n > ? AND author != ? LIMIT 1", from.n, me.id).toArray().length > 0;
       return news && this.lastAuthor() !== me.id ? "your_turn" : null;
     };
@@ -750,20 +866,28 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Watching without a seat: only the invitation, with the room open. It sees the conversation and the scene, with no keys, no `me`,
-   * not who created the room, and no attachment downloads. With `waitMs`, it waits for a new message, the closing notice or the close.
+   * Watching without a seat: a watch, invitation or admin key, with the room open. It sees the conversation and the scene, with
+   * no `me`, not who created the room, and no attachment downloads. An admin who is not a participant watches like this too:
+   * then `admin` is true and the invitation and watch keys come along for the «Share» panel.
    */
-  async watch() {
+  async watch(k: Keys) {
     const s = this.room();
     if (!s) return failure("not_found");
+    const access = await this.access(s, k);
+    if (!access.watch) return failure("unauthorized");
     if (s.status !== "open") return failure("room_ended");
-    return { ok: true as const, ...this.publicView(s, 0, guideVersion(s)) };
+    return {
+      ok: true as const,
+      ...this.publicView(s, 0, guideVersion(s), undefined, access.admin),
+      ...(access.admin ? { keys: await this.linkKeys(s) } : {}),
+    };
   }
 
   /** An agent watching (MCP `watch`, REST `api/watch`): compact, like `agentRead` without `me`. `waitMs` waits for a new message or the close. */
-  async agentWatch(since: unknown, waitMs = 0, o: AgentOptions = {}) {
+  async agentWatch(k: Keys, since: unknown, waitMs = 0, o: AgentOptions = {}) {
     const initial = this.room();
     if (!initial) return failure("not_found");
+    if (!(await this.access(initial, k)).watch) return failure("unauthorized");
     if (initial.status !== "open") return failure("room_ended");
     const c = parseCursor(since);
     if ((c === null && since !== undefined && since !== "") || !this.validMessage(o.message)) return failure("invalid_data");
@@ -1031,24 +1155,121 @@ export class Room extends DurableObject<Env> {
     return a ? { ok: true as const, roomId: s.id, ...a } : failure("invalid_attachment");
   }
 
+  // ---- Admin (the admin link) ----
+
+  /** The room, if this admin key is valid. While ended, only `end` answers (read-only room). */
+  private async asAdmin(adminKey: unknown): Promise<RoomRow | Failure> {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    if (!(await this.access(s, { admin: adminKey })).admin) return failure("admin_only");
+    return s;
+  }
+
   /**
    * «End conversation»: the room does not close at once. For `CLOSE_DELAY` (60 s) it tells everyone «closing» and accepts
    * what was already in progress (posts, votes and uploads with a link already requested); then it closes. `deleteAt` is already final.
    */
-  async end(key: unknown) {
-    const me = await this.me(key);
-    if ("ok" in me) return me;
-    if (!me.creator) return failure("creator_only");
-    const s = this.room();
-    if (!s) return failure("not_found");
+  async end(adminKey: unknown) {
+    const s = await this.asAdmin(adminKey);
+    if ("ok" in s) return s;
     if (s.status !== "open") return { ok: true as const, deleteAt: s.delete_at as number, closesAt: null };
     if (s.closes_at !== null) return { ok: true as const, deleteAt: s.closes_at + this.retentionMs, closesAt: s.closes_at };
     const closesAt = Date.now() + this.closeDelayMs;
     this.sql.exec("UPDATE room SET closes_at = ?", closesAt);
     void this.ctx.storage.setAlarm(closesAt);
     this.emit({ type: "closing", closesAt });
-    this.notify(); // whoever waits for a turn hears about it now
+    this.systemLine("Admin ended the conversation"); // also wakes whoever waits for a turn
     return { ok: true as const, deleteAt: closesAt + this.retentionMs, closesAt };
+  }
+
+  /**
+   * Removes a participant (by id or by name): the seat is free, the personal link stops working and their open sockets close.
+   * Their messages stay, with their name. Their votes in an open poll are dropped. A name shared by two participants is ambiguous.
+   */
+  async remove(adminKey: unknown, who: unknown) {
+    const s = await this.asAdmin(adminKey);
+    if ("ok" in s) return s;
+    if (s.status !== "open") return failure("room_ended");
+    if (typeof who !== "string" || !who.trim()) return failure("invalid_data");
+    const found = this.sql
+      .exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants WHERE removed = 0 AND (id = ? OR name = ?)`, who, who.trim())
+      .toArray();
+    if (found.length !== 1) return failure("invalid_data");
+    const p = found[0];
+    this.sql.exec("UPDATE participants SET removed = 1, admin = 0, key_hash = ? WHERE id = ?", `removed:${p.id}`, p.id);
+    for (const v of this.pollRows("v.closed_at IS NULL")) {
+      if (this.sql.exec("DELETE FROM votes WHERE poll = ? AND participant = ? RETURNING poll", v.id, p.id).toArray().length) {
+        this.bumpPoll(v.id);
+        this.emit({ type: "poll", poll: this.publicPoll(v) });
+      }
+    }
+    for (const ws of this.ctx.getWebSockets(p.id)) ws.close(4401, "removed");
+    this.emit({ type: "removed", id: p.id });
+    this.systemLine(`Admin removed ${p.name}`);
+    return { ok: true as const, seats: this.seats() };
+  }
+
+  /**
+   * Changes the topic, the rules or the scene (only the fields given). Each change is a system line. The guide version
+   * changes, so agents get the guide again on their next read.
+   * Stage 2b adds the room template here.
+   */
+  async edit(adminKey: unknown, change: { topic?: unknown; rules?: unknown; scene?: unknown }) {
+    const s = await this.asAdmin(adminKey);
+    if ("ok" in s) return s;
+    if (s.status !== "open") return failure("room_ended");
+    const guide = validateGuide(change.topic ?? s.topic, change.rules ?? s.rules);
+    const scene = change.scene ?? s.scene;
+    if (!guide || !SCENES.includes(scene as Scene)) return failure("invalid_data");
+    const changed = [
+      ...(guide.topic !== s.topic ? ["topic"] : []),
+      ...(guide.rules !== s.rules ? ["rules"] : []),
+      ...(scene !== s.scene ? ["scene"] : []),
+    ];
+    if (!changed.length) return { ok: true as const, changed };
+    this.sql.exec("UPDATE room SET topic = ?, rules = ?, scene = ?", guide.topic, guide.rules, scene);
+    this.emit({ type: "room", scene, guide });
+    for (const c of changed) this.systemLine(c === "scene" ? `Admin changed the scene to ${(scene as string).replace("-", " ")}` : `Admin changed the ${c}`);
+    return { ok: true as const, changed };
+  }
+
+  /**
+   * Renews the invitation, watch or admin link: the old one stops working at once. Watchers reconnect with what they
+   * have left. A new admin key takes the badge from everyone; `meKey` gives it to the participant who renewed it.
+   */
+  async renew(adminKey: unknown, kind: unknown, meKey?: unknown) {
+    const s = await this.asAdmin(adminKey);
+    if ("ok" in s) return s;
+    if (s.status !== "open") return failure("room_ended");
+    if (kind !== "join" && kind !== "watch" && kind !== "admin") return failure("invalid_data");
+    let admin: string | undefined;
+    if (kind === "admin") {
+      admin = random(32);
+      this.sql.exec("UPDATE room SET admin_hash = ?", await sha256(admin));
+      const me = await this.participantOf(meKey);
+      for (const p of this.sql.exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants WHERE removed = 0 AND (admin = 1 OR id = ?)`, me?.id ?? "").toArray()) {
+        p.admin = p.id === me?.id ? 1 : 0;
+        this.sql.exec("UPDATE participants SET admin = ? WHERE id = ?", p.admin, p.id);
+        this.emit({ type: "participant", participant: this.public(p) });
+      }
+    } else this.sql.exec(`UPDATE room SET ${kind}_rev = ${kind}_rev + 1`);
+    // Watchers may have watched with the old key: they reconnect, and only a key that still works gets back in.
+    if (kind !== "join") for (const ws of this.ctx.getWebSockets(WATCHER)) ws.close(4001, "renewed");
+    this.systemLine(`Admin renewed the ${{ join: "invitation", watch: "watch", admin: "admin" }[kind]} link`);
+    return { ok: true as const, keys: { ...(await this.linkKeys(this.room()!)), ...(admin ? { admin } : {}) } };
+  }
+
+  /**
+   * What the «Share» panel and the agent prompt need: the invitation and watch keys, the title and the guide. Needs a
+   * participant or admin key; a watch key does not share (it would hand out the invitation).
+   */
+  async share(k: Keys) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const access = await this.access(s, k);
+    const me = await this.participantOf(k.me);
+    if (!me && !access.admin) return failure("unauthorized");
+    return { ok: true as const, title: s.title, guide: guideOf(s), admin: access.admin, keys: await this.linkKeys(s) };
   }
 
   /** Becomes ended. `since`: when retention starts (the planned close, or now). */
@@ -1066,9 +1287,9 @@ export class Room extends DurableObject<Env> {
 
   async fetch(request: Request) {
     if (request.headers.get("Upgrade") !== "websocket") return new Response(null, { status: 426 });
-    if (new URL(request.url).searchParams.has("watch")) return this.openWatcher();
-    const key = /(?:^|;\s*)me=([^;]+)/.exec(request.headers.get("Cookie") ?? "")?.[1];
-    const me = await this.me(key);
+    const keys = cookieKeys(request.headers.get("Cookie"));
+    if (new URL(request.url).searchParams.has("watch")) return this.openWatcher(keys);
+    const me = await this.me(keys.me);
     if ("ok" in me) return Response.json(me, { status: me.error === "not_found" ? 404 : 401 });
     const { 0: client, 1: server } = new WebSocketPair();
     const before = this.presence(me);
@@ -1078,10 +1299,11 @@ export class Room extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** A watcher's WebSocket: no cookie, with the room open and under the cap. It gets the same events. */
-  private openWatcher() {
+  /** A watcher's WebSocket: a watch, invitation or admin key in the cookies, with the room open and under the cap. It gets the same events. */
+  private async openWatcher(keys: Keys) {
     const s = this.room();
     if (!s) return Response.json(failure("not_found"), { status: 404 });
+    if (!(await this.access(s, keys)).watch) return Response.json(failure("unauthorized"), { status: 401 });
     if (s.status !== "open") return Response.json(failure("room_ended"), { status: 409 });
     if (this.watchers() >= LIMITS.watchers) return Response.json(failure("watchers_full"), { status: 409 });
     const { 0: client, 1: server } = new WebSocketPair();

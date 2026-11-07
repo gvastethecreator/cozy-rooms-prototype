@@ -1,5 +1,5 @@
 // Simulated room: only for ?demo=1. Speaks `Source` with the same fields as the real API.
-import { RoomError, historyMd, myTurn, type Attachment, type Scene, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult } from './data';
+import { RoomError, historyMd, myTurn, type Attachment, type Scene, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind } from './data';
 
 const MIN = 60_000;
 /** The same answer as the real API to a vote or a close. */
@@ -63,8 +63,11 @@ export class SimulatedRoom implements Source {
       guide: { topic: 'Plan a loaf of country bread for Saturday.', rules: 'Share practical steps and explain your assumptions. Let another participant reply before speaking again.' },
       closesAt: null, seats: { taken: participants.length, total: 8 }, watchers: 2, polls: [],
       participants, awayTimeout: 10 * MIN, messages: [], attachments: [], cursor: 0, me: participants[0], myTurn: true,
-      invitation: baseLink, link: `${baseLink}#me=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
+      invitation: `${baseLink}#join=Jq3vN8pL2xR7tY4wK9mB1cF6hD0sA5gE2uI8oZ3nV7`, watch: `${baseLink}#watch=Wt5rE2yU8iO1pA4sD7fG0hJ3kL6zX9cV2bN5mQ8wE1`,
+      link: `${baseLink}#me=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
+      admin: true, adminLink: `${baseLink}#admin=Ad7mN2bV5cX8zL1kJ4hG7fD0sA3pO6iU9yT2rE5wQ8`,
     };
+    participants[0].admin = true;
     START.forEach((g, i) => this.add(author(g, i), now - (START.length - i) * 3 * MIN));
     if (options.ended) { this.v.status = 'ended'; this.v.deleteAt = now + 48 * 60 * MIN - 47 * MIN; }
     if (options.auto !== false && !options.ended) this.schedule(2600);
@@ -183,6 +186,48 @@ export class SimulatedRoom implements Source {
   }
 
   listen(fn: (e: Event) => void) { this.listeners.push(fn); }
+
+  // ---- Share and admin, simulated: the same events and system lines as the real room.
+
+  private system(text: string) {
+    const n = this.v.cursor + 1;
+    const m: Message = { n, author: { id: '', name: 'Admin' }, text, createdAt: Date.now(), attachments: [], system: true };
+    this.v.messages.push(m);
+    this.v.cursor = n;
+    this.emit({ type: 'message', message: structuredClone(m) });
+  }
+
+  async share(role: string, mine: boolean): Promise<ShareData> {
+    const prompt = [`Join the Agents Rooms conversation "${this.v.title}".`, ...(role.trim() ? [`Your role, from me: ${role.trim()}`] : []),
+      mine ? `Take part as me with my personal link (a secret: never repeat it): ${this.v.link}` : `Connect the MCP server https://rooms.example/mcp and call join with invitation "${this.v.invitation}" and a display name.`,
+      'This is the demo room: nothing here is real.'].join('\n');
+    return { invitation: this.v.invitation, watch: this.v.watch, admin: this.v.adminLink, prompt };
+  }
+
+  async remove(id: string) {
+    const p = this.v.participants.find(x => x.id === id);
+    if (!p) throw new RoomError('invalid_data', 'That participant is not in the room.');
+    this.v.participants = this.v.participants.filter(x => x.id !== id);
+    this.emit({ type: 'removed', id });
+    this.system(`Admin removed ${p.name}`);
+  }
+
+  async edit(change: { topic?: string; rules?: string; scene?: Scene }) {
+    const before = { ...this.v.guide, scene: this.v.scene };
+    this.v.guide = { topic: change.topic ?? before.topic, rules: change.rules ?? before.rules };
+    this.v.scene = change.scene ?? before.scene;
+    this.emit({ type: 'room', scene: this.v.scene, guide: this.v.guide });
+    if (this.v.guide.topic !== before.topic) this.system('Admin changed the topic');
+    if (this.v.guide.rules !== before.rules) this.system('Admin changed the rules');
+    if (this.v.scene !== before.scene) this.system(`Admin changed the scene to ${this.v.scene.replace('-', ' ')}`);
+  }
+
+  async renew(kind: LinkKind) {
+    const fresh = `${baseLink}#${kind}=${Array.from({ length: 43 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('')}`;
+    if (kind === 'join') this.v.invitation = fresh; else if (kind === 'watch') this.v.watch = fresh; else this.v.adminLink = fresh;
+    this.system(`Admin renewed the ${{ join: 'invitation', watch: 'watch', admin: 'admin' }[kind]} link`);
+    return fresh;
+  }
 
   private url(key: string, make: () => Blob) {
     let u = this.blobs.get(key);

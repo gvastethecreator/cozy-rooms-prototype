@@ -15,6 +15,8 @@ export type Provider = 'anthropic' | 'openai' | 'google' | 'xai' | 'other';
 export type Presence = 'listening' | 'active' | 'away';
 export type Participant = {
   id: string; name: string; creator: boolean;
+  /** Also holds the admin link: the «Admin» badge. */
+  admin?: boolean;
   type: 'person' | 'agent';
   provider: Provider | null;
   character: string | null;
@@ -22,8 +24,8 @@ export type Participant = {
   seenAt: number;
 };
 export type Attachment = { id: string; name: string; type: string; size: number; author: string; message: number | null };
-/** `poll`: only on the message that opened a poll. */
-export type Message = { n: number; author: { id: string; name: string }; text: string; createdAt: number; attachments: Attachment[]; poll?: number };
+/** `poll`: only on the message that opened a poll. `system`: an admin action («Admin removed Jonas»), without an author. */
+export type Message = { n: number; author: { id: string; name: string }; text: string; createdAt: number; attachments: Attachment[]; poll?: number; system?: true };
 /** Live results. `myVote` only comes in the view and in your own vote; events do not carry it. */
 export type Poll = {
   id: number; author: { id: string; name: string }; question: string; options: string[];
@@ -50,10 +52,18 @@ export type View = {
   cursor: number;
   me: Participant;
   myTurn: boolean;
+  /** The invitation (…#join=…) and watch links; empty for a watcher who is not the admin. */
   invitation: string;
+  watch: string;
+  /** Your personal link; empty for a watcher. */
   link: string;
+  /** You hold the admin link: `adminLink` is it. */
+  admin: boolean;
+  adminLink?: string;
   /** Client only: watching without a seat (`me` is an empty participant who is not in the room). */
   watcher?: boolean;
+  /** Client only: this watcher also holds the invitation, so «Join the room» works. */
+  canJoin?: boolean;
 };
 
 export type Event =
@@ -65,7 +75,10 @@ export type Event =
   | { type: 'poll'; poll: Poll }
   | { type: 'closing'; closesAt: number }
   | { type: 'watchers'; n: number }
-  | { type: 'view'; view: View }; // the client reconnected and read everything again
+  | { type: 'view'; view: View } // the client reconnected and read everything again
+  | { type: 'removed'; id: string } // the admin removed a participant
+  | { type: 'room'; scene: Scene; guide: Guide } // the admin edited the room
+  | { type: 'revoked' }; // client only: your link was renewed or you were removed
 
 export class RoomError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -73,6 +86,10 @@ export class RoomError extends Error {
 
 /** Answer to a vote or a close (docs/api.md): the counts, your vote, and `closed` once it closed. */
 export type PollResult = { votes: number[]; mine?: number; closed?: true };
+
+/** What `Share` shows: the links and the text to paste into an agent. */
+export type ShareData = { invitation: string; watch: string; admin?: string; prompt: string };
+export type LinkKind = 'join' | 'watch' | 'admin';
 
 export interface Source {
   load(): Promise<View>;
@@ -87,13 +104,23 @@ export interface Source {
   listen(fn: (e: Event) => void): void;
   attachmentUrl(a: Attachment): string;
   historyUrl(format: 'md' | 'json'): string;
+  // Share and admin (the admin link). Each admin action arrives as a system line.
+  share(role: string, mine: boolean): Promise<ShareData>;
+  remove(id: string): Promise<void>;
+  edit(change: { topic?: string; rules?: string; scene?: Scene }): Promise<void>;
+  /** The new link; the old one stops working. */
+  renew(kind: LinkKind): Promise<string>;
 }
 
 export const LIMITS = { text: 32 * 1024, attachmentsPerMessage: 10, perFile: 25 * 1024 * 1024, question: 300, option: 100, optionsMin: 2, optionsMax: 6 };
 
 /** Last message is someone else's → my turn. Same rule as the server (spec §3). */
 export const myTurn = (v: Pick<View, 'status' | 'messages' | 'me' | 'watcher'>) =>
-  !v.watcher && v.status === 'open' && v.messages.at(-1)?.author.id !== v.me.id;
+  !v.watcher && v.status === 'open' && lastPost(v.messages)?.author.id !== v.me.id;
+/** The last message someone posted: system lines do not count for turns. */
+export function lastPost(messages: Message[]) {
+  for (let i = messages.length - 1; i >= 0; i--) if (!messages[i].system) return messages[i];
+}
 
 /** «Active» becomes «away» without a server event: the client computes it (docs/api.md, Presence). */
 export const presenceOf = (p: Participant, awayTimeout: number, now = Date.now()): Presence =>
@@ -102,6 +129,7 @@ export const presenceOf = (p: Participant, awayTimeout: number, now = Date.now()
 export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'>): string {
   const hour = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
   const parts = v.messages.map(m => {
+    if (m.system) return `_${m.text} · ${hour(m.createdAt)}_`;
     const adj = m.attachments.length ? `\n\nAttachments: ${m.attachments.map(a => a.name).join(', ')}` : '';
     return `**${m.author.name}** · ${hour(m.createdAt)}\n\n${m.text}${adj}`;
   });

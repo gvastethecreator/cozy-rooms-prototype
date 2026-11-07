@@ -1,11 +1,11 @@
-import { SCENES, historyMd, LIMITS, myTurn, SCENE_NAMES, presenceOf, TONES, type Scene, type Event, type Source, type Message, type View, type Poll } from './data';
+import { SCENES, historyMd, LIMITS, myTurn, lastPost, SCENE_NAMES, presenceOf, TONES, type Scene, type Event, type Source, type Message, type View, type Poll } from './data';
 import type { SimulatedRoom } from './demo';
 import { RoomApi, errorText } from './api';
 import type { Scene3D, Stage, SceneStatus, Mark, CameraView } from './scene';
 import { sheetsFor, type Status, type Sheet } from './characters';
 import { Voice } from './voice';
 import { errorScreen } from './screens';
-import { connectAddAgent } from './add-agent';
+import { connectShare, ask } from './share';
 import { soundButton, closeSound, releaseSoundButton, sceneSound, charactersSound, turnSound } from './sound';
 import { CRT_CONTROLS, INITIAL_CRT, PRESETS_CRT, saveCRT, readCRT, crtValue, type CrtKey } from './crt-settings';
 import {
@@ -90,7 +90,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   try { light = sessionStorage.getItem('room-light-view') === 'true'; } catch { /* storage is optional */ }
   const draft: File[] = [];
   const tones = new Map<string, number>();
-  const tonesKey = `room-voice-tones:${new URL(view.invitation).pathname}`;
+  const tonesKey = `room-voice-tones:${location.pathname}`; // the room's path; a watcher has no invitation
   try {
     const saved: unknown = JSON.parse(sessionStorage.getItem(tonesKey) ?? '[]');
     if (Array.isArray(saved)) for (const pair of saved) {
@@ -111,8 +111,9 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   const secondsUntil = (t: number) => Math.max(0, Math.ceil((t - Date.now()) / 1000));
 
   let assigned = sheetsFor(sheets, view.participants);
-  const sheet = (id: string) => assigned.get(id)!;
-  const last = () => view.messages.at(-1)?.author.id;
+  // Someone the admin removed keeps their messages, with a blank avatar.
+  const sheet = (id: string): Sheet => assigned.get(id) ?? { id: '', name: '' };
+  const last = () => lastPost(view.messages)?.author.id;
 
   function mark(id: string): Mark {
     const p = view.participants.find(x => x.id === id);
@@ -270,21 +271,22 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     $('#topic-guide').hidden = !view.guide.topic;
     $('#rules-guide').hidden = !view.guide.rules;
     $('#empty-guide').hidden = Boolean(view.guide.topic || view.guide.rules);
-    $<HTMLAnchorElement>('#agent-guide').href = demo ? '/agents.md' : `${new URL(view.invitation).pathname}/agents.md`;
+    $<HTMLAnchorElement>('#agent-guide').href = demo ? '/agents.md' : `${location.pathname.replace(/\/$/, '')}/agents.md`; // a watcher has no invitation
     $<HTMLSelectElement>('#pick-scene').value = view.scene;
-    $('#end').hidden = !view.me.creator || end;
-    document.querySelectorAll<HTMLElement>('[data-only]').forEach(el => { el.hidden = el.dataset.only !== view.status || (el.id === 'end' && (!view.me.creator || closes)); });
-    // A watcher has no seat: no participant actions; «Join the room» if there is room.
+    // Ending and editing need the admin link.
+    const adminOnly = new Set(['end', 'edit-open']);
+    document.querySelectorAll<HTMLElement>('[data-only]').forEach(el => { el.hidden = el.dataset.only !== view.status || (adminOnly.has(el.id) && (!view.admin || closes)); });
+    // A watcher has no seat: no participant actions; «Join the room» if there is room. An admin who watches can still share.
     if (view.watcher) {
-      for (const id of ['add-agent', 'invite', 'my-link', 'end']) $(`#${id}`).hidden = true;
-      const canJoin = !end && !closes && view.participants.length < SEATS;
+      for (const id of ['my-link', ...(view.admin ? [] : ['share-open'])]) $(`#${id}`).hidden = true;
+      const canJoin = !!view.canJoin && !end && !closes && view.participants.length < SEATS;
       $('#join').hidden = !canJoin;
       $('#join-watching').hidden = !canJoin;
     }
     $('#sign').hidden = !end;
     $('#n-part').textContent = view.participants.length.toLocaleString('en-US');
     $('#n-arch').textContent = view.attachments.length.toLocaleString('en-US');
-    $('#n-msg').textContent = view.messages.length.toLocaleString('en-US');
+    $('#n-msg').textContent = view.messages.filter(m => !m.system).length.toLocaleString('en-US'); // posts: system lines do not count
     $('#voice-auto').hidden = end;
     participantsHTML($('#list-part'), ctx());
     paintVoice();
@@ -424,9 +426,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       $('#composer').hidden = true;
       $('#read-only').hidden = true;
       $('#watching').hidden = false;
-      $('#title-watching').lastChild!.textContent = end ? 'You watched this room' : 'You are watching';
+      $('#title-watching').lastChild!.textContent = end ? 'You watched this room' : view.admin ? 'You administer this room' : 'You are watching';
       $('#text-watching').textContent = end
         ? 'The conversation has ended. Watchers cannot download its history or files.'
+        : view.admin ? 'You have the admin link but no seat: you can share, edit, remove people and end the room. To post, join with the invitation.'
         : 'Watchers do not take a seat and cannot post, vote or download files. Participants see how many people are watching.';
       return;
     }
@@ -441,7 +444,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       }
       return;
     }
-    const due = myTurn(view), u = view.messages.at(-1);
+    const due = myTurn(view), u = lastPost(view.messages);
     turnSound(due, view.messages.length);
     $('#composer').classList.toggle('blocked', !due);
     // Who can answer next: with one other participant it is them; with more, anyone but you; alone, nobody yet.
@@ -476,7 +479,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     if (view.closesAt !== null) { $('#error').textContent = 'The room is closing: new files are closed. You can still post text.'; return; }
     $<HTMLInputElement>('#files').click();
   });
-  document.addEventListener('click', e => { if ((e.target as Element).closest?.('[data-invite]')) $('#invite').click(); }, { signal: entryControls.signal });
+  document.addEventListener('click', e => { if ((e.target as Element).closest?.('[data-invite]')) $('#share-open').click(); }, { signal: entryControls.signal });
   $<HTMLInputElement>('#files').addEventListener('change', e => {
     const input = e.target as HTMLInputElement;
     const error = $('#error');
@@ -598,20 +601,39 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
 
   // ---------------------------------------------------------------- actions
 
-  $('#invite').addEventListener('click', async () => {
-    if (navigator.share && phone.matches) {
-      try { await navigator.share({ title: view.title, url: view.invitation }); return; } catch { /* fall back to copying */ }
-    }
-    const ok = await copy(view.invitation);
-    notice(ok ? 'Invitation copied. Anyone who opens it will join as a new participant.' : COPY_FAILURE, ok ? {} : { bad: true, manual: view.invitation });
-  });
-  connectAddAgent(() => view, $('#add-agent'), entryControls.signal);
+  connectShare(() => view, source, $('#share-open'), (kind, link) => {
+    if (kind === 'join') view.invitation = link; else if (kind === 'watch') view.watch = link; else view.adminLink = link;
+  }, entryControls.signal);
   // A watcher who wants to join goes back to the invitation: without a cookie, the page shows the join screen.
   for (const id of ['#join', '#join-watching']) $(id).addEventListener('click', () => location.reload());
   $('#my-link').addEventListener('click', async () => {
     const ok = await copy(view.link);
     notice(ok ? 'Your personal link has been copied. Treat it like a password.' : COPY_FAILURE, ok ? {} : { bad: true, manual: view.link });
   });
+  // Admin: remove a participant from the list, and edit the topic, rules and scene.
+  $('#list-part').addEventListener('click', async e => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-remove]');
+    const p = b && view.participants.find(x => x.id === b.dataset.remove);
+    if (!p || !await ask(`Remove ${p.name}?`, 'Their seat is freed and their personal link stops working. Their messages stay. They can come back only with an invitation.', 'Remove')) return;
+    try { await source.remove(p.id); } catch (err) { notice(errorText(err, 'Could not remove that participant.'), { bad: true }); }
+  });
+  const editDialog = $<HTMLDialogElement>('#edit-room'), editForm = $<HTMLFormElement>('#edit-form');
+  $<HTMLSelectElement>('#edit-scene').innerHTML = SCENES.map(id => `<option value="${id}">${esc(SCENE_NAMES[id])}</option>`).join('');
+  $('#edit-open').addEventListener('click', () => {
+    for (const [k, v] of [['topic', view.guide.topic], ['rules', view.guide.rules], ['scene', view.scene]] as const) (editForm.elements.namedItem(k) as HTMLInputElement).value = v;
+    $('#edit-error').textContent = '';
+    editDialog.showModal();
+  });
+  $('#cancel-edit').addEventListener('click', () => editDialog.close());
+  editForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const d = new FormData(editForm);
+    const change = { topic: String(d.get('topic') ?? '').trim(), rules: String(d.get('rules') ?? '').trim(), scene: d.get('scene') as Scene };
+    const save = $<HTMLButtonElement>('#save-edit');
+    save.setAttribute('aria-busy', 'true'); save.disabled = true;
+    try { await source.edit(change); editDialog.close(); } catch (err) { $('#edit-error').textContent = errorText(err, 'Could not save the changes.'); } finally { save.removeAttribute('aria-busy'); save.disabled = false; }
+  });
+
   const dialog = $<HTMLDialogElement>('#confirm');
   $('#end').addEventListener('click', () => dialog.showModal());
   dialog.addEventListener('close', async () => {
@@ -670,16 +692,26 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       view.messages.push(m);
       view.attachments.push(...m.attachments);
       view.cursor = m.n;
-      voice.new(m, view.me.id);
       view.myTurn = myTurn(view);
+      // A system line («Admin removed Jonas») has nobody to speak it: straight to the transcript.
+      if (m.system) { addMessage(m); paintComposer(); return; }
+      voice.new(m, view.me.id);
       // Choreography: the speaker animates and the bubble appears; right after, it reaches the transcript.
       talking = { id: m.author.id, text: phrase(m.text) || (m.attachments.length ? `Attached ${m.attachments.map(a => a.name).join(', ')}` : '…') };
       clearTimeout(talkTimer);
       talkTimer = window.setTimeout(() => { talking = null; paintScene(); }, Math.min(7000, 2600 + talking.text.length * 35));
       paintScene();
       window.setTimeout(() => { if (!closed) { addMessage(m); paintEncabezado(); paintComposer(); } }, movement() ? 320 : 0);
-    } else if (e.type === 'participant') {
-      if (!view.participants.some(p => p.id === e.participant.id)) view.participants.push(e.participant);
+    } else if (e.type === 'participant' || e.type === 'removed') {
+      // A new participant, a change (the «Admin» badge) or a removal: the seats, the list and the scene follow.
+      if (e.type === 'removed') {
+        if (e.id === view.me.id) return onEvent({ type: 'revoked' });
+        view.participants = view.participants.filter(p => p.id !== e.id);
+      } else {
+        const i = view.participants.findIndex(p => p.id === e.participant.id);
+        if (i < 0) view.participants.push(e.participant); else view.participants[i] = { ...view.participants[i], ...e.participant };
+        if (e.participant.id === view.me.id) view.me = { ...view.me, ...e.participant };
+      }
       const prior = assigned;
       assigned = sheetsFor(sheets, view.participants);
       for (const m of view.messages) {
@@ -705,7 +737,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       view.watchers = e.n;
       paintEncabezado();
     } else if (e.type === 'view') {
-      view = { ...e.view, watcher: view.watcher };
+      view = { ...e.view, watcher: view.watcher, canJoin: view.canJoin };
       polls.clear();
       view.polls.forEach(savePoll);
       assigned = sheetsFor(sheets, view.participants);
@@ -718,9 +750,17 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       view.myTurn = false;
       talking = null;
       paintEncabezado(); paintComposer(); paintScene();
+    } else if (e.type === 'room') {
+      // The admin edited the room. A new scene is a new 3D room: the page loads again with its cookies.
+      if (e.scene !== view.scene) { location.reload(); return; }
+      view.guide = e.guide;
+      paintEncabezado();
     } else if (e.type === 'deleted') {
       destroy();
       errorScreen('This room was deleted', 'Its messages and files are gone. You can start a new room.');
+    } else if (e.type === 'revoked') {
+      destroy();
+      errorScreen('You are no longer in this room', 'The admin removed you, or renewed the link you used. Ask for a new link to come back.');
     }
   }
   source.listen(onEvent);

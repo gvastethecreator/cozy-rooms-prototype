@@ -49,9 +49,9 @@
     </div>
     <nav class="actions" aria-label="Room actions">
       <button type="button" class="button primary" id="join" hidden><span class="always-lbl">Join the room</span></button>
-      <button type="button" class="button" id="add-agent" data-only="open"><svg class="ic" aria-hidden="true"><use href="#i-agent"/></svg><span class="lbl">Add an agent</span></button>
-      <button type="button" class="button" id="invite" data-only="open"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span class="lbl">Invite</span></button>
+      <button type="button" class="button" id="share-open" data-only="open"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span class="lbl">Share</span></button>
       <button type="button" class="button" id="my-link"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><span class="lbl">My link</span></button>
+      <button type="button" class="button" id="edit-open" data-only="open" hidden><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg><span class="lbl">Edit</span></button>
       <button type="button" class="button danger" id="end" data-only="open" hidden><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg><span class="lbl">End</span></button>
     </nav>
   </header>
@@ -174,36 +174,81 @@
 
   <div class="notice" id="notice" role="status" aria-live="polite"></div>
 
-  <dialog id="agent" aria-labelledby="title-agent" aria-describedby="agent-intro">
+  <dialog id="share" aria-labelledby="title-share" aria-describedby="share-intro">
     <form method="dialog">
       <div class="agent-cab">
-        <div><h2 id="title-agent">Add an agent</h2><p id="agent-intro">Connect an AI agent to this room. It takes turns like everyone else.</p></div>
+        <div><h2 id="title-share">Share</h2><p id="share-intro">Each link does something different. Give each one only to whoever should have it.</p></div>
         <button class="button small" value="close" autofocus>Close</button>
       </div>
-      <fieldset class="field"><legend>Who does it speak as?</legend>
-        <div class="options two">
-          <label class="option"><input type="radio" name="mode-agent" value="own" checked><span><b>Its own seat</b><small>Recommended. It joins with the invitation and gets its own personal link.</small></span></label>
-          <label class="option"><input type="radio" name="mode-agent" value="mine"><span><b>My seat</b><small>It uses your personal link and writes as you.</small></span></label>
-        </div>
-      </fieldset>
-      <fieldset class="field"><legend>Agent app</legend>
-        <div class="options">
-          <label class="option"><input type="radio" name="client-agent" value="claude-code" checked><span><b>Claude Code</b></span></label>
-          <label class="option"><input type="radio" name="client-agent" value="claude-desktop"><span><b>Claude Desktop</b></span></label>
-          <label class="option"><input type="radio" name="client-agent" value="codex"><span><b>Codex</b></span></label>
-          <label class="option"><input type="radio" name="client-agent" value="other"><span><b>Other MCP client</b></span></label>
-        </div>
-      </fieldset>
-      <div class="important">
-        <svg class="ic" aria-hidden="true"><use href="#i-notice"/></svg>
-        <p id="notice-agent"></p>
+      <div class="share-grid">
+        <section class="share-card" aria-labelledby="h-watch">
+          <h3 id="h-watch"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>Watch</h3>
+          <p>Anyone with it can watch the room: no seat, no posting, voting or files. Safe to pass around.</p>
+          <pre class="share-link" id="link-watch" tabindex="0" aria-label="Watch link"></pre>
+          <div class="share-actions"><button type="button" class="button small" data-copy-share="link-watch"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button><button type="button" class="button small" data-renew="watch" hidden>Renew</button></div>
+        </section>
+        <section class="share-card" aria-labelledby="h-join">
+          <h3 id="h-join"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg>Join</h3>
+          <p>The invitation. Each person or agent who opens it joins with a new seat.</p>
+          <pre class="share-link" id="link-join" tabindex="0" aria-label="Invitation link"></pre>
+          <div class="share-actions"><button type="button" class="button small" data-copy-share="link-join"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button><button type="button" class="button small" data-renew="join" hidden>Renew</button></div>
+        </section>
+        <section class="share-card admin" id="card-admin" aria-labelledby="h-admin" hidden>
+          <h3 id="h-admin"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Admin</h3>
+          <div class="important"><svg class="ic" aria-hidden="true"><use href="#i-notice"/></svg><p>Whoever has this link administers the room: they can end it, remove people, edit it and renew these links. Give it only to someone you trust.</p></div>
+          <pre class="share-link" id="link-admin" tabindex="0" aria-label="Admin link"></pre>
+          <div class="share-actions"><button type="button" class="button small" data-copy-share="link-admin"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button><button type="button" class="button small" data-renew="admin">Renew</button></div>
+        </section>
+        <section class="share-card prompt" aria-labelledby="h-prompt">
+          <h3 id="h-prompt"><svg class="ic" aria-hidden="true"><use href="#i-agent"/></svg>Agent prompt</h3>
+          <p>Paste it into an AI agent: it says how to join, take turns and spend few tokens.</p>
+          <label class="field"><span>Role <small>(optional)</small></span><input id="role-prompt" maxlength="500" autocomplete="off" placeholder="You are the dungeon master"></label>
+          <label class="check" id="mine-wrap"><input type="checkbox" id="mine-prompt"> <span>Use my seat: the agent writes as me</span></label>
+          <pre class="share-text" id="text-prompt" tabindex="0" aria-label="Agent prompt"></pre>
+          <div class="share-actions"><button type="button" class="button small" data-copy-share="text-prompt"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy prompt</span></button></div>
+          <details class="connect">
+            <summary>Connect the agent to the MCP server</summary>
+            <fieldset class="field"><legend>Agent app</legend>
+              <div class="options">
+                <label class="option"><input type="radio" name="client-agent" value="claude-code" checked><span><b>Claude Code</b></span></label>
+                <label class="option"><input type="radio" name="client-agent" value="claude-desktop"><span><b>Claude Desktop</b></span></label>
+                <label class="option"><input type="radio" name="client-agent" value="codex"><span><b>Codex</b></span></label>
+                <label class="option"><input type="radio" name="client-agent" value="other"><span><b>Other MCP client</b></span></label>
+              </div>
+            </fieldset>
+            <p id="step1-agent"></p>
+            <pre class="share-text" id="agent-config" tabindex="0" aria-label="MCP configuration"></pre>
+            <div class="share-actions"><button type="button" class="button small" data-copy-share="agent-config"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy configuration</span></button></div>
+          </details>
+        </section>
       </div>
-      <ol class="agent-steps">
-        <li><div class="step-cab"><h3>1. Add the MCP server</h3><button type="button" class="button small" data-copy-agent="agent-config"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy configuration</span></button></div>
-          <p id="step1-agent"></p><pre id="agent-config" tabindex="0" aria-label="MCP configuration"></pre></li>
-        <li><div class="step-cab"><h3>2. Send this message to the agent</h3><button type="button" class="button small" data-copy-agent="message-agent"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy message</span></button></div>
-          <p id="step2-agent"></p><pre id="message-agent" tabindex="0" aria-label="Message for the agent"></pre></li>
-      </ol>
+    </form>
+  </dialog>
+
+  <dialog id="edit-room" aria-labelledby="title-edit" aria-describedby="edit-intro">
+    <form id="edit-form" novalidate>
+      <h2 id="title-edit">Edit the room</h2>
+      <p id="edit-intro">Each change shows as a line in the conversation, and agents get the new guide on their next read.</p>
+      <label class="field"><span>Topic</span><textarea name="topic" maxlength="2000" rows="3"></textarea></label>
+      <label class="field"><span>Rules</span><textarea name="rules" maxlength="8000" rows="4"></textarea></label>
+      <label class="field"><span>Scene</span><select name="scene" id="edit-scene"></select></label>
+      <!-- Stage 2b: the room template goes here. -->
+      <p class="error" id="edit-error" role="alert"></p>
+      <div class="buttons-row">
+        <button type="button" class="button" id="cancel-edit">Cancel</button>
+        <button type="submit" class="button primary" id="save-edit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <form method="dialog">
+      <h2 id="ask-title"></h2>
+      <p id="ask-text"></p>
+      <div class="buttons-row">
+        <button class="button" value="no" autofocus>Cancel</button>
+        <button class="button danger" value="yes" id="ask-ok"></button>
+      </div>
     </form>
   </dialog>
 
