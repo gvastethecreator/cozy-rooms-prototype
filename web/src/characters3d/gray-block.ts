@@ -11,7 +11,8 @@ const AN = 0.5, FO = 0.44, BASE = 0.02, HEIGHT = 0.64; // the block: width, dept
 const STYLE: FaceStyle = {
   skin: STONE, stroke: 0.025,
   eyes: { x: 0.24, y: 0.3, r: [0.125, 0.085], white: '#f4eedb', pupil: 0.45 },
-  mouth: { y: 0.72, width: 0.26, smile: -0.05, interior: '#5a1e1c', tongue: '#c4646a' },
+  // Well below the nose, as in the sheet: higher up, the nose covered it from the room's camera.
+  mouth: { y: 0.88, width: 0.26, smile: -0.05, interior: '#5a1e1c', tongue: '#c4646a' },
 };
 
 /** Tired heavy-lidded eyes with dark circles, cracks on the cheeks and a straight, unfriendly mouth. */

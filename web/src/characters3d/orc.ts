@@ -4,7 +4,7 @@ import type { Description, Piece, V3 } from './builder';
 import { envelope } from './animation';
 import { paintFace, type FaceStyle, type Expression } from './face';
 
-const SKIN = '#6e8a7e', BROW = '#4a5c55', EAR = '#566c62', BONE = '#f1e6c4', INK = '#141418';
+const SKIN = '#6e8a7e', BROW = '#3c4c46', EAR = '#566c62', BONE = '#f1e6c4', INK = '#141418';
 const C: V3 = [0, 0.53, 0.04], R: V3 = [0.25, 0.2, 0.21];
 
 const STYLE: FaceStyle = {
@@ -72,10 +72,11 @@ export default {
   pieces: [
     // A wide head stuck to the body, a heavy brow, pointed ears and tusks.
     { on: 'head', shape: { type: 'ellipsoid', r: R }, pos: C, color: SKIN },
-    { on: 'head', shape: { type: 'capsule', from: [-0.13, 0.6, 0.19], a: [0.13, 0.6, 0.19], r: 0.048 }, color: BROW, outline: 0.7 },
+    // The brow above the eyes, as in the sheet: lower, from the room's camera it covered them like a mask.
+    { on: 'head', shape: { type: 'capsule', from: [-0.13, 0.625, 0.185], a: [0.13, 0.625, 0.185], r: 0.043 }, color: BROW, outline: 0.35 },
     { on: 'head', shape: { type: 'extrusion', outline: [[0, -0.05], [0.16, 0.05], [0.02, 0.06]], depth: 0.02, bevel: 0.008 }, pos: [0.225, 0.53, 0.0], rot: [0, -20, 0], color: SKIN, mirror: true },
     { on: 'head', shape: { type: 'extrusion', outline: [[0.02, -0.02], [0.12, 0.04], [0.03, 0.045]], depth: 0.006 }, pos: [0.235, 0.53, 0.012], rot: [0, -20, 0], color: EAR, mirror: true, outline: 0 },
-    { on: 'head', shape: { type: 'capsule', from: [0.1, 0.42, 0.225], a: [0.105, 0.475, 0.235], r: 0.02, r2: 0.005 }, color: BONE, mirror: true, outline: 0.6 },
+    { on: 'head', shape: { type: 'capsule', from: [0.1, 0.42, 0.225], a: [0.105, 0.5, 0.24], r: 0.02, r2: 0.005 }, color: BONE, mirror: true, outline: 0.6 },
 
     // Barrel body with a belly, no neck.
     { on: 'torso', shape: { type: 'ellipsoid', r: [0.23, 0.23, 0.19] }, pos: [0, 0.22, 0], color: SKIN },

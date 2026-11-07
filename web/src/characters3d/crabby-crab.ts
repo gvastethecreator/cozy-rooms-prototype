@@ -80,7 +80,8 @@ export default {
   char: {
     maxRotation: 0.8, rhythm: 1.5, breathe: 0.015, hands: 'none',
     // The glass or the cookie, at the tip of the claw, in front: in the hand they ended up inside the claw.
-    grip: [0.02, 0.12, 0.16],
+    grip: [0, 0, 0.14],
+    sip: [-0.07, 0.04, 0.03],
     listen: { lean: 0.06, eyelid: 0.45, brow: 0.2 },
     rest: { eyelid: 0.18, brow: -0.3 },
     // When talking, the raised claws go up and down out of step, like someone arguing (it has no hands on the knees).
@@ -101,7 +102,7 @@ export default {
     on: 'head', pos: [0, UP - HEIGHT / 2, 0.2], t: [WIDTH, HEIGHT], paint: face,
     windows: [
       { on: 'stemL.0', pos: [EYE[0], EYE[1] + 0.03, 0.14], t: [0.2, 0.24], eyebrow: { center: EYE, r: [0.077, 0.079, 0.072] }, mirror: true }, // just bigger than the ball: otherwise the ball covers it
-      { on: 'head', pos: [0, 0.33, 0.2], t: [0.2, 0.1], eyebrow: { center: [0, 0.24, 0], r: [0.235, 0.215, 0.2] } },
+      { on: 'head', pos: [0, 0.33, 0.2], t: [0.2, 0.1], eyebrow: { center: [0, 0.24, 0], r: [0.235, 0.215, 0.226] } }, // the shell's depth: with less it stayed inside
     ],
   },
   joints: {

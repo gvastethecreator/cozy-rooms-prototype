@@ -74,8 +74,8 @@ export default {
     { on: 'head', shape: { type: 'ellipsoid', r: [R, R * 0.98, R], segs: [26, 18] }, pos: [0, CY, 0], color: GREEN },
     { on: 'torso', shape: { type: 'ellipsoid', r: [0.155, 0.15, 0.13] }, pos: [0, 0.14, 0], color: GREEN },
     { on: 'torso', shape: { type: 'ellipsoid', r: [0.07, 0.07, 0.05] }, pos: [0.055, 0.08, -0.095], color: GREEN, mirror: true, outline: 0.6 },
-    { on: 'sideL.1', shape: { type: 'ellipsoid', r: [0.012, 0.014, 0.008], segs: [6, 4] }, pos: [0.22, 0.06, 0.045], color: SUCKER, mirror: true, outline: 0 },
-    { on: 'sideL.2', shape: { type: 'ellipsoid', r: [0.011, 0.012, 0.008], segs: [6, 4] }, pos: [0.265, 0.115, 0.06], color: SUCKER, mirror: true, outline: 0 },
+    { on: 'lateralL.1', shape: { type: 'ellipsoid', r: [0.012, 0.014, 0.008], segs: [6, 4] }, pos: [0.22, 0.06, 0.045], color: SUCKER, mirror: true, outline: 0 },
+    { on: 'lateralL.2', shape: { type: 'ellipsoid', r: [0.011, 0.012, 0.008], segs: [6, 4] }, pos: [0.265, 0.115, 0.06], color: SUCKER, mirror: true, outline: 0 },
 
     // Short tentacle arms, with the tip curled over the knee.
     { on: 'armL', shape: { type: 'capsule', from: [0.12, 0.19, 0.03], a: [0.19, 0.11, 0.13], r: 0.044 }, color: GREEN, mirror: true },

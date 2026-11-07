@@ -2,6 +2,7 @@
 // Each action adds to the animator's channels, like the gestures: `u` goes from 0 to 1 over its duration and `secs` are the
 // seconds since it started (for cycles that do not depend on how long it lasts). Arm 1 is the right one.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { StandingAction } from '../rooms';
 import type { Channels } from './animation';
 
@@ -512,21 +513,32 @@ export const SEATED = (Object.keys(ACTIONS) as Action[]).filter((a): a is Seated
 
 /** Geometries and materials shared by every copy: small pieces that live as long as the page. */
 const cache = new Map<string, THREE.Mesh[]>();
-const MATS = new Map<string, THREE.Material>();
-const mat = (color: string, shine = false) => {
-  const k = `${color}|${shine}`;
-  let m = MATS.get(k);
-  if (!m) MATS.set(k, m = shine ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color }));
-  return m;
-};
-const piece = (g: THREE.BufferGeometry, color: string, pos: [number, number, number], rot: [number, number, number] = [0, 0, 0], shine = false) => {
-  const m = new THREE.Mesh(g, mat(color, shine));
-  m.position.set(...pos); m.rotation.set(...rot);
-  return m;
-};
+/** One material for every item: the color goes in the vertices. What glows (a screen) gets no light. */
+const LIT = new THREE.MeshLambertMaterial({ vertexColors: true }), SHINE = new THREE.MeshBasicMaterial({ vertexColors: true });
+type Part = { g: THREE.BufferGeometry; color: string; shine: boolean };
+const piece = (g: THREE.BufferGeometry, color: string, pos: [number, number, number], rot: [number, number, number] = [0, 0, 0], shine = false): Part => ({
+  g: g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(1, 1, 1))), color, shine,
+});
+/** The pieces of an item in one mesh (and another for what glows): one draw call each, not one per piece. */
+function merged(parts: Part[]): THREE.Mesh[] {
+  return [false, true].flatMap(shine => {
+    const own = parts.filter(x => x.shine === shine);
+    if (!own.length) return [];
+    const geos = own.map(({ g, color }) => {
+      const f = g.index ? g.toNonIndexed() : g.clone(), c = new THREE.Color(color);
+      for (const n of Object.keys(f.attributes)) if (n !== 'position' && n !== 'normal') f.deleteAttribute(n);
+      f.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: f.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+      return f;
+    });
+    const mesh = new THREE.Mesh(mergeGeometries(geos)!, shine ? SHINE : LIT);
+    [...geos, ...own.map(x => x.g)].forEach(g => g.dispose());
+    return [mesh];
+  });
+}
 function pieces(o: Item): THREE.Mesh[] {
-  let p = cache.get(o);
-  if (p) return p;
+  const done = cache.get(o);
+  if (done) return done;
+  let p: Part[] = [];
   switch (o) {
     case 'tumbler': p = [piece(new THREE.CylinderGeometry(0.034, 0.027, 0.09, 10), '#e0a03a', [0, 0.045, 0]), piece(new THREE.CylinderGeometry(0.035, 0.035, 0.018, 10), '#fff6e0', [0, 0.095, 0])]; break;
     case 'cup': p = [piece(new THREE.CylinderGeometry(0.036, 0.032, 0.065, 10), '#f2eee6', [0, 0.032, 0]), piece(new THREE.TorusGeometry(0.02, 0.007, 4, 8), '#f2eee6', [0.04, 0.035, 0], [0, 0, 0]), piece(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 10), '#5a3420', [0, 0.064, 0])]; break;
@@ -555,11 +567,12 @@ function pieces(o: Item): THREE.Mesh[] {
     case 'scoreboard': p = [piece(new THREE.CylinderGeometry(0.012, 0.012, 0.11, 6), '#f4f4f4', [0, 0, 0]), piece(new THREE.CylinderGeometry(0.013, 0.013, 0.035, 6), '#3b5dc9', [0, 0.06, 0])]; break;
     case 'club': p = [piece(new THREE.CylinderGeometry(0.009, 0.009, 0.52, 6), '#c4c8d0', [0, -0.26, 0]), piece(new THREE.CylinderGeometry(0.016, 0.016, 0.1, 6), '#24242c', [0, -0.03, 0]), piece(new THREE.BoxGeometry(0.11, 0.03, 0.035), '#3a3a44', [0.04, -0.52, 0])]; break;
   }
-  cache.set(o, p);
-  return p;
+  const m = merged(p);
+  cache.set(o, m);
+  return m;
 }
 
-/** An item for one copy: its own group with meshes that share geometry and material. */
+/** An item for one copy: its own group with the meshes that share geometry and material. */
 export function createItem(o: Item) {
   const g = new THREE.Group();
   for (const m of pieces(o)) { const c = m.clone(); c.castShadow = false; g.add(c); }

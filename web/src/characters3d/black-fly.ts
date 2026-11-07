@@ -59,7 +59,7 @@ function face(g: CanvasRenderingContext2D, w: number, h: number, e: Expression) 
   g.strokeStyle = INK; g.lineWidth = w * 0.022; g.beginPath();
   const mouth = Math.max(e.mouth, 0.5 * surprise);
   if (mouth > 0.05 && !asleep) {
-    const height = h * (0.05 + mouth * 0.13), width = m * (1.1 + mouth * 0.3);
+    const height = h * (0.06 + mouth * 0.17), width = m * (1.4 + mouth * 0.5); // as open as in the sheet: smaller, it did not read in the room
     g.fillStyle = '#5a1a24'; g.ellipse(w / 2, by + height * 0.3, width, height, 0, 0, Math.PI * 2); g.fill(); g.stroke();
     g.fillStyle = '#c86a78'; g.beginPath(); g.ellipse(w / 2, by + height * 0.9, width * 0.6, height * 0.4, 0, 0, Math.PI * 2); g.fill();
   } else if (listen || cheerful > 0.3) { g.moveTo(w / 2 - m, by); g.quadraticCurveTo(w / 2, by + h * 0.05, w / 2 + m, by - h * 0.01); g.stroke(); }

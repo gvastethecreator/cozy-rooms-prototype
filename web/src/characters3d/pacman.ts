@@ -40,6 +40,8 @@ export default {
   family: 'ball', temperament: 'slow',
   char: {
     maxRotation: 0.8, rhythm: 0.9, breathe: 0.014, hands: 'hand', opening: 0.8,
+    // Short arms: the glass and the cookie go at the fingertips, toward the mouth; in the fist they stayed behind it.
+    grip: [0, 0.02, 0.07],
     listen: { lean: 0.06, eyelid: 0.38, brow: 0.35 },
     rest: { eyelid: 0.42, brow: 0 },
     // A huge yawn: the wedge opens slowly, it closes its eyes and tips the ball back.
