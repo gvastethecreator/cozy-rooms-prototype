@@ -173,7 +173,8 @@ export type AgentView = { trusted: Record<string, Plain>; room: Record<string, P
 const outcome = (votes: number[]) => {
   const max = Math.max(...votes);
   const top = votes.flatMap((n, i) => (n === max && max > 0 ? [i] : []));
-  return top.length === 1 ? { winner: top[0] } : top.length ? { tie: top } : {};
+  // `outcome` says it in a word, so a tie or no votes reads as clearly as a winner.
+  return top.length === 1 ? { outcome: "winner" as const, winner: top[0] } : top.length ? { outcome: "tie" as const, tie: top } : { outcome: "no_votes" as const };
 };
 /**
  * What a vote or a close answers (MCP `poll`, REST vote and close), and each poll in agent reads: the counts, your vote and,
@@ -643,8 +644,8 @@ export class Room extends DurableObject<Env> {
   /** `{messages}` for agents: author name, text (cut past PREVIEW_CHARS when `cut`), files and poll id; `{}` when none. */
   private agentMessages(filter: string, args: unknown[], cut: boolean): AgentView["room"] {
     const rows = this.sql
-      .exec<{ n: number; author: string; name: string; text: string; poll: number | null }>(
-        `SELECT m.n, m.author, p.name, m.text, v.id AS poll FROM messages m LEFT JOIN participants p ON p.id = m.author
+      .exec<{ n: number; author: string; name: string; text: string; poll: number | null; question: string | null; options: string | null }>(
+        `SELECT m.n, m.author, p.name, m.text, v.id AS poll, v.question, v.options FROM messages m LEFT JOIN participants p ON p.id = m.author
          LEFT JOIN polls v ON v.message = m.n WHERE ${filter} ORDER BY m.n`,
         ...args,
       )
@@ -654,6 +655,8 @@ export class Room extends DurableObject<Env> {
     return {
       messages: rows.map((m) => {
         if (m.author === SYSTEM) return { n: m.n, system: m.text }; // an admin action: «Admin removed Jonas»
+        // A poll comes as itself: its id, question and options (vote with their 0-based index). Its votes are in `polls`.
+        if (m.poll !== null) return { n: m.n, from: m.name, poll: { id: m.poll, question: m.question, options: JSON.parse(m.options!) } };
         const own = files.filter((a) => a.message === m.n).map(({ id, name, type, size }) => ({ id, name, type, size }));
         const long = cut && m.text.length > PREVIEW_CHARS;
         return {
@@ -662,7 +665,6 @@ export class Room extends DurableObject<Env> {
           text: long ? m.text.slice(0, PREVIEW_CHARS).toWellFormed() : m.text,
           ...(long ? { cut: m.text.length } : {}),
           ...(own.length ? { files: own } : {}),
-          ...(m.poll === null ? {} : { poll: m.poll }),
         };
       }),
     };
@@ -908,14 +910,23 @@ export class Room extends DurableObject<Env> {
     if (!s) return failure("not_found");
     // Only what came after your own last message: older posts were there before you answered.
     const v = this.agentView(s, { ...from, n: Math.max(from.n, this.lastOwn(me.id)) }, me, o);
-    return { ok: true as const, trusted: { result: result ?? "not_yet", ...v.trusted }, room: v.room };
+    // While the room closes the answer says so, whatever woke the wait; once it ended, ended.
+    const label = s.status !== "open" ? "ended" : s.closes_at !== null ? "closing" : result ?? "not_yet";
+    // myTurn only when it adds something: your_turn already says it, and not_yet usually means you posted last.
+    const { myTurn, ...rest } = v.trusted;
+    return { ok: true as const, trusted: { result: label, ...rest, ...(myTurn && label !== "your_turn" ? { myTurn } : {}) }, room: v.room };
   }
 
   /** Returns whatever `check` returns as soon as it is not null (checked on each notify), or null when the time is up. */
   private wait<T>(check: () => T | null, waitMs: number) {
     return new Promise<T | null>((resolve) => {
       const f = () => {
-        const r = check();
+        let r: T | null = null;
+        try {
+          r = check();
+        } catch (e) {
+          console.error("wait check", e);
+        }
         if (r) {
           clearTimeout(t);
           this.waiting.delete(f);
@@ -1139,7 +1150,8 @@ export class Room extends DurableObject<Env> {
     const error = this.checkTurn(me.id);
     if (error) return error;
     if (this.room()!.closes_at !== null) return failure("room_closing");
-    if (this.pollRows("v.closed_at IS NULL").length) return failure("poll_open");
+    const open = this.pollRows("v.closed_at IS NULL")[0];
+    if (open) return { ...failure("poll_open"), poll: open.id };
     const text = `Poll: ${data.question}\n\n${data.options.map((o, i) => `${i + 1}. ${o}`).join("\n")}`;
     const message = this.saveMessage(me.id, text);
     const id = this.sql

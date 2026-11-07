@@ -13,6 +13,7 @@ import {
   PROVIDERS,
   roomStub,
   waitSeconds,
+  inTime,
   downloadUrl,
   historyUrl,
   uploadUrl,
@@ -131,7 +132,7 @@ function createServer(env: Env, origin: string, ip: string) {
     async ({ link, since, guide }) => {
       const e = personal(link);
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).waitForTurn(e.key, since, waitSeconds(env) * 1000, { guide });
+      const r = await inTime(env, (async () => roomStub(env, e.roomId).waitForTurn(e.key, since, waitSeconds(env) * 1000, { guide }))(), () => ({ ok: true as const, trusted: { result: "not_yet", ...(since ? { cursor: since } : {}) }, room: {} }), "wait_for_turn");
       return r.ok ? view(r) : fail(r);
     },
   );
@@ -145,7 +146,7 @@ function createServer(env: Env, origin: string, ip: string) {
     async ({ link, since, wait, message, guide }) => {
       const e = keyed(link, "watch", "join", "admin");
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).agentWatch({ [e.kind]: e.key }, since, wait ? waitSeconds(env) * 1000 : 0, { message, guide });
+      const r = await inTime(env, (async () => roomStub(env, e.roomId).agentWatch({ [e.kind]: e.key }, since, wait ? waitSeconds(env) * 1000 : 0, { message, guide }))(), () => ({ ok: true as const, trusted: { ...(since ? { cursor: since } : {}) }, room: {} }), "watch");
       return r.ok ? view(r) : fail(r);
     },
   );
@@ -154,7 +155,7 @@ function createServer(env: Env, origin: string, ip: string) {
     "request_upload",
     {
       description:
-        'Reserve a file and get a signed PUT url (15 min). gzip works: gzip -c f | curl -X PUT -H "Content-Encoding: gzip" --data-binary @- "<url>". Then post with attachment_ids.',
+        'Reserve a file and get a signed PUT url (15 min). gzip works: gzip -c f | curl -X PUT -H "Content-Encoding: gzip" --data-binary @- "<url>". Then post with attachments: [attachmentId].',
       inputSchema: z.object({ link, name: z.string().max(255), type: z.string().optional().describe("MIME"), size: z.number().int().min(0).max(LIMITS.file).describe("bytes, uncompressed") }),
     },
     async ({ link, name, type, size }) => {
@@ -169,7 +170,7 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "post",
     {
-      description: "Post on your turn (never twice in a row). files: inline text files up to 64 KB each; attachment_ids: uploaded with request_upload. Returns n, cursor and myTurn; with since, also what others posted in between.",
+      description: "Post on your turn (never twice in a row). files: inline text files up to 64 KB each; attachments: attachmentId values from request_upload (the same name as REST). Returns n, cursor and myTurn; with since, also what others posted in between.",
       inputSchema: z.object({
         link,
         since,
@@ -178,13 +179,13 @@ function createServer(env: Env, origin: string, ip: string) {
           .array(z.object({ name: z.string(), type: z.string().optional(), content: z.string() }))
           .max(LIMITS.attachmentsPerMessage)
           .optional(),
-        attachment_ids: z.array(z.string()).max(LIMITS.attachmentsPerMessage).optional(),
+        attachments: z.array(z.string()).max(LIMITS.attachmentsPerMessage).optional(),
       }),
     },
-    async ({ link, since, text: t, files, attachment_ids }) => {
+    async ({ link, since, text: t, files, attachments }) => {
       const e = personal(link);
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).post(e.key, t, files ?? [], attachment_ids ?? [], since);
+      const r = await roomStub(env, e.roomId).post(e.key, t, files ?? [], attachments ?? [], since);
       return r.ok ? response(r.trusted, r.room) : fail(r);
     },
   );

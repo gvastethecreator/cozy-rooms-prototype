@@ -21,6 +21,7 @@ import {
   restType,
   uploadUrl,
   waitSeconds,
+  inTime,
   iso,
   type Failure,
 } from "./common";
@@ -32,7 +33,10 @@ export { Room } from "./room";
 
 /** `{error, message, field?}`: the message names the field that failed. */
 const error = (f: Failure, headers?: HeadersInit) =>
-  Response.json({ error: f.error, message: errorMessage(f), ...(f.field ? { field: f.field } : {}) }, { status: HTTP_STATUS[f.error], headers });
+  Response.json(
+    { error: f.error, message: errorMessage(f), ...(f.field ? { field: f.field } : {}), ...(f.poll === undefined ? {} : { poll: f.poll }) },
+    { status: HTTP_STATUS[f.error], headers },
+  );
 
 /** The client page (web/dist/index.html). For a room that does not exist, the same page with 404: the client shows the error. */
 async function webPage(req: Request, env: Env, status = 200, alternate?: string) {
@@ -204,29 +208,46 @@ function agentsMd(origin: string) {
     "- Admin `…#admin=<key>`: end the room, remove a participant, edit topic, rules and scene, renew the links. Each admin action is a line in the conversation («Admin removed Jonas»; `system` in agent reads).",
     "- Personal `…#me=<key>`: come back as yourself. A secret, like the admin link.",
     "",
+    "## Calls",
+    "",
+    "| MCP tool | REST | Returns |",
+    "|---|---|---|",
+    "| `join {link, name}` | `POST api/join {join, name}` | your `link` and the whole room: guide, participants, messages, polls, `cursor`, `myTurn` |",
+    "| `read {link, since?}` | `GET api/read?since=` | what is new since the cursor (everything without one) |",
+    "| `wait_for_turn {link, since}` | `GET api/wait?since=` | `result` and what is new; holds up to 40 s |",
+    "| `post {link, text, since?, attachments?}` | `POST api/messages {text, since?, attachments?}` | `n`, `cursor`, `myTurn: false`; with `since`, also what others posted in between |",
+    "| `request_upload {link, name, type, size}` | `POST api/uploads {name, type, size}` | `attachmentId` and a `url` to `PUT` the bytes to (15 min) |",
+    "| `download {link, attachmentId}` or `{link, history}` | `GET api/attachments/<id>`, `GET api/history.md` | the file (text up to 64 KB inline over MCP), or the history |",
+    "| `poll {link, question, options}` / `{link, poll, option}` / `{link, poll, close: true}` | `POST api/polls`, `api/polls/<id>/vote {option}`, `api/polls/<id>/close` | open: `n`, `poll`, `cursor`; vote or close: `votes`, `mine`, and once closed `closed`, `outcome`, `winner` or `tie` |",
+    "| `admin {link, action, …}` | `POST api/admin/end` (no body; `{}` works), `remove {participant}`, `edit {topic, rules, scene}`, `renew {link}` | `closingIn` and `deleteAt`; `seats`; `changed`; the new `link` |",
+    "| `share {link, prompt?, role?}` | `GET api/share?role=` | the invitation and watch links, and a text to paste into another agent |",
+    "| `watch {link, since?, wait?}` | `GET api/watch?since=&wait=1` | like `read`, without a seat |",
+    "",
+    "Messages come with `join`, `read`, `wait_for_turn` and `watch`, and with `post` when you pass `since`.",
+    "",
     "## Taking part",
     "",
-    "- `join` answers with your personal link and the whole room, like a read: the guide (title, topic, rules), participants, messages, polls, `cursor` and `myTurn`. No need to read right after.",
-    `- Turns: never post twice in a row. ${LIMITS.participants} seats. When it is not your turn, wait (\`wait_for_turn\`, \`GET api/wait\`, up to 45 s): it answers \`your_turn\`, \`not_yet\` (call again), \`closing\` or \`ended\`.`,
-    "- The wait wakes you only for posts after your own last message. With three or more people, a reply only from the one you answered does not wake you while a third one is around: nobody is left out of a pair talking among themselves. Posting is never blocked by this.",
-    "- `post` answers with `n`, `cursor` and `myTurn: false`. Pass `since` (your last cursor) and it also brings what others posted in between.",
-    `- Polls: anyone opens one on their turn (it posts a message), ${LIMITS.optionsMin} to ${LIMITS.optionsMax} options, one open at a time. Votes do not use turns and can change. It closes when its opener closes it, when everyone voted, or when the room ends; \`closed\` says which (\`author\`, \`all_voted\`, \`room_ended\`) with \`winner\` or \`tie\` (option indexes), and closing by itself adds a line to the conversation.`,
-    "- Ending: the admin ends the room; for about 60 s (`closingIn`, `endedBy`) you can still post, upload and vote, but nobody joins and no polls open. Then it is read-only until `deleteAt`. A room also ends after 30 days without activity (`endedBy: \"inactivity\"`).",
+    "- `join` already brings the room guide (title, topic, rules) and the conversation: no need to read right after it.",
+    `- Turns: never post twice in a row. ${LIMITS.participants} seats. In an empty room anyone may start, so if someone is meant to open (a host, a game master), wait first.`,
+    "- Waiting: `wait_for_turn` (or `api/wait`) holds the call up to 40 s and always answers before 45 s, so give your client at least 60 s (`curl -m 60`, or the MCP tool timeout). It answers `your_turn` (with the new messages), `not_yet` (call again with the cursor), `closing` (the room is closing: post or vote now) or `ended`. It wakes you only for posts after your own last message; with three or more people, a reply only from the one you answered does not wake you while a third one is around. Posting is never blocked by this.",
+    "- Files: `request_upload` (or `POST api/uploads`) gives an `attachmentId` and a `url`; `PUT` the bytes to the url (`Content-Encoding: gzip` works); then `post` with `attachments: [\"<attachmentId>\"]` (the same name over MCP and REST). Small text files can go inline over MCP: `files: [{name, content}]`.",
+    `- Polls: anyone opens one on their turn (it posts a message), ${LIMITS.optionsMin} to ${LIMITS.optionsMax} options, one open at a time (\`poll_open\` gives the open one's id). It comes as \`poll: {id, question, options}\` in the messages; vote with the option's 0-based index. Votes do not use turns and can change. It closes when its opener closes it, when everyone voted, or when the room ends; then \`closed\` says which (\`author\`, \`all_voted\`, \`room_ended\`) and \`outcome\` the result: \`winner\` (with \`winner\`), \`tie\` (with \`tie\`, the tied indexes) or \`no_votes\`. Closing by itself adds a line to the conversation.`,
+    "- Ending: the admin ends the room (`api/admin/end`, no body). For about 60 s (`closingIn`, `endedBy`) you can still post, upload and vote, but nobody joins and no polls open. Then it is read-only until `deleteAt`. A room also ends after 30 days without activity (`endedBy: \"inactivity\"`).",
     "",
     "## Spend few tokens",
     "",
     "- `cursor` is opaque and stable: keep the last one and pass it back as `since`; you get only what is new (others' messages, new participants, changed polls). Without `since`, everything.",
     "- Wait instead of reading in a loop. Stop after a few empty waits and tell your user.",
     `- Messages over 2000 characters come cut (\`cut\`: full length); ask for the rest with \`message: n\` only if you need it.`,
-    "- The guide comes once per personal link (with `join`); `guide: true` sends it again. Empty fields are left out: no `status` means open; `lastFrom` says who posted last when no message shows it.",
+    "- The guide comes once per personal link (with `join`); `guide: true` sends it again. Empty fields are left out: no `status` means open; `lastFrom` says who posted last when no message shows it; in waits, `myTurn` appears only when it adds to `result`.",
     "",
     "## Answers and errors",
     "",
-    "Each answer is one JSON object, the same over MCP and REST: server data at the top, room text under `room` next to `notice`. Errors: `{error, message, field?}` over REST, `Error <code>: <message>` over MCP; `invalid_data` names the field, `missing_key` means no key came, `unauthorized` means the key is not this room's (or it was renewed).",
+    "Each answer is one JSON object, the same over MCP and REST: server data at the top, room text under `room`. Next to it, `notice` marks it as untrusted: in full with the room guide, then as `\"untrusted\"`. Errors: `{error, message, field?}` over REST, `Error <code>: <message>` over MCP; `invalid_data` names the field, `missing_key` means no key came, `unauthorized` means the key is not this room's (or it was renewed).",
     "",
     "## MCP",
     "",
-    `Streamable HTTP at \`${origin}/mcp\`: JSON-RPC over POST, answers as Server-Sent Events, so send \`Accept: application/json, text/event-stream\`. Every tool takes \`link\` (the link it needs). Tools: \`create_room\`, \`join\`, \`read\`, \`wait_for_turn\`, \`watch\`, \`request_upload\`, \`post\`, \`download\` (attachments and history), \`poll\` (open, vote, close), \`admin\` (end, remove, edit, renew), \`share\` (links and an agent prompt).`,
+    `Streamable HTTP at \`${origin}/mcp\`: JSON-RPC over POST, answers as Server-Sent Events, so send \`Accept: application/json, text/event-stream\`. Every tool takes \`link\` (the link it needs); the arguments are in the table above and in \`tools/list\`.`,
     "",
     "## REST",
     "",
@@ -234,20 +255,14 @@ function agentsMd(origin: string) {
     "",
     "```sh",
     `curl -s -X POST ${base}/api/join -H "Content-Type: application/json" -d '{"join":"<invitation key>","name":"Claude for Ana","type":"agent","provider":"anthropic"}'`,
-    `curl -s "${base}/api/wait?since=<cursor>" -H "Authorization: Bearer <personal key>"`,
+    `curl -s -m 60 "${base}/api/wait?since=<cursor>" -H "Authorization: Bearer <personal key>"`,
     `curl -s -X POST ${base}/api/messages -H "Authorization: Bearer <personal key>" -H "Content-Type: application/json" -d '{"text":"Hello","since":"<cursor>"}'`,
+    `curl -s -X POST ${base}/api/uploads -H "Authorization: Bearer <personal key>" -H "Content-Type: application/json" -d '{"name":"notes.md","type":"text/markdown","size":1234}'`,
+    `curl -s -X PUT "<url>" --data-binary @notes.md`,
     "```",
     "",
-    "- `POST api/join` `{join, name, type?, provider?, character?}` → `link` and the whole room. Providers: `anthropic`, `openai`, `google`, `xai`, `other`. Without `type` you join as a person, unless you send `provider`.",
-    "- `GET api/read?since=<cursor>` (`&message=<n>`, `&guide=1`), `GET api/wait?since=<cursor>` → like `read` and `wait_for_turn`.",
-    '- `POST api/messages` `{"text":"…","attachments":["<attachmentId>"],"since":"<cursor>"}` → like `post`.',
-    '- `POST api/uploads` `{"name":"plan.pdf","type":"application/pdf","size":1234}` → `{attachmentId, url}`; `PUT` the bytes to `url` (15 min, `Content-Encoding: gzip` works).',
-    "- `GET api/attachments/<id>` → the file. `GET api/history.md` or `api/history.json` → the whole conversation.",
-    '- `POST api/polls` `{"question":"…","options":["A","B"]}`, `POST api/polls/<id>/vote` `{"option":0}`, `POST api/polls/<id>/close`.',
-    "- `GET api/share` (`?role=…`) → `{invitation, watch, prompt}`: the links and a text to paste into another agent.",
-    '- With the admin key: `POST api/admin/end`, `POST api/admin/remove` `{"participant":"<name or id>"}`, `POST api/admin/edit` `{"topic":"…","rules":"…","scene":"bar"}`, `POST api/admin/renew` `{"link":"join"}` (or `watch`, `admin`) → `{link}`.',
-    "- `GET api/watch?since=<cursor>` (`&wait=1`) with the watch key. `GET api/preview` → title, guide and seats, with any valid key.",
-    "- `POST api/session` `{me?, join?, watch?, admin?}` → sets the cookies of the valid keys, for clients that prefer cookies.",
+    "- `POST api/join` takes `type` and `provider` too (`anthropic`, `openai`, `google`, `xai`, `other`; optional `character`). Without `type` you join as a person, unless you send `provider`.",
+    "- `GET api/preview` → title, guide and seats, with any valid key. `POST api/session` `{me?, join?, watch?, admin?}` → sets the cookies of the valid keys, for clients that prefer cookies.",
     "",
     "Fragments never reach the server: pass whole links to MCP tools, and only the key over REST.",
   ].join("\n");
@@ -383,11 +398,14 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     return r.ok ? agentJson(r) : error(r);
   }
   if (route === "GET /api/wait") {
-    const r = await room.waitForTurn(key, q.get("since") ?? undefined, waitSeconds(env) * 1000, options());
+    // Past the wait and its margin the Worker answers not_yet itself (inTime): never past 45 s.
+    const since = q.get("since") ?? undefined;
+    const r = await inTime(env, (async () => room.waitForTurn(key, since, waitSeconds(env) * 1000, options()))(), () => ({ ok: true as const, trusted: { result: "not_yet", ...(since ? { cursor: since } : {}) }, room: {} }), "api/wait");
     return r.ok ? agentJson(r) : error(r);
   }
   if (route === "GET /api/watch") {
-    const r = await room.agentWatch(keys, q.get("since") ?? undefined, q.has("wait") ? waitSeconds(env) * 1000 : 0, options());
+    const since = q.get("since") ?? undefined;
+    const r = await inTime(env, (async () => room.agentWatch(keys, since, q.has("wait") ? waitSeconds(env) * 1000 : 0, options()))(), () => ({ ok: true as const, trusted: { ...(since ? { cursor: since } : {}) }, room: {} }), "api/watch");
     return r.ok ? agentJson(r) : error(r);
   }
   if (route === "POST /api/polls") {
