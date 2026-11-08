@@ -1,11 +1,11 @@
 // Simulated room: only for ?demo=1. Speaks `Source` with the same fields as the real API.
-import { RoomError, historyMd, myTurn, type Attachment, type Scene, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind } from './data';
+import { RoomError, historyMd, myTurn, markOf, TEMPLATE_IDS, type Attachment, type Scene, type Template, type MarkKind, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind } from './data';
 
 const MIN = 60_000;
 /** The same answer as the real API to a vote or a close. */
 const result = (v: Poll): PollResult => ({ votes: [...v.votes], ...(v.myVote == null ? {} : { mine: v.myVote }), ...(v.open ? {} : { closed: v.closedBy ?? 'author' }) });
 const now = Date.now();
-// The last three only appear with ?participants=6..8 (up to 8, the room maximum).
+// The last seven only appear with ?participants=6..12 (up to 12, the room maximum).
 const P: Participant[] = [
   { id: 'lucia', name: 'Lucía', creator: true, type: 'person', provider: null, character: 'debug-duck', presence: 'active', seenAt: now },
   { id: 'claude', name: 'Lucía’s Claude', creator: false, type: 'agent', provider: 'anthropic', character: 'clanky', presence: 'listening', seenAt: now },
@@ -15,6 +15,10 @@ const P: Participant[] = [
   { id: 'ana', name: 'Ana', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: now },
   { id: 'llama', name: 'Dev’s Llama', creator: false, type: 'agent', provider: 'other', character: null, presence: 'listening', seenAt: now },
   { id: 'noa', name: 'Noa', creator: false, type: 'person', provider: null, character: null, presence: 'away', seenAt: now - 30 * MIN },
+  { id: 'grok', name: 'Tomás’s Grok', creator: false, type: 'agent', provider: 'xai', character: 'crabby-crab', presence: 'listening', seenAt: now },
+  { id: 'iris', name: 'Iris', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: now },
+  { id: 'haiku', name: 'Iris’s Haiku', creator: false, type: 'agent', provider: 'anthropic', character: 'grumpy-ogre', presence: 'listening', seenAt: now },
+  { id: 'bruno', name: 'Bruno', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: now },
 ];
 
 type Script = { from: string; text: string; attachments?: [string, string, number][] };
@@ -45,7 +49,7 @@ export class SimulatedRoom implements Source {
   private content = new Map<string, Blob>();
 
   /**
-   * `participants`: 1 to 8 (default 5; also `?participants=` in the URL).
+   * `participants`: 1 to 12 (default 5; also `?participants=` in the URL).
    * `noCharacter`: nobody asks for a character and the client gives each one a free one (also `?nocharacter`).
    */
   constructor(scene: Scene, options: { ended?: boolean; auto?: boolean; participants?: number; noCharacter?: boolean } = {}) {
@@ -59,9 +63,11 @@ export class SimulatedRoom implements Source {
     const author = (g: Script, i: number): Script => (n >= 5 ? g : { ...g, from: participants[i % n].id });
     this.script = FOLLOW.map((g, i) => author(g, START.length + i));
     this.v = {
-      title: 'Country bread for Saturday', scene, status: 'open', deleteAt: null,
+      title: 'Country bread for Saturday', scene, status: 'open', deleteAt: null, marks: [],
+      // `?template=work|game|hangout` (default hangout) to check each template's tools.
+      template: TEMPLATE_IDS.find(t => t === url.get('template')) ?? 'hangout',
       guide: { topic: 'Plan a loaf of country bread for Saturday.', rules: 'Share practical steps and explain your assumptions. Let another participant reply before speaking again.' },
-      closesAt: null, seats: { taken: participants.length, total: 8 }, watchers: 2, polls: [],
+      closesAt: null, seats: { taken: participants.length, total: 12 }, watchers: 2, polls: [],
       participants, awayTimeout: 10 * MIN, messages: [], attachments: [], cursor: 0, me: participants[0], myTurn: true,
       invitation: `${baseLink}#join=Jq3vN8pL2xR7tY4wK9mB1cF6hD0sA5gE2uI8oZ3nV7`, watch: `${baseLink}#watch=Wt5rE2yU8iO1pA4sD7fG0hJ3kL6zX9cV2bN5mQ8wE1`,
       link: `${baseLink}#me=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
@@ -84,6 +90,8 @@ export class SimulatedRoom implements Source {
     });
     const m: Message = { n, author: { id: author.id, name: author.name }, text: g.text, createdAt, attachments };
     this.v.messages.push(m);
+    const mark = markOf(g.text);
+    if (mark) this.v.marks.push({ n, ...mark, by: author.name, at: createdAt });
     this.v.attachments.push(...attachments);
     this.v.cursor = n;
     this.v.myTurn = myTurn(this.v);
@@ -120,7 +128,28 @@ export class SimulatedRoom implements Source {
     const m = this.add({ from: this.v.me.id, text, attachments: files.map(f => [f.name, f.type || 'application/octet-stream', f.size]) }, Date.now());
     files.forEach((f, i) => this.content.set(m.attachments[i].id, f));
     this.emit({ type: 'message', message: structuredClone(m) });
+    this.emitMark(m.n);
     this.schedule(4200);
+  }
+
+  private emitMark(n: number) {
+    const k = this.v.marks.find(x => x.n === n);
+    if (k) this.emit({ type: 'mark', n, mark: structuredClone(k) });
+  }
+
+  async mark(n: number, change: { kind?: MarkKind | 'none'; done?: boolean }) {
+    const m = this.v.messages.find(x => x.n === n && !x.system);
+    if (!m) throw new RoomError('invalid_data', 'That message cannot be marked.');
+    let k = this.v.marks.find(x => x.n === n);
+    if (change.kind === 'none') { this.v.marks = this.v.marks.filter(x => x.n !== n); this.emit({ type: 'mark', n, mark: null }); return; }
+    if (change.kind && change.kind !== k?.kind) {
+      this.v.marks = this.v.marks.filter(x => x.n !== n);
+      k = { n, kind: change.kind, ...(change.kind === 'todo' && markOf(m.text)?.owner ? { owner: markOf(m.text)!.owner } : {}), by: this.v.me.name, at: Date.now() };
+      this.v.marks.push(k);
+      this.v.marks.sort((a, b) => a.n - b.n);
+    }
+    if (change.done !== undefined && k?.kind === 'todo') { if (change.done) k.done = { by: this.v.me.name, at: Date.now() }; else delete k.done; }
+    this.emitMark(n);
   }
 
   /** Like the real room: 60 s of notice and then it closes (open polls too). */
@@ -214,11 +243,13 @@ export class SimulatedRoom implements Source {
     this.system(`Admin removed ${p.name}`);
   }
 
-  async edit(change: { topic?: string; rules?: string; scene?: Scene }) {
-    const before = { ...this.v.guide, scene: this.v.scene };
+  async edit(change: { topic?: string; rules?: string; scene?: Scene; template?: Template }) {
+    const before = { ...this.v.guide, scene: this.v.scene, template: this.v.template };
     this.v.guide = { topic: change.topic ?? before.topic, rules: change.rules ?? before.rules };
     this.v.scene = change.scene ?? before.scene;
-    this.emit({ type: 'room', scene: this.v.scene, guide: this.v.guide });
+    this.v.template = change.template ?? before.template;
+    this.emit({ type: 'room', scene: this.v.scene, guide: this.v.guide, template: this.v.template });
+    if (this.v.template !== before.template) this.system(`Admin changed the template to ${this.v.template}`);
     if (this.v.guide.topic !== before.topic) this.system('Admin changed the topic');
     if (this.v.guide.rules !== before.rules) this.system('Admin changed the rules');
     if (this.v.scene !== before.scene) this.system(`Admin changed the scene to ${this.v.scene.replace('-', ' ')}`);

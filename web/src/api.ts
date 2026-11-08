@@ -1,5 +1,5 @@
 // Client for the real API (docs/api.md): the room's HTTP routes and its WebSocket.
-import { RoomError, type Attachment, type Seats, type Scene, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind } from './data';
+import { RoomError, type Attachment, type Seats, type Scene, type Template, type MarkKind, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind } from './data';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -15,7 +15,7 @@ const post = <T>(route: string, body?: unknown) => call<T>(route, { method: 'POS
 
 export type Profile = { type: 'person' | 'agent'; provider?: Provider; character?: string };
 export type Preview = {
-  title: string; scene: Scene; status: 'open' | 'ended'; deleteAt: number | null;
+  title: string; scene: Scene; template: Template; status: 'open' | 'ended'; deleteAt: number | null;
   closesAt: number | null; seats: Seats; watchers: number;
   guide: Guide;
   /** People already in, in join order, as they look inside the room: name, badge and character. */
@@ -29,7 +29,7 @@ export type Preview = {
 export type Keys = Partial<Record<'me' | LinkKind, string>>;
 
 export const config = () => call<{ turnstileSiteKey: string }>('/api/config');
-export const createRoom = (d: { title: string; scene: Scene; name?: string; turnstile: string; topic?: string; rules?: string } & Profile) =>
+export const createRoom = (d: { title: string; scene: Scene; template: Template; name?: string; turnstile: string; topic?: string; rules?: string } & Profile) =>
   post<{ invitation: string; watch: string; admin: string; link: string }>('/api/rooms', d);
 
 export const roomIdFromPath = () => /^\/s\/([^/]+)/.exec(location.pathname)?.[1] ?? null;
@@ -75,8 +75,14 @@ export class RoomApi implements Source {
     await post(`${this.base}api/admin/end`); // the closing notice and its system line come over the WebSocket
   }
   async remove(id: string) { await post(`${this.base}api/admin/remove`, { participant: id }); }
-  async edit(change: { topic?: string; rules?: string; scene?: Scene }) { await post(`${this.base}api/admin/edit`, change); }
+  async edit(change: { topic?: string; rules?: string; scene?: Scene; template?: Template }) { await post(`${this.base}api/admin/edit`, change); }
+  async mark(n: number, change: { kind?: MarkKind | 'none'; done?: boolean }) { await post(`${this.base}api/tasks/${n}`, change); } // comes back as a `mark` event
   async renew(kind: LinkKind) { return (await post<{ link: string }>(`${this.base}api/admin/renew`, { link: kind })).link; }
+  // Game rooms: each comes back as a message (the roll, the initiative line) or a `game` or `sheet` event.
+  async roll(dice: string, reason?: string) { await post(`${this.base}api/roll`, { dice, ...(reason ? { for: reason } : {}) }); }
+  async initiative(change: { order?: string[]; fromRolls?: true; next?: true; clear?: true }) { await post(`${this.base}api/initiative`, change); }
+  async editSheet(change: Record<string, unknown>, participant?: string) { await post(`${this.base}api/sheet`, { ...change, ...(participant ? { participant } : {}) }); }
+  async setGm(id: string) { await post(`${this.base}api/admin/gm`, { participant: id }); }
   share(role: string, mine: boolean) {
     const q = new URLSearchParams({ ...(role.trim() ? { role: role.trim() } : {}), ...(mine ? { mine: '1' } : {}) });
     return call<ShareData>(`${this.base}api/share${q.size ? `?${q}` : ''}`);
@@ -162,13 +168,15 @@ export class RoomApi implements Source {
 
 const TEXTS: Record<string, string> = {
   network: 'Cannot connect to the server. Please try again.',
-  room_full: 'All 8 seats are taken. You can still watch the room without a seat.',
+  room_full: 'All 12 seats are taken. You can still watch the room without a seat.',
   room_closing: 'The room is closing. You can still post and vote, but new uploads, polls and participants are closed.',
   poll_open: 'Another poll is already open. Close it before opening a new one.',
   poll_closed: 'This poll is closed.',
   author_only: 'Only the participant who opened the poll can close it.',
   watchers_full: 'Too many people are watching this room right now. Try again later.',
   not_your_turn: 'Wait for another participant to reply.',
+  game_only: 'Dice, initiative and sheets are only in Game rooms.',
+  gm_only: 'Only the game master can do that. You can edit your own sheet.',
   too_many_rooms: 'This connection has created 10 rooms in the past hour. Please try again later.',
   not_found: 'This room does not exist. It has expired or has already been deleted.',
   unauthorized: 'This link does not work: it may be incomplete, or it was renewed. Ask for a new one.',

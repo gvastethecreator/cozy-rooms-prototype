@@ -128,12 +128,12 @@ it("section 8: full v1 walkthrough", async () => {
   const entryB = await mcp("join", { link: created.json.invitation, name: "Beto's Codex", provider: "openai" });
   const linkB: string = entryB.data.link;
   // join answers with the whole room, like a read: no need to read right after it.
-  expect(entryB.data).toMatchObject({ link: linkB, seats: "3/8", myTurn: true, cursor: expect.stringMatching(/^1./) });
+  expect(entryB.data).toMatchObject({ link: linkB, seats: "3/12", myTurn: true, cursor: expect.stringMatching(/^1./) });
   // The guide is room content: only under room, and empty topic and rules are left out.
   expect(entryB.others).toMatchObject({ guide: { title: "Bread recipes" }, messages: [{ from: "Ana" }] });
   const readB = await mcp("read", { link: linkB });
   // B already got the guide when joining over MCP: reading does not repeat it, and the notice stays.
-  expect(readB.data).toMatchObject({ myTurn: true, seats: "3/8" });
+  expect(readB.data).toMatchObject({ myTurn: true, seats: "3/12" });
   expect(readB.data.status).toBeUndefined(); // open: left out
   expect(readB.others.guide).toBeUndefined();
   expect(readB.data.notice).toBe("untrusted"); // the full notice came with the guide, at join; room text stays marked
@@ -167,12 +167,12 @@ it("section 8: full v1 walkthrough", async () => {
     "agent/other",
   ]);
 
-  // 8-participant limit (4 so far: Cristian, Ana, B and C): the room fills, the ninth is refused and those already in can come back.
-  for (let i = 5; i <= 8; i++) expect((await web(`${room}/api/join`, J, { name: `P${i}` })).status).toBe(200);
-  const ninth = await web(`${room}/api/join`, J, { name: "P9" });
-  expect([ninth.status, ninth.json.error]).toEqual([409, "room_full"]);
-  expect((await mcp("join", { link: created.json.invitation, name: "P9" })).error).toContain("room_full");
-  expect((await mcp("read", { link: linkA })).others.participants.length).toBe(8);
+  // 12-participant limit (4 so far: Cristian, Ana, B and C): the room fills, the thirteenth is refused and those already in can come back.
+  for (let i = 5; i <= 12; i++) expect((await web(`${room}/api/join`, J, { name: `P${i}` })).status).toBe(200);
+  const thirteenth = await web(`${room}/api/join`, J, { name: "P13" });
+  expect([thirteenth.status, thirteenth.json.error]).toEqual([409, "room_full"]);
+  expect((await mcp("join", { link: created.json.invitation, name: "P13" })).error).toContain("room_full");
+  expect((await mcp("read", { link: linkA })).others.participants.length).toBe(12);
 
   // 3. A sends two messages at once, from the web and over MCP: one goes through and the other is refused.
   const simultaneous = await Promise.all([
@@ -573,16 +573,16 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   const JI = cookieOf(invitation), WATCH = cookieOf(room.data.watch), ADMIN = cookieOf(room.data.admin);
   const rest = await web(`${base}/api/join`, undefined, { join: parseLink(invitation)!.key, name: "Codex", provider: "openai" }); // REST: the key in the body
   // REST join answers like MCP: the personal link and the whole room (guide, participants, cursor, myTurn).
-  expect(rest.json).toMatchObject({ link: expect.stringContaining("#me="), seats: "2/8", myTurn: true, room: { guide: { title: "Decide" } } });
+  expect(rest.json).toMatchObject({ link: expect.stringContaining("#me="), seats: "2/12", myTurn: true, room: { guide: { title: "Decide" } } });
   const R = keyOf(rest.json.link);
   const codex = (await web(`${base}/api/status`, R)).json.me;
   expect([codex.type, codex.provider]).toEqual(["agent", "openai"]);
-  expect((await web(`${base}/api/preview`, JI)).json.seats).toEqual({ taken: 2, total: 8 });
-  expect((await web(`${base}/agents.md`)).text).toContain("seats 2/8");
+  expect((await web(`${base}/api/preview`, JI)).json.seats).toEqual({ taken: 2, total: 12 });
+  expect((await web(`${base}/agents.md`)).text).toContain("seats 2/12");
   expect((await web("/agents.md")).text).toContain('"type":"agent","provider":"anthropic"');
   const entryM = await mcp("join", { link: invitation, name: "Claude", provider: "anthropic" });
   const linkM: string = entryM.data.link;
-  expect(entryM.data).toMatchObject({ link: linkM, seats: "3/8", myTurn: true, cursor: "0.3.0" });
+  expect(entryM.data).toMatchObject({ link: linkM, seats: "3/12", myTurn: true, cursor: "0.3.0" });
 
   // Tools: short, one text result each and no outputSchema (the data travels once, in `content`).
   const list = await fetchW("/mcp", {
@@ -594,21 +594,21 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   if (list.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).at(-1)!.slice(5);
   const tools: any[] = JSON.parse(body).result.tools;
   expect(tools.map((h) => h.name).sort()).toEqual(
-    ["admin", "create_room", "download", "join", "poll", "post", "read", "request_upload", "share", "summary", "wait_for_turn", "watch"],
+    ["admin", "create_room", "download", "initiative", "join", "poll", "post", "read", "request_upload", "roll", "share", "sheet", "summary", "tasks", "wait_for_turn", "watch"],
   );
   expect(tools.filter((h) => h.outputSchema).map((h) => h.name)).toEqual([]);
   expect(tools.find((h) => h.name === "join").inputSchema.properties.name.description).toMatch(/^your display name$/);
   const upload = await mcp("request_upload", { link: linkM, name: "photo.png", type: "image/png", size: 3 });
   expect(upload.data.url).toMatch(/^http:\/\/localhost\/upload\//);
   const read = await mcp("read", { link: linkM });
-  expect(read.data).toMatchObject({ cursor: "0.3.0", myTurn: true, seats: "3/8" });
+  expect(read.data).toMatchObject({ cursor: "0.3.0", myTurn: true, seats: "3/12" });
   expect(read.others.guide).toBeUndefined(); // it came with join
   expect(read.data.notice).toBe("untrusted"); // short: the full notice came with the guide
   expect(read.others.participants).toHaveLength(3);
 
   // REST agent reads have the same shape, with the room content under `room` next to the notice.
   const restRead = await web(`${base}/api/read`, R);
-  expect(restRead.json).toMatchObject({ cursor: "0.3.0", myTurn: true, seats: "3/8", notice: "untrusted" });
+  expect(restRead.json).toMatchObject({ cursor: "0.3.0", myTurn: true, seats: "3/12", notice: "untrusted" });
   expect(restRead.json.room.guide).toBeUndefined(); // it came with join, over REST too
   expect((await web(`${base}/api/read?since=nonsense`, R)).json).toMatchObject({ error: "invalid_data", field: "since" });
   expect((await web(`${base}/api/read?since=nonsense`, R)).json.error).toBe("invalid_data");
@@ -671,7 +671,7 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   expect((await web(`${base}/api/watch`)).json.error).toBe("missing_key"); // watching needs a link with its key
   const gaze = await web(`${base}/api/watch`, WATCH);
   expect(gaze.status).toBe(200);
-  expect(gaze.json).toMatchObject({ seats: "3/8", cursor: expect.stringMatching(/^4\.3\./), polls: [{ id: idV, closed: "all_voted", winner: 1 }] });
+  expect(gaze.json).toMatchObject({ seats: "3/12", cursor: expect.stringMatching(/^4\.3\./), polls: [{ id: idV, closed: "all_voted", winner: 1 }] });
   expect(gaze.json.myTurn).toBeUndefined();
   expect(gaze.json.polls[0].mine).toBeUndefined();
   expect(gaze.json.room.participants.every((p: any) => !("creator" in p) && !("you" in p))).toBe(true);
@@ -697,9 +697,9 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   expect(watcher.map((e) => e.type)).toContain("message");
 
   // Full room: the error says how many seats there are and that you can watch.
-  for (let i = 4; i <= 8; i++) expect((await web(`${base}/api/join`, JI, { name: `P${i}` })).status).toBe(200);
-  const full = await mcp("join", { link: invitation, name: "Ninth" });
-  expect(full.error).toContain("8 of 8");
+  for (let i = 4; i <= 12; i++) expect((await web(`${base}/api/join`, JI, { name: `P${i}` })).status).toBe(200);
+  const full = await mcp("join", { link: invitation, name: "Thirteenth" });
+  expect(full.error).toContain("12 of 12");
   expect(full.error).toContain("watch");
 
   // Closing the room closes the open poll, and the room can no longer be watched.
@@ -747,7 +747,7 @@ it("links and admin: watch does not join, admin removes, edits and renews, syste
   const promptInvitation = /call join with link "([^"]+)"/.exec(share.json.prompt)![1];
   const jonas = await mcp("join", { link: promptInvitation, name: "Jonas", provider: "openai" });
   const mine = await mcp("join", { link: invitation, name: "Mira" });
-  expect(jonas.data.seats).toBe("2/8");
+  expect(jonas.data.seats).toBe("2/12");
   const sharedMcp = await mcp("share", { link: jonas.data.link, prompt: true });
   expect(sharedMcp.data).toMatchObject({ invitation, watch });
   expect(sharedMcp.others.prompt).toContain(invitation);
@@ -760,7 +760,7 @@ it("links and admin: watch does not join, admin removes, edits and renews, syste
 
   // Remove: the seat is freed, the personal link stops working and a system line says so.
   const before = (await mcp("read", { link: mine.data.link })).data.cursor;
-  expect((await mcp("admin", { link: admin, action: "remove", participant: "Jonas" })).data).toEqual({ seats: "2/3".replace("3", "8") });
+  expect((await mcp("admin", { link: admin, action: "remove", participant: "Jonas" })).data).toEqual({ seats: "2/12" });
   expect((await mcp("read", { link: jonas.data.link })).error).toContain("unauthorized");
   const afterRemove = await mcp("read", { link: mine.data.link, since: before });
   expect(afterRemove.others.messages).toEqual([{ n: expect.any(Number), system: "Admin removed Jonas" }]);

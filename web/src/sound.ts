@@ -419,4 +419,21 @@ const AMBIENCE: Record<Scene, (k: Kit) => void> = {
       for (let i = 0; i < n; i++) k.note(t + i * 0.08, { f: scale[rise ? i % scale.length : (scale.length - 1 - i % scale.length)] * (Math.random() < 0.3 ? 0.5 : 1), type: 'square', g: 0.04, dur: 0.07 });
     });
   },
+  // Meeting room: quiet ventilation, a faint city through the glass and the odd pen tap or short burst of typing.
+  'meeting-room': k => {
+    k.noise('lowpass', 380, 0.5, 0.3);
+    k.noise('bandpass', 180, 0.8, 0.08);
+    k.each(6, 16, () => {
+      const t = k.c.currentTime + 0.01, n = Math.random() < 0.5 ? 2 : 3 + Math.floor(Math.random() * 8);
+      for (let i = 0; i < n; i++) k.hit(t + i * (0.1 + Math.random() * 0.08), { f: 2400 + Math.random() * 900, q: 2, g: 0.08, dur: 0.03 });
+    });
+  },
+  // Tavern: the fire, a low murmur of other tables and the thud of a tankard now and then.
+  tavern: k => {
+    const { gain } = k.noise('lowpass', 380, 0.7, 0.45);
+    k.each(0.3, 0.9, () => gain.gain.setTargetAtTime(0.32 + Math.random() * 0.25, k.c.currentTime, 0.2));
+    k.each(0.08, 0.6, () => k.hit(k.c.currentTime + 0.01, { f: 1800 + Math.random() * 3000, q: 0.8, type: 'highpass', g: 0.1 + Math.random() * 0.25, dur: 0.02 + Math.random() * 0.05 }));
+    murmur(k, 0.45);
+    k.each(5, 14, () => k.hit(k.c.currentTime + 0.01, { f: 180 + Math.random() * 80, q: 1.5, g: 0.25, dur: 0.08 }));
+  },
 };

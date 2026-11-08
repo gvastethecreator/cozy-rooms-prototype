@@ -27,6 +27,7 @@ import {
   type Failure,
 } from "./common";
 import { pollResult, type AgentView } from "./room";
+import { TEMPLATE_IDS } from "./shared";
 
 /** Loaded once per session by the client: the warning and how to spend few tokens. */
 const INSTRUCTIONS =
@@ -77,18 +78,19 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "create_room",
     {
-      description: "Create a room. Returns its links: invitation (to join), watch (to only look), admin (to administer; secret) and your personal link (secret).",
+      description: "Create a room. Returns its links: invitation (to join), watch (to only look), admin (to administer; secret) and your personal link (secret). template: work (decisions, tasks, diagrams), game or hangout (default).",
       inputSchema: z.object({
         title: z.string().max(LIMITS.title),
         topic: z.string().max(LIMITS.topic).optional(),
         rules: z.string().max(LIMITS.rules).optional(),
-        scene: z.enum(SCENES).default("living-room"),
+        template: z.enum(TEMPLATE_IDS).optional(),
+        scene: z.enum(SCENES).optional().describe("default: the template's"),
         name: z.string().max(LIMITS.name).optional().describe("default Creator"),
         ...profile,
       }),
     },
-    async ({ title, topic, rules, scene, name, type, provider, character }) => {
-      const r = await createRoom(env, origin, ip, { title, topic, rules, scene, name, profile: { type, provider, character }, viaMcp: true });
+    async ({ title, topic, rules, template, scene, name, type, provider, character }) => {
+      const r = await createRoom(env, origin, ip, { title, topic, rules, template, scene, name, profile: { type, provider, character }, viaMcp: true });
       return r.ok ? response({ invitation: r.invitation, watch: r.watch, admin: r.admin!, link: r.link }) : fail(r);
     },
   );
@@ -249,18 +251,19 @@ function createServer(env: Env, origin: string, ip: string) {
     "admin",
     {
       description:
-        "With the admin link (…#admin=…). action end: close the room (about 60 s, then read-only). remove: free a participant's seat (participant: name). edit: change topic, rules or scene. renew: replace the join, watch or admin link (which); the old one stops working. Each action shows in the conversation as «Admin …».",
+        "With the admin link (…#admin=…). action end: close the room (about 60 s, then read-only). remove: free a participant's seat (participant: name). edit: change topic, rules, scene or template. renew: replace the join, watch or admin link (which); the old one stops working. gm: pick the game master (participant: name) of a Game room. Each action shows in the conversation as «Admin …».",
       inputSchema: z.object({
         link: z.string().describe("the admin link (…#admin=…)"),
-        action: z.enum(["end", "remove", "edit", "renew"]),
+        action: z.enum(["end", "remove", "edit", "renew", "gm"]),
         participant: z.string().optional(),
         topic: z.string().max(LIMITS.topic).optional(),
         rules: z.string().max(LIMITS.rules).optional(),
         scene: z.enum(SCENES).optional(),
+        template: z.enum(TEMPLATE_IDS).optional(),
         which: z.enum(["join", "watch", "admin"]).optional().describe("the link to renew"),
       }),
     },
-    async ({ link, action, participant, topic, rules, scene, which: kind }) => {
+    async ({ link, action, participant, topic, rules, scene, template, which: kind }) => {
       const e = keyed(link, "admin");
       if ("ok" in e) return fail(e.error === "unauthorized" ? failure("admin_only") : e);
       const room = roomStub(env, e.roomId);
@@ -273,8 +276,12 @@ function createServer(env: Env, origin: string, ip: string) {
         return r.ok ? response({ seats: `${r.seats.taken}/${r.seats.total}` }) : fail(r);
       }
       if (action === "edit") {
-        const r = await room.edit(e.key, { topic, rules, scene });
+        const r = await room.edit(e.key, { topic, rules, scene, template });
         return r.ok ? response({ changed: r.changed }) : fail(r);
+      }
+      if (action === "gm") {
+        const r = await room.setGm(e.key, participant);
+        return r.ok ? response({}) : fail(r);
       }
       const r = await room.renew(e.key, kind);
       if (!r.ok) return fail(r);
@@ -299,6 +306,93 @@ function createServer(env: Env, origin: string, ip: string) {
       const text = prompt || role ? { prompt: agentPrompt(origin, e.roomId, { join: l.invitation, title: r.title, guide: r.guide, role }) } : {};
       // The prompt carries the room guide: untrusted text, so it goes under `room`.
       return response(l, text);
+    },
+  );
+
+  s.registerTool(
+    "tasks",
+    {
+      description:
+        "Decisions and tasks. A post starting with DECISION: or TODO: (TODO @name: assigns it) marks itself. No n: the list. n + kind marks message n (none unmarks); n + done closes or reopens its task. No turn used.",
+      inputSchema: z.object({
+        link: z.string().describe("personal link; watch link to read"),
+        n: z.number().int().min(1).optional().describe("message number"),
+        kind: z.enum(["decision", "todo", "none"]).optional(),
+        done: z.boolean().optional(),
+      }),
+    },
+    async ({ link, n, kind, done }) => {
+      if (n === undefined) {
+        const e = keyed(link, "me", "admin", "watch", "join");
+        if ("ok" in e) return fail(e);
+        const r = await roomStub(env, e.roomId).readMarks({ [e.kind]: e.key });
+        return r.ok ? view(r) : fail(r);
+      }
+      const e = personal(link);
+      if ("ok" in e) return fail(e);
+      const r = await roomStub(env, e.roomId).setMark(e.key, n, { kind, done });
+      return r.ok ? response({}) : fail(r);
+    },
+  );
+
+  s.registerTool(
+    "roll",
+    {
+      description: "Game rooms: the server rolls and posts it to all; no turn used. dice: d20, 2d6+3, 4d6kh3, d20+5 adv (or dis). for: Initiative, Stealth…",
+      inputSchema: z.object({ link, dice: z.string(), for: z.string().optional() }),
+    },
+    async ({ link, dice, for: reason }) => {
+      const e = personal(link);
+      if ("ok" in e) return fail(e);
+      const r = await roomStub(env, e.roomId).roll(e.key, dice, reason);
+      if (!r.ok) return fail(r);
+      const { dice: _, for: __, ...got } = r.roll; // you know what you rolled
+      return response({ n: r.n, ...got, cursor: r.cursor });
+    },
+  );
+
+  s.registerTool(
+    "initiative",
+    {
+      description: "Game master, Game rooms. One of: order (names, first acts first), fromRolls (latest Initiative rolls), next (pass or skip the turn), clear (free turns). With an order, players post on their turn; the game master any time.",
+      inputSchema: z.object({ link, order: z.array(z.string()).optional(), fromRolls: z.boolean().optional(), next: z.boolean().optional(), clear: z.boolean().optional() }),
+    },
+    async ({ link, order, fromRolls, next, clear }) => {
+      const e = personal(link);
+      if ("ok" in e) return fail(e);
+      const r = await roomStub(env, e.roomId).initiative(e.key, { order, fromRolls, next, clear });
+      return r.ok ? view(r) : fail(r);
+    },
+  );
+
+  s.registerTool(
+    "sheet",
+    {
+      description: "Game rooms: character sheets. With fields: edit yours (only those given); the game master sets anyone's hp (participant). hp: a number or a change like \"-7\". max: max hp. stats: up to 8, replaces all. No fields: read every sheet.",
+      inputSchema: z.object({
+        link: z.string(),
+        participant: z.string().optional(),
+        name: z.string().optional(),
+        class: z.string().optional(),
+        level: z.number().optional(),
+        hp: z.union([z.number(), z.string()]).optional(),
+        max: z.number().optional(),
+        stats: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+      }),
+    },
+    async ({ link, participant, ...change }) => {
+      const read = Object.values(change).every((v) => v === undefined);
+      const e = read ? keyed(link, "me", "admin", "watch", "join") : personal(link);
+      if ("ok" in e) return fail(e);
+      const room = roomStub(env, e.roomId);
+      if (read) {
+        const r = await room.readSheets({ [e.kind]: e.key });
+        return r.ok ? view(r) : fail(r);
+      }
+      const r = await room.editSheet(e.key, participant, change);
+      if (!r.ok) return fail(r);
+      const { ok: _, ...out } = r;
+      return response(out);
     },
   );
 

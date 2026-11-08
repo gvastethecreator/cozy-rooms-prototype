@@ -95,10 +95,12 @@ export function bar(): Room {
     k.cyl(k.group, 0.1, 0.12, 0.78, NIGHT, x, 0, MZ0, 8);
     k.box(k.group, 0.14, 0.05, 2.2, NIGHT, x, 0, MZ0);
   }
-  // The sixth goes at the end, next to the left one: in the middle of the bar it was boxed in between its neighbors,
-  // the bar and the table, and could not get up to walk.
+  // Twelve: four on the south side, three at each end and two on the north one. A third north stool, in the middle of the
+  // bar, was boxed in between its neighbors, the bar and the table, and could not get up to walk.
   const stools: Place[] = [];
-  for (const [x, z] of [[-2.3, 2.55], [0, 2.55], [2.3, 2.55], [3.2, 0], [2.3, -3.2], [-3.2, -1.25], [-2.3, -3.2], [-3.2, 0]]) {
+  const S = 2.55, N = -3.2, END = 3.2;
+  for (const [x, z] of [[-2.25, S], [-0.75, S], [0.75, S], [END, MZ0], [2.3, N], [-END, MZ0 - 1.3], [-2.3, N], [-END, MZ0],
+    [2.25, S], [END, MZ0 + 1.3], [END, MZ0 - 1.3], [-END, MZ0 + 1.3]]) {
     k.cyl(k.group, 0.32, 0.3, 0.1, WINE, x, 0.5, z, 12);
     thin(k.cyl(k.group, 0.3, 0.3, 0.012, '#b04450', x, 0.6, z, 12));
     k.cyl(k.group, 0.05, 0.05, 0.5, NIGHT, x, 0, z, 6);

@@ -7,6 +7,8 @@ import { office } from './office';
 import { library } from './library';
 import { greenhouse } from './greenhouse';
 import { arcade } from './arcade';
+import { meetingRoom } from './meeting-room';
+import { tavern } from './tavern';
 
 export type { StandingAction, Interest, Place, Room, Display } from './common';
 export { EFFECTS_LAYER } from './common';
@@ -18,4 +20,6 @@ export const SCENES: Record<Scene, { create: () => Room }> = {
   library: { create: library },
   greenhouse: { create: greenhouse },
   arcade: { create: arcade },
+  'meeting-room': { create: meetingRoom },
+  tavern: { create: tavern },
 };

@@ -106,9 +106,13 @@ export function office(): Room {
     thin(k.box(g, 0.5, 0.03, 0.02, BLUE, 0, 0.7, -0.26));
     chairs.push(place(x, 0.5, z, look, 0.3));
   };
-  for (const x of [-2.3, 0, 2.3]) { chair(x, -3.2, new THREE.Vector2(0, 1)); chair(x, 2.55, new THREE.Vector2(0, -1)); }
-  chair(-3.2, 0, new THREE.Vector2(1, 0)); chair(3.2, 0, new THREE.Vector2(-1, 0));
-  const sorted = [chairs[0], chairs[2], chairs[4], chairs[6], chairs[7], chairs[1], chairs[3], chairs[5]];
+  // Twelve: four on the north side (facing the camera in the first view), three at each end and two on the south side. Four
+  // south chairs, 1.25 m apart with the ping pong table behind them, left no way out to get up and walk. In seat order:
+  // the north row, the middle of the ends, the south chairs and the ends' outer ones.
+  const N = [-1.875, -0.625, 0.625, 1.875].map(x => [x, -3.2, 0, 1]), W = (z: number) => [-3.2, z, 1, 0], E = (z: number) => [3.2, z, -1, 0];
+  for (const [x, z, lx, lz] of [...N, W(MZ0), E(MZ0), [-2.3, 2.55, 0, -1], [2.3, 2.55, 0, -1], W(MZ0 - 1.3), E(MZ0 - 1.3), W(MZ0 + 1.3), E(MZ0 + 1.3)]) {
+    chair(x, z, new THREE.Vector2(lx, lz));
+  }
 
   // ---------------------------------------------------------------- on the table
 
@@ -137,10 +141,10 @@ export function office(): Room {
     thin(k.box(lid, 0.42, 0.26, 0.004, mat, 0, 0.02, 0.01));
   };
   // Each one faces its seat: local +z points at whoever uses it.
-  laptop(-2.3, -1.95, Math.PI, codeMat[0]);
-  laptop(2.3, -1.9, Math.PI + 0.12, codeMat[1]);
-  laptop(0, 1.3, 0, codeMat[0]);
-  laptop(-1.95, 0.1, -Math.PI / 2, codeMat[1]);
+  laptop(-1.875, -1.95, Math.PI, codeMat[0]);
+  laptop(1.875, -1.9, Math.PI + 0.12, codeMat[1]);
+  laptop(1.95, MZ0, Math.PI / 2, codeMat[0]);
+  laptop(-1.95, MZ0, -Math.PI / 2, codeMat[1]);
   // Mugs of steaming coffee and their coasters.
   const cup = (x: number, z: number, c: string, smoke = true) => {
     thin(k.cyl(k.group, 0.075, 0.075, 0.01, BLACK, x, TABLE, z, 10));
@@ -632,8 +636,9 @@ export function office(): Room {
 
   // Golf mat along the window, for two: striped grass, a tee line, a hole with a flag and the
   // ball that rolls when someone putts. It is flat: people walk over it.
-  const GX = -4.1, GZ0 = 1.3, GZ1 = -1.9;
-  const golf = k.couple(k.group, 'golf', [-3.45, 0.95], [-3.45, 1.7], [GX, GZ0]);
+  const GX = -4.1, GZ0 = 2.0, GZ1 = -1.9;
+  // Its two spots are south of the end chairs (the last one at z = 0.975).
+  const golf = k.couple(k.group, 'golf', [-3.45, 1.75], [-3.45, 2.45], [GX, GZ0]);
   thin(k.box(k.group, 0.62, 0.012, GZ0 - GZ1 + 0.6, new THREE.MeshLambertMaterial({ map: texture(8, 48, g => {
     for (let y = 0; y < 48; y++) { g.fillStyle = Math.floor(y / 4) % 2 ? '#4c9a54' : '#56a85c'; g.fillRect(0, y, 8, 1); }
     g.fillStyle = '#f4f4f4'; g.fillRect(1, 38, 6, 1);
@@ -716,8 +721,8 @@ export function office(): Room {
   });
 
   // Empty seats with a detail (a book, a coat, a cup): hidden when someone has that seat.
-  detailsInSeats(k, 'office', sorted.map(l => ({ l, backrest: [0.31, 0.3], table: [1.0, TABLE] })));
-  return k.room('office', '#141b26', sorted);
+  detailsInSeats(k, 'office', chairs.map(l => ({ l, backrest: [0.31, 0.3], table: [1.0, TABLE] })));
+  return k.room('office', '#141b26', chairs);
 }
 
 /** Big-leaf ficus in a concrete pot; it sways slightly in the air conditioning. */

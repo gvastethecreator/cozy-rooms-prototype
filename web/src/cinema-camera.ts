@@ -62,8 +62,18 @@ type Extra = { clean?: number; table?: number; inside?: THREE.Vector3[]; against
 /** Line between two characters (ordered by id) and the side the camera ended up on last time (0: none yet). */
 type Axis = { key: string; a: THREE.Vector2; b: THREE.Vector2; side: number };
 
-/** No shot lasts less than this. */
+/** No shot lasts less than this (times the tone's `hold`). */
 const MIN = 4;
+/**
+ * The room template's tone: `hold` stretches the shortest shot, `push` the dolly and the handheld camera, and without
+ * `react` a strong reaction does not cut in. Work: longer, calmer takes; Game: quicker and more dramatic; Hangout: as it was.
+ */
+export const TONES = {
+  hangout: { hold: 1, push: 1, react: true },
+  work: { hold: 1.8, push: 0.5, react: false },
+  game: { hold: 0.85, push: 1.6, react: true },
+} as const;
+export type Tone = keyof typeof TONES;
 /** Whoever starts talking or reacts strongly is shown right away (the previous shot lasts at least this). */
 const ON_TALK = 1.5;
 /**
@@ -234,6 +244,8 @@ function window() {
 
 export class Director {
   shot: Shot | null = null;
+  /** Set from the room template (scene.ts `tone`). */
+  tone: Tone = 'hangout';
   /** The last one who talked before the current speaker: the other one in the shot and reverse shot. */
   private previous: Character3D | null = null;
   private talked: Character3D | null = null;
@@ -325,13 +337,14 @@ export class Director {
     // if someone in the shot is halfway along a path, until they arrive (unless the shot is exactly following them).
     const startsTalking = !!talk && want.who[0] === talk && p?.who[0] !== talk;
     // A new attachment on the display is also motivated: it comes right after whoever sent it finishes talking.
-    const urgent = startsTalking || /^(strong|moment|screen)\|/.test(want.key);
+    const urgent = startsTalking || (TONES[this.tone].react ? /^(strong|moment|screen)\|/ : /^(moment|screen)\|/).test(want.key);
     // If everyone in the shot leaves, the shot has nobody left: it does not wait.
     const walking = !!p && p.type !== 'follow' && p.type !== 'wide' && p.type !== 'entry' && p.who.some(m => m.walking) && !p.who.every(m => m.walking);
     const arrived = p?.type === 'follow' && !p.who[0].walking;
     // Two urgent cuts in a row do not step on each other: the second waits for the first to last its time.
-    const min = p?.type !== 'entry' && urgent ? (p?.urgent ? URGENT_GAP : ON_TALK) : arrived ? 2 : MIN;
-    const wait = !urgent && walking && age < MIN + WAIT;
+    const hold = MIN * TONES[this.tone].hold;
+    const min = p?.type !== 'entry' && urgent ? (p?.urgent ? URGENT_GAP : ON_TALK) : arrived ? 2 : hold;
+    const wait = !urgent && walking && age < hold + WAIT;
     // A shot of one person that left them with their back turned (they turned around, walked away), with someone stuck to the lens
     // or without any of its faces in the frame is changed. If the scene keeps asking for the same person (talking,
     // walking), another take; otherwise, whatever it asks for.
@@ -585,7 +598,7 @@ export class Director {
       take = this.compose(q)!;
     }
     // The dolly and the arc inside the shot also need a clear view at the end; otherwise, neither.
-    const dolly = q.type === 'talk' ? 0.38 : q.type === 'portrait' || q.type === 'reaction' || q.type === 'listeners' || q.type === 'detail' || q.type === 'screen' ? 0.08 : 0;
+    const dolly = Math.min(0.6, TONES[this.tone].push * (q.type === 'talk' ? 0.38 : q.type === 'portrait' || q.type === 'reaction' || q.type === 'listeners' || q.type === 'detail' || q.type === 'screen' ? 0.08 : 0));
     const sees = q.who.map(m => face(m));
     const free = !dolly || this.works(take.pos.clone().lerp(take.lookAt, dolly), take.lookAt, take.fov, sees.slice(0, 1), q.who);
     let arc = 0;
@@ -1233,7 +1246,7 @@ export class Director {
     if (moving) this.view.lerp(lookAt, 1 - Math.exp(-dt * (p.type === 'follow' ? 3 : 1.8)));
     else this.view.copy(lookAt);
     // Handheld camera: a slow sway of a few millimeters and tenths of a degree, with frequencies that do not repeat.
-    const k = moving ? HANDHELD[p.type] ?? 0 : 0;
+    const k = moving ? (HANDHELD[p.type] ?? 0) * TONES[this.tone].push : 0;
     if (k) {
       pos.x += k * 0.009 * (Math.sin(t * 0.83 + 1.3) + 0.5 * Math.sin(t * 2.11 + 0.4));
       pos.y += k * 0.006 * (Math.sin(t * 1.07 + 2.2) + 0.4 * Math.sin(t * 2.63));

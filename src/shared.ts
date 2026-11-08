@@ -1,4 +1,34 @@
 // Shared by the Worker and the web: how an attachment is previewed, and the summary the room puts together by itself.
+import type { Scene } from "./scenes";
+
+/** What the room is for. It picks the default scene, the tools the web shows and the camera's tone. Old rooms are hangouts. */
+export type Template = "work" | "game" | "hangout";
+/** `purpose` and `brings`: the two lines of its card when creating a room. */
+export const TEMPLATES: Record<Template, { name: string; purpose: string; brings: string; scene: Scene }> = {
+  work: { name: "Work", purpose: "Reviews, planning and decisions", brings: "Decisions and tasks · diagrams · colored code", scene: "meeting-room" },
+  game: { name: "Game", purpose: "Tabletop play, like a D&D session", brings: "Dice · a game master · character sheets", scene: "tavern" },
+  hangout: { name: "Hangout", purpose: "Just talk, at your own pace", brings: "Polls · a summary · cozy rooms", scene: "living-room" },
+};
+export const TEMPLATE_IDS = Object.keys(TEMPLATES) as Template[];
+export const isTemplate = (t: unknown): t is Template => typeof t === "string" && TEMPLATE_IDS.includes(t as Template);
+
+/** A message marked as a decision or a task (`todo`). `owner`: from «TODO @name:». `done`: who closed the task and when. */
+export type MarkKind = "decision" | "todo";
+export type Mark = { n: number; kind: MarkKind; owner?: string; by: string; at: number; done?: { by: string; at: number } };
+
+const MARK_HEAD = /^\s*(?:\*\*)?(DECISION|TODO)(?:\s+@([^:\n*]{1,60}?))?\s*(?:\*\*)?:(?:\*\*)?/;
+
+/** «DECISION: …», «TODO: …» or «TODO @Ana Lu: …» at the start of a message (bold allowed): the mark it carries, or null. */
+export function markOf(text: string): { kind: MarkKind; owner?: string } | null {
+  const m = MARK_HEAD.exec(text);
+  return m ? { kind: m[1] === "TODO" ? "todo" : "decision", ...(m[2]?.trim() ? { owner: m[2].trim() } : {}) } : null;
+}
+
+/** The message text without its «TODO @Ana:» head and before any code block, on one line and cut: what the list shows. */
+export function markText(text: string, max = 160) {
+  const t = text.replace(MARK_HEAD, "").split("```")[0].replace(/\s+/g, " ").trim() || (text.includes("```") ? "[code]" : "");
+  return t.length > max ? `${[...t].slice(0, max - 1).join("")}…` : t;
+}
 
 /** How the web shows an attachment inside the conversation. null: the plain file card. */
 export type PreviewKind = "image" | "svg" | "pdf" | "html" | "markdown" | "text" | "audio" | "video";
@@ -35,7 +65,7 @@ export type Summary = { text: string; by: string; at: number };
 type StatsInput = {
   createdAt: number;
   endedAt: number | null;
-  messages: { author: { id: string; name: string }; text: string; system?: true }[];
+  messages: { n: number; author: { id: string; name: string }; text: string; system?: true }[];
   polls: { question: string; options: string[]; votes: number[]; open: boolean }[];
   attachments: { size: number }[];
 };
@@ -74,8 +104,20 @@ export const duration = (minutes: number) =>
 
 export const megabytes = (b: number) => (b < 1024 * 1024 ? `${Math.ceil(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
-/** The top of `history.md`: the summary text (if any) and the automatic data. `date` formats a time. */
-export function summaryMd(v: StatsInput & { summary: Summary | null }, date: (t: number) => string) {
+/** «## Decisions and tasks» for `history.md`: each with who, when and its message number. Empty without marks. */
+export function marksMd(v: { marks?: Mark[]; messages: { n: number; text: string; author: { name: string } }[] }, date: (t: number) => string) {
+  if (!v.marks?.length) return [];
+  const line = (k: Mark) => {
+    const m = v.messages.find((x) => x.n === k.n);
+    const who = k.kind === "todo" ? `${k.owner ? `@${k.owner}` : "unassigned"}${k.done ? `, done by ${k.done.by} ${date(k.done.at)}` : ""}` : `${m?.author.name ?? k.by}, ${date(k.at)}`;
+    return `- ${k.kind === "todo" ? (k.done ? "[x] " : "[ ] ") : ""}${markText(m?.text ?? "", 300)} (${who}; message ${k.n})`;
+  };
+  const decisions = v.marks.filter((k) => k.kind === "decision"), todos = v.marks.filter((k) => k.kind === "todo");
+  return ["## Decisions and tasks", "", ...(decisions.length ? ["Decisions:", "", ...decisions.map(line), ""] : []), ...(todos.length ? ["Tasks:", "", ...todos.map(line), ""] : [])];
+}
+
+/** The top of `history.md`: the summary text (if any), the automatic data and the decisions and tasks. `date` formats a time. */
+export function summaryMd(v: StatsInput & { summary: Summary | null; marks?: Mark[] }, date: (t: number) => string) {
   const s = roomStats(v);
   return [
     ...(v.summary ? ["## Summary", "", v.summary.text, "", `_Written by ${v.summary.by} · ${date(v.summary.at)}_`, ""] : []),
@@ -86,5 +128,6 @@ export function summaryMd(v: StatsInput & { summary: Summary | null }, date: (t:
     ...(s.polls.length ? [`- Polls: ${s.polls.map((p) => `«${p.question}»: ${p.result}`).join("; ")}`] : []),
     `- Files: ${s.files}${s.files ? `, ${megabytes(s.bytes)}` : ""}`,
     "",
+    ...marksMd(v, date),
   ].join("\n");
 }

@@ -1,12 +1,15 @@
 // The side conversation and the phone's row of seats.
-import { TONES, type Attachment, type Message, type Participant, type View, type Poll } from './data';
+import { rollEl } from './game-ui';
+import { TONES, type Attachment, type Message, type Participant, type View, type Poll, type Mark as TaskMark } from './data';
 import type { SceneStatus, Stage, Mark } from './scene';
 import { draw, badge, liveCanvas, PROVIDERS, hasSprite, type Sheet } from './characters';
 import { previewKind } from '../../src/shared';
 import { highlightMentions } from './mentions-ui';
+import { highlight, languageOf, FOLD_LINES } from './highlight';
+import { drawDiagrams } from './diagram';
 
 /** Seats per room (spec §4); the server answers `room_full` past it. */
-export const SEATS = 8;
+export const SEATS = 12;
 export const ic = (id: string) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 /** The agent's provider; null for a person (docs/api.md: people have no provider). */
 export const providerOf = (p?: Pick<Participant, 'type' | 'provider'>) => (p?.type === 'agent' ? p.provider ?? 'other' : null);
@@ -25,15 +28,37 @@ function inline(s: string) {
   return h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
 }
 
+/**
+ * A fenced block: a Mermaid placeholder that `drawDiagrams` replaces, or code with colors. Past FOLD_LINES lines it shows
+ * folded, with «Show all» (a document-wide listener opens it).
+ */
+function codeHTML(lines: string[], lang: string) {
+  const code = lines.join('\n');
+  if (lang === 'mermaid') return `<figure class="mmd" data-mermaid><pre><code>${esc(code)}</code></pre></figure>`;
+  const pre = `<pre${languageOf(lang) ? ` data-lang="${esc(lang)}"` : ''}><code>${highlight(code, lang)}</code></pre>`;
+  return lines.length > FOLD_LINES
+    ? `<div class="code-fold" data-folded>${pre}<button type="button" class="button small show-all" data-show-all aria-expanded="false">Show all · ${lines.length.toLocaleString('en-US')} lines</button></div>`
+    : pre;
+}
+document.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-show-all]');
+  const box = b?.closest<HTMLElement>('.code-fold');
+  if (!b || !box) return;
+  const open = 'folded' in box.dataset;
+  box.toggleAttribute('data-folded', !open);
+  b.setAttribute('aria-expanded', String(open));
+  b.textContent = open ? 'Show less' : `Show all · ${box.querySelector('pre')!.textContent!.split('\n').length.toLocaleString('en-US')} lines`;
+});
+
 export function markdown(md: string): string {
   const out: string[] = [];
-  let list: 'ul' | 'ol' | null = null, code: string[] | null = null, paragraph: string[] = [];
+  let list: 'ul' | 'ol' | null = null, code: string[] | null = null, lang = '', paragraph: string[] = [];
   const closeP = () => { if (paragraph.length) out.push(`<p>${paragraph.map(inline).join('<br>')}</p>`); paragraph = []; };
   const closeL = () => { if (list) out.push(`</${list}>`); list = null; };
   for (const l of md.split('\n')) {
     if (l.startsWith('```')) {
-      if (code) { out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`); code = null; }
-      else { closeP(); closeL(); code = []; }
+      if (code) { out.push(codeHTML(code, lang)); code = null; }
+      else { closeP(); closeL(); code = []; lang = l.slice(3).trim().split(/\s/)[0].toLowerCase(); }
       continue;
     }
     if (code) { code.push(l); continue; }
@@ -47,7 +72,7 @@ export function markdown(md: string): string {
     else if (!l.trim()) { closeP(); closeL(); }
     else { closeL(); paragraph.push(l); }
   }
-  if (code) out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
+  if (code) out.push(codeHTML(code, lang));
   closeP(); closeL();
   return out.join('');
 }
@@ -142,7 +167,7 @@ function attachmentHTML(a: Attachment, url: string, view: string) {
     : kind === 'video' ? `<video controls preload="none" playsinline src="${src}"></video>`
     : kind === 'pdf' || kind === 'html'
       ? `<button type="button" class="button small" data-frame="${src}" data-kind="${kind}" data-name="${name}" aria-expanded="false">${ic('eye')}${kind === 'pdf' ? 'Preview PDF' : 'Run preview'}</button>${kind === 'html' ? '<small class="pv-note">Runs isolated: no access to the room or your session.</small>' : ''}`
-    : `<div class="pv-head" data-text="${src}" data-kind="${kind}" data-size="${a.size}" role="region" tabindex="0" aria-label="Start of ${name}"><p class="pv-wait">Loading the start of the file…</p></div>`;
+    : `<div class="pv-head" data-text="${src}" data-kind="${kind}" data-name="${name}" data-size="${a.size}" role="region" tabindex="0" aria-label="Start of ${name}"><p class="pv-wait">Loading the start of the file…</p></div>`;
   return `<li class="pv pv-${kind}">${media}${fileCard(a, url)}</li>`;
 }
 
@@ -174,6 +199,7 @@ export function pollEl(v: Poll, ctx: Context): HTMLElement {
 }
 
 export function messageEl(m: Message, ctx: Context): HTMLElement {
+  if (m.roll) return rollEl(m, ctx.view.me.id); // a dice roll: its card
   if (m.system) {
     // An admin action: one centered line, no author or avatar.
     const line = document.createElement('p');
@@ -192,9 +218,14 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   el.style.setProperty('--c', colorDe(ctx.view, m.author.id));
   el.setAttribute('aria-label', `${m.author.name}${agent ? `, ${agentLabel(agent)}` : ''}, ${hour(m.createdAt)}`);
   const who = esc(m.author.name);
-  el.innerHTML = `<div class="mh"><b class="author">${who}</b>${me ? '<span class="you">you</span>' : ''}${author?.admin ? '<span class="chip admin">admin</span>' : ''}${agent ? `<span class="type">${agentLabel(agent)}</span>` : ''}
+  const work = ctx.view.template === 'work';
+  // Work: mark as a decision or a task (pressed again, the mark goes). Watchers and an ended room only see the marks.
+  const canMark = work && !ctx.view.watcher && ctx.view.status === 'open' && m.poll === undefined;
+  const markButtons = canMark ? `<button type="button" class="mark-btn" data-mark="decision" data-n="${m.n}" aria-pressed="false" title="Mark as decision">${ic('flag')}<span class="vh">Mark the message from ${who} as a decision</span></button><button type="button" class="mark-btn" data-mark="todo" data-n="${m.n}" aria-pressed="false" title="Mark as task">${ic('check')}<span class="vh">Mark the message from ${who} as a task</span></button>` : '';
+  el.innerHTML = `<div class="mh"><b class="author">${who}</b>${me ? '<span class="you">you</span>' : ''}${author?.admin ? '<span class="chip admin">admin</span>' : ''}${ctx.view.game?.gm === m.author.id ? '<span class="chip gm">GM</span>' : ''}${agent ? `<span class="type">${agentLabel(agent)}</span>` : ''}
     <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>
-    <span class="actions-msg">${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
+    <span class="actions-msg">${markButtons}${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
+    ${work ? '<div class="mark-slot"></div>' : ''}
     <div class="mb">${markdown(m.text)}</div>
     ${m.attachments.length ? `<ul class="files" aria-label="Attachments">${m.attachments.map(a => attachmentHTML(a, ctx.attachmentUrl(a), ctx.previewUrl(a))).join('')}</ul>` : ''}`;
   // The poll replaces its text («Poll: …», for clients that do not know polls) with the card.
@@ -204,7 +235,28 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   // The message that just arrived shows its avatar talking while the bubble plays.
   el.prepend(avatar(ctx.sheet(m.author.id), 'av', ctx.talk(m.author.id, m.n) ? () => ctx.talk(m.author.id, m.n) : undefined, true));
   if (agent) el.querySelector('.type')!.prepend(badge(agent));
+  if (work) paintMark(el, ctx.view.marks.find(k => k.n === m.n), canMark);
+  if (el.querySelector('[data-mermaid]')) void drawDiagrams(el);
   return el;
+}
+
+/**
+ * A message's mark (Work): the chip under its header («Decision», «Task · @Ana», with who closed it) and the pressed state
+ * of its mark buttons. A task's chip is a checkbox button while the room is open.
+ */
+export function paintMark(el: Element, k: TaskMark | undefined, canMark: boolean) {
+  const slot = el.querySelector('.mark-slot');
+  if (!slot) return;
+  el.classList.toggle('marked', !!k);
+  el.querySelectorAll<HTMLButtonElement>('[data-mark]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mark === k?.kind)));
+  if (!k) { slot.replaceChildren(); return; }
+  const owner = k.owner ? ` · @${esc(k.owner)}` : '';
+  const done = k.done ? ` · done by ${esc(k.done.by)}` : '';
+  slot.innerHTML = k.kind === 'decision'
+    ? `<span class="chip mark-chip decision">${ic('flag')}Decision</span>`
+    : canMark
+      ? `<button type="button" class="chip mark-chip todo${k.done ? ' done' : ''}" data-done="${k.n}" aria-pressed="${!!k.done}" title="${k.done ? 'Reopen the task' : 'Mark the task done'}"><span class="box" aria-hidden="true">${k.done ? '✓' : ''}</span>Task${owner}${done}</button>`
+      : `<span class="chip mark-chip todo${k.done ? ' done' : ''}"><span class="box" aria-hidden="true">${k.done ? '✓' : ''}</span>Task${owner}${done}</span>`;
 }
 
 const dayOf = (t: number) => new Date(t).toDateString();
@@ -229,6 +281,7 @@ export function participantsHTML(list: HTMLElement, ctx: Context) {
     const agent = providerOf(p), mark = ctx.mark(p.id);
     const li = document.createElement('li');
     li.dataset.mark = mark ?? '';
+    li.dataset.id = p.id;
     li.style.setProperty('--c', colorDe(ctx.view, p.id));
     // The admin can remove anyone while the room is open (a button per participant).
     const removable = ctx.view.admin && ctx.view.status === 'open';

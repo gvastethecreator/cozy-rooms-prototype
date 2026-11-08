@@ -6,7 +6,7 @@
 // tall goes down with its wall in all four views; the bench and the armchair are on the floor, because someone sits there.
 import * as THREE from 'three';
 import {
-  HEIGHT, Kit, Lights, random, puddle, thin, halo, flames, place, rock, lookAtCenter, particles, clock, texture, steam, window,
+  HEIGHT, Kit, Lights, random, puddle, thin, halo, flames, place, rock, lookAtCenter, particles, clock, texture, steam, window, ring,
   type Room,
 } from './common';
 import { ROTATIONS, detailsInSeats, back, frameOf, display } from './pieces';
@@ -154,8 +154,7 @@ export function library(): Room {
     thin(k.cyl(k.group, 0.07, 0.08, 0.06, GOLD, Math.sin(a) * 0.78, 0, Math.cos(a) * 0.78, 8));
   }
   // Studded leather chairs: the same positions and heights as the checked seats.
-  const positions = [[-1.25, -2.7], [1.25, -2.7], [2.7, -1.25], [2.7, 1.25], [1.25, 2.7], [-1.25, 2.7], [-2.7, 1.25], [-2.7, -1.25]];
-  const seats = positions.map(([x, z]) => {
+  const seats = ring().map(([x, z]) => {
     const look = lookAtCenter(x, z), g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = Math.atan2(look.x, look.y); k.group.add(g);
     for (const a of [-0.32, 0.32]) for (const b of [-0.3, 0.32]) k.cyl(g, 0.045, 0.035, 0.44, DARK_WOOD, a, 0, b, 6);
