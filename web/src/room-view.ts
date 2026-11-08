@@ -6,14 +6,14 @@ import { mentionSuggest } from './mentions-ui';
 import { mountGame, initiativeTurn, plateOf } from './game-ui';
 import type { Scene3D, Stage, SceneStatus, Mark, CameraView } from './scene';
 import { sheetsFor, type Status, type Sheet } from './characters';
-import { Voice } from './voice';
+import { Voice, takeLine } from './voice';
 import { errorScreen } from './screens';
 import { connectShare, ask } from './share';
 import { connectPreviews, scanPreviews, announceAttachment } from './preview';
 import { mermaidOf } from './diagram';
 import { summaryHTML, canWriteSummary, exportPlan, exportZip, ASK_ABOVE } from './summary';
 import { megabytes } from '../../src/shared';
-import { soundButton, closeSound, releaseSoundButton, sceneSound, charactersSound, turnSound } from './sound';
+import { soundButton, closeSound, releaseSoundButton, sceneSound, charactersSound, turnSound, voiceBus, voiceVolume, putVoiceVolume } from './sound';
 import { CRT_CONTROLS, INITIAL_CRT, PRESETS_CRT, saveCRT, readCRT, crtValue, type CrtKey } from './crt-settings';
 import {
   $, filesHTML, avatar, notice, copy, count, esc, COPY_FAILURE, deletionDate, phrase, quoteOf, hasWebGL, ic, EMPTY_INVITE, messageEl,
@@ -233,7 +233,24 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     },
     signal: entryControls.signal,
   });
-  const studio = { view: () => view, player, scene: () => scene3d };
+  // Generated voices in the replay: with Read aloud on (and for a movie with voices), each take is said by its author's voice.
+  let narr: ReturnType<NonNullable<Voice['tts']>['narrator']> | null = null;
+  async function replayVoices(on: boolean) {
+    const t = on ? await voice.prepare() : null;
+    if (!t || t.ttsStatus() === 'failed') { player.voices(null); return false; }
+    narr ??= t.narrator({
+      takes: () => player.timeline.takes,
+      line: k => { const take = player.timeline.takes[k], m = view.messages[k]; return take ? takeLine(take, m, m?.poll === undefined ? undefined : polls.get(m.poll)?.question) : ''; },
+      tone: k => tone(player.timeline.takes[k]?.who ?? ''),
+      heard: (n, s) => player.heard(n, s), bus: voiceBus,
+    });
+    player.voices(narr);
+    return true;
+  }
+  const studio = {
+    view: () => view, player, scene: () => scene3d,
+    voices: replayVoices, warm: (n: number) => narr?.warm(n) ?? Promise.resolve(), restore: () => void replayVoices(voice.automatic),
+  };
   for (const [id, run] of [['#make-movie', makeMovie], ['#export-storyboard', exportStoryboard]] as const) {
     $(id).addEventListener('click', () => { if (!player.active || !document.documentElement.classList.contains('recording')) void run(studio); }, { signal: entryControls.signal });
   }
@@ -442,10 +459,24 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   // ---------------------------------------------------------------- transcript
 
   const tx = $('#transcript');
-  const voice = new Voice(paintVoice, message => notice(message, { bad: true }), id => TONES[tone(id)]);
+  const voice = new Voice(paintVoice, message => notice(message, { bad: true }), id => ({ index: tone(id), ...TONES[tone(id)] }));
   $('#controls-voice').hidden = !voice.supported;
+  /** Which voices speak live, in words (the Participants tab and the Read aloud button). */
+  const engineText = () => {
+    const t = voice.tts, s = t?.ttsStatus();
+    if (!t || s === 'off') return 'Voices are made on this device the first time you use them (the model downloads once).';
+    if (s === 'loading') return t.ttsProgress() ? `Loading the voices: ${t.ttsProgress()}. Meanwhile your browser reads.` : 'Loading the voices. Meanwhile your browser reads.';
+    if (s === 'failed') return voice.browser ? 'The voices could not load: your browser reads instead.' : 'The voices could not load here.';
+    if (s === 'slow') return `This device makes speech slower than it plays (${t.ttsSpeed().toFixed(1)}×): your browser reads live; the timeline and the movie wait for each voice.`;
+    return `Voices made on this device with ${t.ttsDevice() === 'webgpu' ? 'the graphics card' : 'the processor'} (${t.ttsSpeed() ? `${t.ttsSpeed().toFixed(1)}× real time` : 'ready'}).`;
+  };
+  const volumeInput = $<HTMLInputElement>('#voice-volume');
+  volumeInput.value = String(voiceVolume());
+  volumeInput.addEventListener('input', () => putVoiceVolume(Number(volumeInput.value)), { signal: entryControls.signal });
   function paintVoice() {
     $('#voice-auto').setAttribute('aria-pressed', String(voice.automatic));
+    $('#voice-auto').title = voice.automatic ? `Reading new replies aloud. ${engineText()}` : 'Read new replies aloud as they arrive';
+    $('#voice-engine').textContent = engineText();
     $('#stop-voice').hidden = voice.active === null;
     $('#status-voice').textContent = voice.active === null ? 'Reading stopped.' : 'Reading a message.';
     tx.querySelectorAll<HTMLButtonElement>('.talk').forEach(b => {
@@ -460,7 +491,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       b.firstChild!.textContent = active ? 'Stop' : 'Preview';
     });
   }
-  $('#voice-auto').addEventListener('click', () => voice.activate(!voice.automatic));
+  $('#voice-auto').addEventListener('click', () => { voice.activate(!voice.automatic); void replayVoices(voice.automatic); });
   $('#stop-voice').addEventListener('click', () => voice.stop());
   $('#list-part').addEventListener('change', e => {
     const select = (e.target as HTMLElement).closest<HTMLSelectElement>('select[data-voice]');
@@ -469,6 +500,8 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     if (!Number.isInteger(value) || !TONES[value]) return;
     tones.set(select.dataset.voice!, value);
     try { sessionStorage.setItem(tonesKey, JSON.stringify([...tones])); } catch { /* voice preferences are optional */ }
+    // The replay's lines are made again in the new tone.
+    if (narr && player.voiced) { narr.reset(); player.voices(null); player.voices(narr); }
   });
   $('#list-part').addEventListener('click', e => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-try-voice]');

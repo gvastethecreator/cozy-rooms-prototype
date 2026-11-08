@@ -56,14 +56,18 @@ type Shot = Request & Framing & { since: number; base: THREE.Vector3; startFace:
 /**
  * What a candidate asks for besides `works`: `clean`, how much of the frame another character closer than
  * the subject may cover, wherever it looks; `table`, how much the furniture closer than the subject may take up; `inside`, points
- * that must fall inside the frame; `against`, characters whose meshes cannot cover any point in `sees`.
+ * that must fall inside the frame; `against`, characters whose meshes cannot cover any point in `sees`; `peek`, someone in the foreground
+ * who may only show at the frame edge (see `peeks`), and with `over` must show there, as over the shoulder; `heads`, every head in the
+ * frame whole or none (see `wholeHeads`).
  */
-type Extra = { clean?: number; table?: number; inside?: THREE.Vector3[]; against?: Character3D[] };
+type Extra = { clean?: number; table?: number; inside?: THREE.Vector3[]; against?: Character3D[]; peek?: Character3D; over?: boolean; heads?: boolean };
 /** Line between two characters (ordered by id) and the side the camera ended up on last time (0: none yet). */
 type Axis = { key: string; a: THREE.Vector2; b: THREE.Vector2; side: number };
 
 /** No shot lasts less than this (times the tone's `hold`). */
 const MIN = 4;
+/** Milliseconds a cut may spend testing takes in one frame; it goes on in the next one (see `Director.progress`). */
+const BUDGET = 8;
 /**
  * The room template's tone: `hold` stretches the shortest shot, `push` the dolly and the handheld camera, and without
  * `react` a strong reaction does not cut in. Work: longer, calmer takes; Game: quicker and more dramatic; Hangout: as it was.
@@ -93,6 +97,8 @@ const LENGTH = 11;
 const WAIT = 4;
 /** How long a new attachment waits for its shot (seconds): past that, it is no longer news. */
 const SCREEN_WAIT = 12;
+/** A replay take on the display: after this long (seconds), whoever sent the file, so a long take does not stay on the display. */
+const SCREEN_HOLD = 4;
 /**
  * Near plane of the close shots: hides the particles that pass right by the lens. Positions are picked
  * with nothing solid closer than `NEAR + 0.15 m` at the frame edge (see `works`), so it does not cut furniture.
@@ -127,6 +133,17 @@ function hash(a: number, b: number) {
 }
 const textHash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7);
 
+/**
+ * Demo with `?shots=1`: every cut records the shots it tried and, for each one, how many positions each rule discarded
+ * (`window.__shots`). `edge` and `ray` carry what was hit (`char:<id>` or the point, rounded to 10 cm), for checking.
+ */
+const LOG = typeof location !== 'undefined' && /[?&]demo=1/.test(location.search) && /[?&]shots=1/.test(location.search);
+type Try = { type: ShotType; ok: boolean; why: Record<string, number>; who: string; other?: string };
+export type CutLog = { t: number; plan: string | null; key: string; tries: Try[]; final: ShotType };
+const shotLog: CutLog[] = [];
+if (LOG) Object.assign(globalThis, { __shots: shotLog });
+const where = (h: THREE.Intersection) => `${h.point.x.toFixed(1)},${h.point.y.toFixed(1)},${h.point.z.toFixed(1)}`;
+
 /** A wall goes down when the camera is less than 1 m from it or on the other side (the room goes from -5 to 5). */
 export const lidWall = (normal: THREE.Vector3, c: THREE.Vector3) => normal.x * c.x + normal.z * c.z > 4;
 
@@ -149,6 +166,16 @@ function heightInFrame(pos: THREE.Vector3, lookAt: THREE.Vector3, fov: number, v
   const f = O.a.subVectors(lookAt, pos).normalize(), upAxis = O.b.crossVectors(O.b.crossVectors(f, UP).normalize(), f);
   const q = V.f.subVectors(v, pos);
   return q.dot(upAxis) / (Math.max(0.01, q.dot(f)) * Math.tan(rad(fov) / 2));
+}
+/**
+ * Height of the aim for a camera at `pos` looking toward `at` (x and z), so the face goes at `faceAt` of the frame height and
+ * the crown at most at `crown` (-1 bottom, 1 top): the exact tilt, so a face far below the crown (Clanky's TV, the toaster)
+ * still fits. Null if the crown only fits with the face below the middle. `tan`: half-field tangent.
+ */
+function aim(pos: THREE.Vector3, at: THREE.Vector3, tan: number, f: THREE.Vector3, top: number, crown: number, faceAt: number) {
+  const H = Math.hypot(at.x - pos.x, at.z - pos.z), z = ((f.x - pos.x) * (at.x - pos.x) + (f.z - pos.z) * (at.z - pos.z)) / H;
+  const af = Math.atan2(f.y - pos.y, z), tilt = Math.min(Math.atan(faceAt * tan) - af, Math.atan(crown * tan) - Math.atan2(top - pos.y, z));
+  return tilt < -af ? null : pos.y - Math.tan(tilt) * H;
 }
 const onFloor = (m: Character3D) => new THREE.Vector2(m.group.position.x, m.group.position.z);
 const onFloor3 = (v: THREE.Vector3) => new THREE.Vector2(v.x, v.z);
@@ -209,12 +236,23 @@ function ceiling(m: Character3D) {
 /** How much of the frame someone in the foreground with their back turned may cover. */
 const OBSTACLE = 0.15;
 /**
+ * Someone is in the foreground only this much closer (m) than what is framed: whoever sits beside the speaker at a full table is part
+ * of the shot, not in the way (the rays to the face still test that nobody covers it).
+ */
+const BESIDE = 0.35;
+/**
  * The top of the head, at most at this height of the frame (-1 bottom, 1 top). `AIR`, in medium and
  * group shots: leaves room for the bubble above the head (about 95 px in a 730 frame). `CROWN`, in close-ups
  * and over-the-shoulder shots, where the bubble goes beside the face.
  */
 const AIR = 0.68;
 const CROWN = 0.85;
+/**
+ * Shots of one person: how much farther (with a longer lens, the same frame) and how much higher (in heights) the camera goes. First at
+ * eye level or a little higher; then, around a full table, farther and from above in diagonal, over the heads of whoever sits between
+ * (otherwise the neighbors stick to the lens).
+ */
+const LIFTS = [[1, 0], [1, 0.3], [1, 0.6], [1.5, 0.8], [1.5, 1.3], [2, 1.3], [2, 1.9]] as const;
 /** The table in front of the subject: never more than half the frame (a third is normal, see `one`). */
 const TABLE_MAX = 0.5;
 /** Direction on the floor from `from` to `a`, normalized. */
@@ -293,9 +331,25 @@ export class Director {
   /** The most expensive cut (ms) since it was built: testing positions with rays. For checking. */
   cost = 0;
   /** The display with a new attachment, waiting for its shot; `since`: when it was first asked for (-1 not yet). */
-  private board: { d: Display; since: number; key: string } | null = null;
-  /** Until when (`performance.now()`) the current cut may test takes: 12 ms across all its attempts. */
+  private board: { d: Display; since: number; key: string; shown?: boolean } | null = null;
+  /** The replay take whose display shot already gave way to whoever sent the file (see `planned`). */
+  private looked: string | null = null;
+  /** Until when (`performance.now()`) the current cut may test takes in this frame: `BUDGET` across all its attempts (see `progress`). */
   private until = Infinity;
+  /**
+   * A cut that ran out of time goes on in the next frame where it stopped: how many takes of each shot (`trying`) are already
+   * tested, and the request it was for (`late`). So a full room does not fall to the wide shot just because it has many takes to test.
+   */
+  private progress = new Map<string, number>();
+  private trying = '';
+  private late: string | null = null;
+  /** With `?shots=1`: the shots tried in the current cut (see `LOG`). */
+  private tries: Try[] = [];
+  /** Counts one discarded position for `rule` in the shot being composed. */
+  private no(rule: string) {
+    if (LOG) { const w = this.tries.at(-1)?.why; if (w) w[rule] = (w[rule] ?? 0) + 1; }
+    return false;
+  }
 
   /**
    * The replay asks for each take's shot (`src/replay.ts`), so the film and the storyboard show the proposed one. It wins over the
@@ -361,7 +415,7 @@ export class Director {
     else if (bad) { this.rejections.set(current!, t + 6); if (same) want = this.rest(order, t, true) ?? this.wide(current!); }
     // The storyboard asks for each take's shot at once (`plan.instant`): no shot has to last its time.
     const now = !!this.plan?.instant && !!p && want.key !== p.key && (want.key.startsWith('plan|') || want.type === 'screen');
-    if (lost || bad || now || (want.key !== current && want.key !== p.key && age >= min && !wait)) this.cut(want, t, lost || bad, urgent);
+    if (lost || bad || now || (want.key !== current && want.key !== p.key && age >= min && !wait)) this.standing(() => this.cut(want, t, lost || bad, urgent));
     this.move(cam, t, dt, moving);
   }
 
@@ -371,7 +425,7 @@ export class Director {
     // On entry: the whole room, moving in.
     if (!p) return { type: 'entry', who: [], other: null, key: 'entry', corner: Math.floor(hash(window(), 9) * 4) * 2 };
     const order = [...held].sort((a, b) => (a.id < b.id ? -1 : 1)).map(s => s.model);
-    const planned = this.plan && this.planned(talk);
+    const planned = this.plan && this.planned(talk, t);
     if (planned) return planned;
     if (talk) {
       // While someone talks it does not cut: a phrase lasts at most 7 s.
@@ -392,7 +446,8 @@ export class Director {
     const b = this.board;
     if (b) {
       if (b.since < 0) b.since = t;
-      if (p.key === b.key || t - b.since > SCREEN_WAIT) this.board = null;
+      // Once filmed it is not shown again (the replay's take of the display also counts).
+      if (p.key === b.key || b.shown || t - b.since > SCREEN_WAIT) this.board = null;
       else return { type: 'screen', who: [], other: null, key: b.key };
     }
     // A meeting reaches its big moment (the glasses touching, the shot, the high five, the phone): if the camera
@@ -545,15 +600,21 @@ export class Director {
    * corners, high and far or low and closer, see `compose`) and skips one or four depending on the request.
    */
   /** The replay's shot for this take, or null when it cannot be filmed now (then the director chooses). */
-  private planned(talk: Character3D | null): Request | null {
+  private planned(talk: Character3D | null, t: number): Request | null {
     const { shot, key } = this.plan!;
     if (shot === 'wide') return this.shot?.key === `plan|${key}` ? this.shot : { ...this.wide(key), key: `plan|${key}` };
-    if (shot === 'screen') return this.board ? { type: 'screen', who: [], other: null, key: this.board.key } : null;
+    if (shot === 'screen') {
+      // A long take: after `SCREEN_HOLD` on the display, whoever sent the file while they say their message, until the next take.
+      const s = this.shot;
+      if (s?.type === 'screen' && s.key === this.board?.key && t - s.since >= SCREEN_HOLD) this.looked = key;
+      if (this.looked === key) return talk ? { type: 'talk', who: [talk], other: null, key: `plan|${key}|sender` } : null;
+      return this.board ? { type: 'screen', who: [], other: null, key: this.board.key } : null;
+    }
     if (!talk) return null;
     const cand = this.aLookAtWho(talk) ?? talk.listener ?? this.previous, other = cand && cand !== talk && cand.position.distanceTo(talk.position) < 6.5 ? cand : null;
     // A two-shot with nobody close enough to answer: the speaker alone.
     const type: ShotType = shot === 'two' && other ? 'shoulder' : shot === 'close' ? 'closeup' : 'talk';
-    return { type, who: [talk], other: type === 'shoulder' ? other : null, key: `plan|${key}` };
+    return { type, who: [talk], other, key: `plan|${key}` };
   }
 
   private wide(seed: string): Request {
@@ -581,7 +642,9 @@ export class Director {
    */
   private cut(q: Request, t: number, forced: boolean, urgent: boolean) {
     const t0 = performance.now();
-    this.until = t0 + 12;
+    this.until = t0 + BUDGET;
+    if (this.late !== q.key) { this.tries = []; this.progress.clear(); }
+    this.late = null;
     this.prepareCut();
     if (this.shot?.type === 'follow') this.followEnd = t;
     let take = this.compose(q);
@@ -605,10 +668,13 @@ export class Director {
       take = this.compose(other);
       if (take) q = other;
     }
+    // Out of time: the same cut goes on in the next frame (the current shot stays meanwhile), unless it has to cut now.
+    if (!take && this.late && !forced) { this.late = q.key; this.cost = Math.max(this.cost, performance.now() - t0); return; }
     if (!take) {
-      // The speaker moves (turns the head, changes who they talk to): their shot is tested again right away.
-      this.rejections.set(q.key, t + (talk ? 2 : 6));
-      if (!forced) return;
+      // The speaker moves (turns the head, changes who they talk to) and whoever walks past the display goes away: their shot is
+      // tested again soon.
+      this.rejections.set(q.key, t + (talk || q.type === 'screen' ? 2 : 6));
+      if (!forced) { if (LOG) shotLog.push({ t: Math.round(t * 10) / 10, plan: this.plan?.shot ?? null, key: `kept|${q.key}`, tries: this.tries, final: this.shot?.type ?? 'wide' }); return; }
       // It has to cut: something from idle (a portrait, two seated) and, if nothing works, the wide shot.
       const r = this.rest([...this.all].sort((x, y) => (x.id < y.id ? -1 : 1)), t, true);
       take = r && r.key !== q.key ? this.compose(r) : null;
@@ -630,6 +696,7 @@ export class Director {
       if (!this.works(end, take.lookAt, take.fov, sees, q.who)) arc = 0;
     }
     this.cost = Math.max(this.cost, performance.now() - t0);
+    if (LOG) shotLog.push({ t: Math.round(t * 10) / 10, plan: this.plan?.shot ?? null, key: q.key, tries: this.tries, final: q.type });
     this.shot = { ...q, ...take, since: t, base: take.pos, startFace: facesCenter(q.who), back: 0, covered: 0, empty: 0, dolly: free ? this.noHeadCut(q, take, dolly) : 0, arc, urgent: urgent && q.type !== 'wide' };
     this.stroll = null;
     // 180° rule: the duo stays on this side of the axis until the next wide shot.
@@ -638,6 +705,7 @@ export class Director {
     if (q.type === 'wide' || q.type === 'entry') { this.axes.clear(); this.lastWides = [q.corner ?? 0, this.lastWides[0]]; this.lastWide = t; }
     if ((q.type === 'two' || q.type === 'group') && this.enc && q.who.length === this.enc.limbs.length) this.enc.open = true;
     if (this.end && (q.type === 'reaction' || q.type === 'listeners')) this.end.seen = true;
+    if (q.type === 'screen' && this.board?.key === q.key) this.board.shown = true;
     if (talk && TALK_SHOTS.includes(q.type)) { this.end = null; this.lastChat = { type: q.type, who: q.who[0], other: q.other }; } // the next speaker's shot is already the reverse shot
     this.view.copy(take.lookAt);
   }
@@ -658,6 +726,15 @@ export class Director {
 
   /** Position, aim point and field of each shot, from where the characters are now; null if none works. */
   private compose(q: Request): Framing | null {
+    this.trying = `${q.type}|${q.who.map(m => m.id)}|${q.other?.id ?? ''}`;
+    if (!LOG) return this.framing(q);
+    this.tries.push({ type: q.type, ok: false, why: {}, who: q.who.map(m => `${m.id}:${m.stage}`).join(' '), other: q.other?.id });
+    const x = this.framing(q);
+    this.tries.at(-1)!.ok = !!x;
+    return x;
+  }
+
+  private framing(q: Request): Framing | null {
     const [a] = q.who;
     // A just-built character has not been drawn yet: its crown would come out of the origin.
     for (const m of q.who) m.group.updateMatrixWorld();
@@ -689,17 +766,65 @@ export class Director {
   /**
    * Tests the takes from lowest to highest score and returns the first that works. If none keeps the table within its limit,
    * another round with the table up to half the frame (behind a desk with a monitor, otherwise there is no portrait).
-   * Stops testing past `until`: the cut cannot go past the frame (without a take, the cut falls to another shot or to the
-   * wide shot).
+   * Stops testing past `until`, so the cut does not go past the frame, and goes on from there in the next frame (see `progress`).
    */
   private first(shots: Candidate[]) {
     shots.sort((x, y) => x.points - y.points);
-    for (const strict of [true, false]) for (const x of shots) {
+    const n = shots.length, id = this.trying;
+    for (let i = this.progress.get(id) ?? 0; i < 2 * n; i++) {
+      if (performance.now() > this.until) { this.progress.set(id, i); this.late = id; this.no('time'); return null; }
+      const strict = i < n, x = shots[i % n];
       if (!strict && x.table === undefined) continue;
-      if (this.inside(x) && this.works(x.pos, x.lookAt, x.fov, x.sees, x.ignore, x.cover, x.clean) && this.clear(x, strict ? x.table : TABLE_MAX) && this.noCover(x)) return { pos: x.pos, lookAt: x.lookAt, fov: x.fov };
-      if (performance.now() > this.until) return null;
+      if ((this.inside(x) || this.no('inside')) && this.works(x.pos, x.lookAt, x.fov, x.sees, x.ignore, x.cover, x.clean) && (this.peeks(x) || this.no('peek')) && (!x.heads || this.wholeHeads(x) || this.no('head')) && (this.clear(x, strict ? x.table : TABLE_MAX) || this.no(strict ? 'table' : 'table½')) && (this.noCover(x) || this.no('against'))) return { pos: x.pos, lookAt: x.lookAt, fov: x.fov };
     }
+    this.progress.set(id, 2 * n); // all tested: it does not test them again while the cut goes on
     return null;
+  }
+
+  /**
+   * Does `peek` stay at the frame edge, as the shoulder over the shoulder: off frame, barely in (4 %) or at most 15 % away from the
+   * middle, and not stuck to the lens?
+   */
+  private peeks(x: Candidate) {
+    if (!x.peek) return true;
+    const f = V.a.subVectors(x.lookAt, x.pos).normalize(), right = V.b.crossVectors(f, UP).normalize(), upAxis = V.c.crossVectors(right, f);
+    const ty = Math.tan(rad(x.fov) / 2), o = occupies(x.peek, x.pos, f, right, upAxis, ty * this.appearance, ty);
+    // Over the shoulder: the shoulder shows, at most a quarter of the frame, on one side.
+    if (x.over) return o.z > 0.9 && o.part >= 0.02 && o.part <= 0.25 && Math.abs(o.cx) >= 0.5;
+    return o.part === 0 || (o.z > 0.9 && (o.part <= 0.04 || (o.part <= OBSTACLE && Math.abs(o.cx) >= 0.5)));
+  }
+
+  /**
+   * Does every head show whole, as a figure in the foreground, or not at all? The top of its meshes (a helmet, a hat), the chin and
+   * both sides of each face: some in the frame and some out is half a head cut by the edge. Out means 15 % past the edge: the CRT's
+   * curved glass shows a little more than the frame.
+   */
+  private wholeHeads(x: Candidate) {
+    const f = V.a.subVectors(x.lookAt, x.pos).normalize(), right = V.b.crossVectors(f, UP).normalize(), upAxis = V.c.crossVectors(right, f);
+    const ty = Math.tan(rad(x.fov) / 2), tx = ty * this.appearance;
+    return this.all.every(m => {
+      const c = face(m, this.q4), top = Math.max(ceiling(m), box(m).max.y), r = radio(m), chin = c.y - (ceiling(m) - c.y) * 0.7;
+      let inside = 0, near = 0;
+      for (const [l, y] of [[0, top], [0, chin], [-r, c.y], [r, c.y]]) {
+        const q = V.d.set(c.x, y, c.z).addScaledVector(right, l).sub(x.pos), z = q.dot(f);
+        if (z <= 0.05) continue;
+        const e = Math.max(Math.abs(q.dot(right)) / (z * tx), Math.abs(q.dot(upAxis)) / (z * ty));
+        if (e <= 1) inside++;
+        if (e <= 1.15) near++;
+      }
+      return near === 0 || inside === 4;
+    });
+  }
+
+  /**
+   * Runs `fn` with every wall standing: a wall lowered for the current shot squashes what hangs on it (the living room's TV, the bar's
+   * menu) down to the floor, and a shot measured like that aims at the floor once the wall rises again. Then the walls are left as
+   * they were (the scene lowers them for the new camera in its next frame).
+   */
+  private standing<T>(fn: () => T): T {
+    const low = this.room?.walls.filter(w => w.group.scale.y !== 1).map(w => [w, w.group.scale.y] as const) ?? [];
+    for (const [w] of low) { w.group.scale.y = 1; w.group.updateMatrixWorld(true); }
+    try { return fn(); } finally { for (const [w, y] of low) { w.group.scale.y = y; w.group.updateMatrixWorld(true); } }
   }
 
   /** Do the meshes of those in `against` cover none of the points in `sees`? */
@@ -725,20 +850,24 @@ export class Director {
   }
 
   /**
-   * Does whatever is between the camera and the subject (the table, the backrest) take up at most `table` of the frame? A grid of
-   * 5 × 4 rays up to 30 cm before the face (`sees[0]`); the floor does not count.
+   * Does whatever is between the camera and the subject (the backrest, the screen, a monitor) take up at most `table` of the frame? A
+   * grid of 5 × 4 rays up to 30 cm before the face (`sees[0]`), with what each one sees first. The floor does not count, nor the top of
+   * a table seen from above below the face: across a round table, it is the foreground of everyone seated, not something in the way.
    */
   private clear(x: Candidate, table = x.table) {
     if (table === undefined) return true;
     const f = V.e.subVectors(x.lookAt, x.pos).normalize(), right = V.f.crossVectors(f, UP).normalize(), upAxis = V.g.crossVectors(right, f);
     const ty = Math.tan(rad(x.fov) / 2), tx = ty * this.appearance, zs = O.a.subVectors(x.sees[0], x.pos).dot(f) - 0.3, r = this.ray, dir = this.q2;
     if (zs <= NEAR) return true;
+    const low = x.sees[0].y - 0.03, normal = this.q3;
     let n = 0;
     for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
       dir.copy(f).addScaledVector(right, (-0.9 + i * 0.45) * tx).addScaledVector(upAxis, (-0.9 + j * 0.6) * ty).normalize();
-      const length = zs / dir.dot(f);
+      // Down to 8 cm above the floor: below it, nothing counts.
+      const length = Math.min(zs / dir.dot(f), dir.y < 0 ? (x.pos.y - 0.08) / -dir.y : Infinity);
       r.set(x.pos, dir); r.near = 0; r.far = length;
-      if (r.intersectObjects(this.solid(x.pos, dir, length), false).some(h => h.point.y > 0.08)) n++;
+      const h = r.intersectObjects(this.solid(x.pos, dir, length), false)[0];
+      if (h && h.point.y > 0.08 && !(h.point.y < low && h.face && normal.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.9)) n++;
       if (n > table * 20) return false;
     }
     return true;
@@ -750,7 +879,7 @@ export class Director {
    * camera stays on the axis side of the duo's previous shots (or, the first time, on the side of the room
    * center), and the face goes in the third opposite the other: it leaves room toward where they look.
    */
-  private one(m: Character3D, other: Character3D | null, frame: number, fov: number, talk = false): Framing | null {
+  private one(m: Character3D, other: Character3D | null, frame: number, fov: number, talk = false, over = false): Framing | null {
     const h = height(m), f = face(m), p = onFloor(m), top = ceiling(m);
     // Where to shoot from: between the front of the body and where the head looks (a listener turns their head toward the
     // speaker; shot only from the front of the body, you see the back of their head).
@@ -771,34 +900,38 @@ export class Director {
     const bias = talk ? clamp(degrees(Math.atan2(cross(fr, cab), fr.dot(cab))), -FACE, FACE) : o && o.lengthSq() > 0.01 ? clamp(degrees(Math.atan2(cross(fr, air), fr.dot(air))), -40, 40) : [0, 25, -25][Math.floor(hash(m.seed, Math.floor(Date.now() / 10000)) * 3)];
     const shots: Candidate[] = [];
     // Closer only in the wider shots: a close-up at medium distance cuts the head.
-    // The camera at eye level or a little higher (above the table, looking slightly down).
+    // The camera at eye level or a little higher (above the table, looking slightly down) and, if not, farther and from above (`LIFTS`).
     const ks = [...new Set((frame > 1.5 ? [1, 0.8, 0.62, 0.5] : [1, 0.87]).map(k => Math.max(k, cMin / frame)))];
-    for (const g of [0, 20, -20, 40, -40, FACE, -FACE]) for (const k of ks) for (const raise of [0, 0.3, 0.6]) {
+    for (const g of [0, 20, -20, 40, -40, FACE, -FACE]) for (const k of ks) for (const [far, raise] of LIFTS) {
       // The frame measures `frame × k` heights: the face in the top third and on the side opposite the other (room toward
       // where they look).
       // Vertically, the face in the top third, unless that pushes the crown out: then it goes down until it
-      // fits, without the face going past the middle of the frame.
+      // fits, without the face going past the middle of the frame (see `aim`).
       const c = frame * k, mid = c * h / 2, lookAt = f.clone().add(new THREE.Vector3(air.x, 0, air.y).multiplyScalar(0.18 * c * h));
-      lookAt.y = Math.min(Math.max(f.y - mid * 0.33, top - lim * 0.95 * mid), f.y);
-      const dir = fr.clone().rotateAround(ZERO, rad(g)), dist = mid / tan;
-      if (faceAngle(m, dir) > rad(FACE + 10)) continue; // facing the face, at most 70°
-      const pos = new THREE.Vector3(p.x + dir.x * dist, f.y + c * h * 0.06 + raise * h, p.y + dir.y * dist);
+      const tf = tan / far, fv = degrees(2 * Math.atan(tf)), dir = fr.clone().rotateAround(ZERO, rad(g)), dist = mid / tf;
+      if (faceAngle(m, dir) > rad(FACE + 10)) { this.no('face'); continue; } // facing the face, at most 70°
+      // The frame is measured at the face, which goes in front of the body.
+      const pos = new THREE.Vector3(f.x + dir.x * dist, f.y + c * h * 0.06 + raise * h, f.z + dir.y * dist);
       const side = e ? sideOf(e, pos) : 0;
-      if (e?.side && side !== e.side) continue; // does not cross the axis
-      // The top of the head, in the frame with room (measured with this take: from above, the tilt counts).
-      if (heightInFrame(pos, lookAt, fov, V.a.set(f.x, top, f.z)) > lim) continue;
+      if (e?.side && side !== e.side) { this.no('axis'); continue; } // does not cross the axis
+      // The tilt that leaves the top of the head in the frame with room (from above, the tilt counts).
+      const y = aim(pos, lookAt, tf, f, top, lim * 0.95, 0.33);
+      if (y === null) { this.no('crown'); continue; }
+      lookAt.y = y;
       // The whole face: center and the mouth on one side and the other (a glass on the table covers exactly the mouth).
       const mouth = f.clone().setY(f.y - h * 0.07), lat = new THREE.Vector3(-dir.y, 0, dir.x).multiplyScalar(h * 0.15);
       // Nobody else between the camera and the face covering more than 6 % (not even from the side: a nape in profile also covers), and the
-      // table or whatever is in front, at most a third of the frame.
-      shots.push({ pos, lookAt, fov, points: Math.abs(g - bias) + (1 - k) * 60 + raise * 50 + (center && side !== center ? 100 : 0), sees: [f, mouth.clone().add(lat), mouth.sub(lat)], ignore: [m], clean: 0.06, table: 0.34 });
+      // table or whatever is in front, at most a third of the frame. Whoever the speaker talks to may peek in at the edge, as over the
+      // shoulder (`peek`).
+      const peek = talk && other ? other : undefined;
+      shots.push({ pos, lookAt, fov: fv, points: Math.abs(g - bias) + (1 - k) * 60 + raise * 50 + (far - 1) * 60 + (center && side !== center ? 100 : 0), sees: [f, mouth.clone().add(lat), mouth.sub(lat)], ignore: peek ? [m, peek] : [m], cover: peek ? [peek] : [], peek, over, clean: 0.06, table: 0.34 });
     }
     return this.first(shots);
   }
 
   /**
    * Over the shoulder: `a` from the front, from behind `b`, shifted to one side. `b`'s shoulder enters from one
-   * frame edge (at most 15 %) without covering `a`'s face, which goes in the opposite third with room toward `b`.
+   * frame edge (at most a quarter of the frame) without covering `a`'s face, which goes in the opposite third with room toward `b`.
    * If that does not fit (two very close together), a three-quarter view of `a` from `b`'s side, with `b` off frame. It respects the
    * axis.
    */
@@ -813,43 +946,47 @@ export class Director {
     const shots: Candidate[] = [];
     // Shifted more to one side, more than three quarters: `b` stays barely at the edge. Farther back, `b` covers less (up close,
     // two chatting standing 0.7 m apart do not fit any other way).
-    for (const s of [1, -1]) for (const kb of [1, 1.5, 2, 2.6, 0.75]) for (const kl of [1, 1.25, 1.6, 2, 2.6, 0.8]) {
+    // Also a little above `b`'s head, looking down past it: seated side by side, at eye level the head fills half the frame.
+    for (const s of [1, -1]) for (const kb of [1, 1.5, 2, 2.6, 0.75]) for (const kl of [1, 1.25, 1.6, 2, 2.6, 0.8]) for (const raise of [0, 0.35, 0.7]) {
       const rear = behind * kb, fov = clamp(degrees(2 * Math.atan(frame * h / 2 / (D + rear))), 16, 42);
       const ty = Math.tan(rad(fov) / 2), tx = ty * this.appearance;
       const c = pb.clone().addScaledVector(u, -rear).addScaledVector(n, s * rear * tx * 1.25 * kl);
-      const pos = new THREE.Vector3(c.x, Math.max(fb.y, fa.y - 0.15) + 0.06, c.y);
+      const pos = new THREE.Vector3(c.x, Math.max(fb.y, fa.y - 0.15) + 0.06 + raise * hb, c.y);
       const side = sideOf(e, pos);
       // `a`, facing with the face; standing, also with the body (the head comes and goes). Seated in the circle, the body
       // faces the table but the head goes to the one it talks to (`listener`).
       const towardA = toward(pa, pos);
-      if ((e.side && side !== e.side) || faceAngle(a, towardA) > rad(FACE + 10) || (a.raised && Math.acos(clamp(towardA.dot(front(a)), -1, 1)) > rad(80))) continue;
+      if ((e.side && side !== e.side) || faceAngle(a, towardA) > rad(FACE + 10) || (a.raised && Math.acos(clamp(towardA.dot(front(a)), -1, 1)) > rad(80))) { this.no(e.side && side !== e.side ? 'axis' : 'face'); continue; }
       // `a`'s face in the third opposite `b` and a little above the center.
       const f = V.a.subVectors(fa, pos), dist = f.length();
       f.divideScalar(dist);
       const right = V.b.crossVectors(f, UP).normalize(), sb = Math.sign(V.c.subVectors(fb, pos).dot(right)) || s;
       // Vertically, the face a little above the center, unless then the crown has no room: then it goes down.
       const lookAt = fa.clone().addScaledVector(right, sb * dist * tx / 3);
-      lookAt.y = Math.min(fa.y, Math.max(fa.y - dist * ty * 0.25, ceilingA - CROWN * 0.9 * dist * ty));
       // The top of `a`'s head, in the frame with room.
-      if (heightInFrame(pos, lookAt, fov, V.g.set(fa.x, ceilingA, fa.z)) > CROWN) continue;
-      // Where they fall in the frame: `b` peeks in from its edge (its inner side, in the frame) without reaching `a`'s face.
+      const y = aim(pos, lookAt, ty, fa, ceilingA, CROWN * 0.92, 0.25);
+      if (y === null) { this.no('crown'); continue; }
+      lookAt.y = y;
+      // Where `b` falls in the frame (its projected box): it peeks in from its edge without reaching `a`'s face (see `against`).
       const fw = V.a.subVectors(lookAt, pos).normalize(), r = V.b.crossVectors(fw, UP).normalize();
-      const x = (v: THREE.Vector3) => { const q = V.c.subVectors(v, pos); return q.dot(r) / (Math.max(0.01, q.dot(fw)) * tx); };
       const zb = V.d.subVectors(fb, pos).dot(fw);
-      if (zb < 0.75) continue;
-      // Half width of `b` at face height: the head and the shoulder (standing, height does not make it wider).
-      const inside = x(fb) * sb - clamp(0.32 * hb, 0.18, 0.25) / (zb * tx);
+      if (zb < 0.75) { this.no('close'); continue; }
+      const o = occupies(b, pos, fw, r, new THREE.Vector3().crossVectors(r, fw), tx, ty);
       // If `b` does not peek in, a three-quarter view of `a` from `b`'s side remains (it works, but peeking in is preferred). If it peeks in,
-      // its shoulder enters at most a quarter of the width (its inner edge, at the middle of the half frame): you see a
-      // shoulder, not a nape.
-      const peek = inside <= 0.95;
-      if (inside < x(fa) * sb + 0.15 || inside < 0.5) continue;
+      // its shoulder takes at most a quarter of the frame, on its side: you see a shoulder, not a nape.
+      const peek = o.part > 0;
+      if (o.part > 0.25 || (o.part > 0.04 && o.cx * sb < 0.5)) { this.no('shoulder'); continue; }
       // The face and the mouth on one side and the other, with nothing in front: not a piece of furniture, nor the arm or whatever is held by
       // whoever gives the shoulder (`against`: with its meshes, not with a cylinder). The more frontal, the better.
       const mouth = fa.clone().setY(fa.y - h * 0.07), lat = new THREE.Vector3(-towardA.y, 0, towardA.x).multiplyScalar(h * 0.15);
-      shots.push({ pos, lookAt, fov, points: Math.abs(kb - 1) * 15 + Math.abs(kl - 1) * 25 + (peek ? 0 : 30) + (center && side !== center ? 25 : 0) + degrees(faceAngle(a, towardA)) * 0.6, sees: [fa, mouth.clone().add(lat), mouth.sub(lat)], ignore: [a, b], table: 0.34, clean: 0.1, against: [b] });
+      shots.push({ pos, lookAt, fov, points: Math.abs(kb - 1) * 15 + Math.abs(kl - 1) * 25 + (peek ? 0 : 30) + raise * 20 + (center && side !== center ? 25 : 0) + degrees(faceAngle(a, towardA)) * 0.6, sees: [fa, mouth.clone().add(lat), mouth.sub(lat)], ignore: [a, b], table: 0.34, clean: 0.1, against: [b] });
     }
-    return this.first(shots);
+    // Around a full table, behind `b` there is someone else or the wall: `a` from the front over the table instead, with `b`'s shoulder
+    // at the frame edge (see `peeks`).
+    const take = this.first(shots);
+    if (take || this.late) return take;
+    this.trying += '|over';
+    return this.one(a, b, frame, 32, true, true);
   }
 
   /**
@@ -939,11 +1076,11 @@ export class Director {
         back = ms[x]; // the one with their back turned may be in the frame, but not cover the other two's faces
         ang = rest.map(i => ang[i]);
       }
-      if (!valid || cor.some(c => heightInFrame(pos, mi, fov, c) > AIR + 0.04)) continue;
+      if (!valid || cor.some(c => heightInFrame(pos, mi, fov, c) > AIR + 0.04)) { this.no(valid ? 'crown' : 'angles'); continue; }
       // Nobody small: each one takes up at least 28 % of the frame height.
-      if (ms.some((m, i) => m !== back && height(m) / (2 * ty * Math.max(0.5, pos.distanceTo(faces[i]))) < 0.28)) continue;
+      if (ms.some((m, i) => m !== back && height(m) / (2 * ty * Math.max(0.5, pos.distanceTo(faces[i]))) < 0.28)) { this.no('small'); continue; }
       const side = e ? sideOf(e, pos) : 0;
-      if (e?.side && side !== e.side) continue;
+      if (e?.side && side !== e.side) { this.no('axis'); continue; }
       const avg = degrees(ang.reduce((s, x) => s + x, 0) / ang.length);
       // Whatever is in front (a table, a fountain) up to the farthest one's face, at most a third of the frame: nobody
       // ends up behind something big (`clear` measures up to `sees[0]`, the farthest one).
@@ -1000,9 +1137,9 @@ export class Director {
       const dif = Math.atan2(Math.sin(ideal - current), Math.cos(ideal - current)), step = Math.min(rad(12), 0.45 / r);
       const b = current + clamp(dif, -step, step), f = face(m);
       const c = new THREE.Vector3(w.x + Math.sin(b) * r, p.base.y, w.y + Math.cos(b) * r);
-      this.prepareCut();
       // With the same rule as when cutting: nobody big in front and the table at most a third.
-      if (this.works(c, f, p.fov, [f], [m], [], 0.15) && this.clear({ pos: c, lookAt: f, fov: p.fov, sees: [f], ignore: [m], points: 0, table: 0.34 })) s.goal.copy(c);
+      const free = this.standing(() => { this.prepareCut(); return this.works(c, f, p.fov, [f], [m], [], 0.15) && this.clear({ pos: c, lookAt: f, fov: p.fov, sees: [f], ignore: [m], points: 0, table: 0.34 }); });
+      if (free) s.goal.copy(c);
     }
     p.base.lerp(s.goal, 1 - Math.exp(-dt * 1.6));
   }
@@ -1056,14 +1193,16 @@ export class Director {
     const c = d.plane.getWorldPosition(new THREE.Vector3()), normal = new THREE.Vector3(0, 0, 1).transformDirection(d.plane.matrixWorld);
     const out = new THREE.Vector2(normal.x, normal.z).normalize(), fov = 34;
     const base = Math.max(d.h, d.w / this.appearance) / (0.4 * 2 * Math.tan(rad(fov) / 2));
-    // The center and the four corners (a little inside) in view, and nobody in front covering more than 12 % of the frame.
+    // The center and the four corners (a little inside) in view, nobody in front covering more than 12 % of the frame and no head cut
+    // by the frame edge (whole or out; a little higher, the heads in front go below the frame).
     const corners = [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].map(([x, y]) => d.plane.localToWorld(new THREE.Vector3(x * d.w, y * d.h, 0)));
     const shots: Candidate[] = [];
-    for (const g of [0, 20, -20, 35, -35]) for (const k of [1, 1.25, 0.85]) {
+    // Closer too (the display fills up to two thirds): between the wall and whoever sits in front of it, they stay behind the camera.
+    for (const g of [0, 20, -20, 35, -35]) for (const k of [1, 1.25, 0.85, 0.7, 0.6]) for (const lift of [0, 0.4]) {
       const dir = out.clone().rotateAround(ZERO, rad(g)), dist = Math.max(0.9, base * k);
-      const pos = new THREE.Vector3(c.x + dir.x * dist, Math.max(0.6, c.y + 0.12 + dist * 0.08), c.z + dir.y * dist);
+      const pos = new THREE.Vector3(c.x + dir.x * dist, Math.max(0.6, c.y + 0.12 + dist * 0.08) + lift, c.z + dir.y * dist);
       if (this.room?.walls.some(p => lidWall(p.normal, pos))) continue;
-      shots.push({ pos, lookAt: c.clone(), fov, points: Math.abs(g) + Math.abs(k - 1) * 40, sees: corners, ignore: [], inside: corners, clean: 0.12 });
+      shots.push({ pos, lookAt: c.clone(), fov, points: Math.abs(g) + Math.abs(k - 1) * 40 + lift * 40, sees: corners, ignore: [], inside: corners, clean: 0.12, heads: true });
     }
     return this.first(shots);
   }
@@ -1105,12 +1244,12 @@ export class Director {
 
   /**
    * What may cover the segment from `pos` toward `dir` (normalized) of length `length`: the meshes whose sphere touches the
-   * segment and those of the walls that do not go down with the camera at `pos`.
+   * segment, without those of the walls that go down with the camera at `pos`.
    */
   private solid(pos: THREE.Vector3, dir: THREE.Vector3, length: number) {
     const list: THREE.Mesh[] = [], q = this.q;
     for (const x of this.pieces) {
-      if (x.wall) { if (!lidWall(x.wall.normal, pos)) list.push(x.o); continue; }
+      if (x.wall && lidWall(x.wall.normal, pos)) continue;
       q.subVectors(x.c, pos);
       const k = clamp(q.dot(dir), 0, length);
       if (q.addScaledVector(dir, -k).lengthSq() < x.r * x.r) list.push(x.o);
@@ -1124,7 +1263,7 @@ export class Director {
    * the last 15 cm, inside the head) without a piece of furniture or another character covering it (nor those in `cover`).
    */
   private works(pos: THREE.Vector3, lookAt: THREE.Vector3, fov: number, sees: THREE.Vector3[], ignore: Character3D[], cover: Character3D[] = [], clean = Infinity) {
-    if (Math.abs(pos.x) > EDGE || Math.abs(pos.z) > EDGE || pos.y < 0.35) return false;
+    if (Math.abs(pos.x) > EDGE || Math.abs(pos.z) > EDGE || pos.y < 0.35) return this.no('room');
     const f = V.a.subVectors(lookAt, pos).normalize(), right = V.b.crossVectors(f, UP).normalize(), upAxis = V.c.crossVectors(right, f);
     const ty = Math.tan(rad(fov) / 2), tx = ty * this.appearance;
     // No other character closer than 1.5 m (plus its radius) inside the frame: it would cover half the screen, blurry from being so
@@ -1134,37 +1273,39 @@ export class Director {
       const rm = radio(m);
       for (const k of [0, 0.5, 1]) {
         const q = V.d.copy(m.group.position).lerp(m.top(V.e), k).sub(pos), z = q.dot(f);
-        if (z > -0.3 && z < 1.5 + rm && Math.abs(q.dot(right)) < (Math.max(z, 0) * tx + rm + 0.1) && Math.abs(q.dot(upAxis)) < (Math.max(z, 0) * ty + 0.3)) return false;
+        if (z > -0.3 && z < 1.5 + rm && Math.abs(q.dot(right)) < (Math.max(z, 0) * tx + rm + 0.1) && Math.abs(q.dot(upAxis)) < (Math.max(z, 0) * ty + 0.3)) return this.no(LOG ? `lens ${m.id}` : 'lens');
       }
     }
-    // Nobody with their back turned in the foreground (closer than what is framed) covering more than 15 % of the frame, nor anyone
+    // Nobody with their back turned in the foreground (`BESIDE` closer than what is framed) covering more than 15 % of the frame, nor anyone
     // (wherever they look) more than `clean`.
     const zs = sees.length ? Math.min(...sees.map(v => O.a.subVectors(v, pos).dot(f))) : Infinity;
     for (const m of others) {
       const o = occupies(m, pos, f, right, upAxis, tx, ty);
-      if (o.z < zs && (o.part > clean || (o.part > OBSTACLE && facingAway(m, pos)))) return false;
+      if (o.z < zs - BESIDE && (o.part > clean || (o.part > OBSTACLE && facingAway(m, pos)))) return this.no(`${o.part > clean ? 'clean' : 'nape'}${LOG ? ` ${m.id}` : ''}`);
     }
     // The frame edge (corners and the middle of each side), up to a little past the near plane: the meshes
     // whose sphere reaches that distance from the camera.
     const r = this.ray, near: THREE.Mesh[] = [];
     r.near = 0; r.far = NEAR + 0.15;
-    for (const x of this.pieces) if (x.wall ? !lidWall(x.wall.normal, pos) : x.c.distanceToSquared(pos) < (r.far + x.r) ** 2) near.push(x.o);
+    for (const x of this.pieces) if (!(x.wall && lidWall(x.wall.normal, pos)) && x.c.distanceToSquared(pos) < (r.far + x.r) ** 2) near.push(x.o);
     if (near.length) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
       r.set(pos, V.d.copy(f).addScaledVector(right, sx * tx * 0.95).addScaledVector(upAxis, sy * ty * 0.95).normalize());
-      if (r.intersectObjects(near, false).length) return false;
+      const h = r.intersectObjects(near, false)[0];
+      if (h) return this.no(LOG ? `edge ${where(h)}` : 'edge');
     }
     // The other characters, as cylinders of their height and a radius by their size (wide ones, like the TV, cover more).
-    const cylinders = [...others, ...cover].map(m => ({ x: m.group.position.x - pos.x, z: m.group.position.z - pos.z, y0: m.group.position.y - 0.1, y1: m.top(V.e).y + 0.08, r: radio(m) }));
+    const cylinders = [...others, ...cover].map(m => ({ id: m.id, x: m.group.position.x - pos.x, z: m.group.position.z - pos.z, y0: m.group.position.y - 0.1, y1: m.top(V.e).y + 0.08, r: radio(m) }));
     for (const v of sees) {
       const d = pos.distanceTo(v) - 0.15;
       if (d <= 0.05) continue;
       r.set(pos, V.d.subVectors(v, pos).normalize());
       r.far = d;
-      if (r.intersectObjects(this.solid(pos, V.d, d), false).length) return false;
+      const h = r.intersectObjects(this.solid(pos, V.d, d), false)[0];
+      if (h) return this.no(LOG ? `ray ${where(h)}` : 'ray');
       for (const c of cylinders) {
         const k = clamp((c.x * V.d.x + c.z * V.d.z) / Math.max(1e-6, V.d.x * V.d.x + V.d.z * V.d.z), 0, d);
         const y = pos.y + V.d.y * k;
-        if (Math.hypot(c.x - V.d.x * k, c.z - V.d.z * k) < c.r && y > c.y0 && y < c.y1) return false;
+        if (Math.hypot(c.x - V.d.x * k, c.z - V.d.z * k) < c.r && y > c.y0 && y < c.y1) return this.no(LOG ? `ray char:${c.id}` : 'ray char');
       }
     }
     return true;
@@ -1193,12 +1334,13 @@ export class Director {
     const zs = p.who.length ? facesCenter(p.who, this.q5).sub(cam.position).dot(f) : Infinity;
     const stuck = this.all.some(m => {
       const inShot = p.who.includes(m);
-      // Whoever gives the shoulder is there on purpose (when cutting its edge is measured, see `shoulder`): it is only in the way if it gets up.
-      if (p.type === 'shoulder' && m === p.other) return m.walking;
+      // Whoever gives the shoulder, or peeks in while the speaker talks to them, is there on purpose (when cutting its edge is measured, see
+      // `shoulder` and `peeks`): it is only in the way if it gets up.
+      if (TALK_SHOTS.includes(p.type) && m === p.other) return m.walking;
       if (!inShot && p.type !== 'detail') {
         const o = occupies(m, cam.position, f, right, upAxis, tx, ty);
-        if (o.z < zs && o.part > OBSTACLE && facingAway(m, cam.position)) return true;
-        if (SINGLE_SHOTS.includes(p.type) && o.z < zs && o.part > 0.2) crosses = true;
+        if (o.z < zs - BESIDE && o.part > OBSTACLE && facingAway(m, cam.position)) return true;
+        if (SINGLE_SHOTS.includes(p.type) && o.z < zs - BESIDE && o.part > 0.2) crosses = true;
       }
       const limit = inShot ? 0.7 : 1.1, r = radio(m);
       return [0.2, 0.6, 1].some(k => {

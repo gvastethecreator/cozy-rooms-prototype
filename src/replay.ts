@@ -41,19 +41,19 @@ const WIDE_EVERY = 8;
 export const SUBTITLE = 180;
 
 /**
- * Shots the camera operator rarely finds in a room, and the one it films instead. Measured with storyboards of the same Game
- * room (three seated, 38 to 45 takes) in each scene, 2026-11-08: over the shoulder worked in 1 to 4 of 14 takes, except in the
- * bar (5) and the meeting room (6), and fell to a medium shot; the close-up worked in no take in the office and the library,
- * and in 1 of 6 in the greenhouse and the arcade. ponytail: one seating measured, and runs differ (the tavern most, around
- * the round table); measure again if the seats or the rooms change.
+ * Shots the camera operator rarely finds in a room, and the one it films instead. Measured with storyboards of the demo's Game
+ * room (38 takes, 3, 8 and 12 seated) in each scene, without this table, 2026-11-08: over the shoulder worked in 76 % of its takes in
+ * the meeting room and 53 % in the living room; in the others in 18 to 38 %, and fell to a medium shot. The close-up and the medium
+ * shot work everywhere (the close-up in 53 % to 100 %). A shot stays when it works in at least half of its takes. ponytail: one
+ * script measured, and runs differ by a few takes; measure again if the seats, the rooms or the camera change.
  */
 const HARD: Record<string, Partial<Record<Shot, Shot>>> = {
   tavern: { two: "medium" },
-  "living-room": { two: "medium" },
-  office: { two: "medium", close: "medium" },
-  library: { two: "medium", close: "medium" },
-  greenhouse: { two: "medium", close: "medium" },
-  arcade: { two: "medium", close: "medium" },
+  office: { two: "medium" },
+  library: { two: "medium" },
+  greenhouse: { two: "medium" },
+  arcade: { two: "medium" },
+  bar: { two: "medium" },
 };
 
 const DIAGRAM = /```mermaid\b/;
@@ -72,7 +72,11 @@ function length(kind: TakeKind, text: string) {
 /** The pause before a take: short after a quick answer, a bit longer after a silence (which is cut). */
 const pause = (gap: number) => (gap > 60_000 ? 0.9 : gap > 5_000 ? 0.6 : 0.35);
 
-export function timeline(v: ReplayInput): Timeline {
+/**
+ * `spoken`: seconds each message takes to say, by its number (the web's generated voices). Such a take lasts that long and is not
+ * shrunk to fit a long room; the rest keep their reading length. The server never passes it, so its storyboard does not change.
+ */
+export function timeline(v: ReplayInput, spoken?: ReadonlyMap<number, number>): Timeline {
   const takes: Take[] = [];
   const authorOf = new Map(v.messages.map((m) => [m.n, m.roll?.by.id ?? (m.system ? null : m.author.id)]));
   const joined = v.participants.map((p) => p.joinedAt ?? 0).sort((a, b) => a - b);
@@ -86,8 +90,10 @@ export function timeline(v: ReplayInput): Timeline {
     const arrival = previous !== null && joined.some((j) => j > previous!.createdAt && j <= m.createdAt);
     const text = plain(m.text);
     const last = takes.at(-1), before = takes.at(-2);
-    const rule: Shot = kind === "file" || kind === "diagram" || kind === "board" ? "screen"
-      : kind !== "say" || !takes.length || arrival || sinceWide >= WIDE_EVERY ? "wide"
+    // The display, but not twice in a row: the second one stays on whoever sends it, like a message (the display changes anyway).
+    const shows = kind === "file" || kind === "diagram" || kind === "board";
+    const rule: Shot = shows && last?.shot !== "screen" ? "screen"
+      : (kind !== "say" && !shows) || !takes.length || arrival || sinceWide >= WIDE_EVERY ? "wide"
       : to ? "two"
       : text.length <= 60 && /[!?]$/.test(text) && last?.shot !== "close" ? "close"
       // Shot and reverse shot: a new speaker answers over the shoulder; the same one goes on in a medium shot.
@@ -95,7 +101,7 @@ export function timeline(v: ReplayInput): Timeline {
       : last?.shot === "medium" && before?.shot === "medium" ? "close" : "medium";
     const shot = HARD[v.scene ?? ""]?.[rule] ?? rule;
     if (previous) t += pause(m.createdAt - previous.createdAt);
-    takes.push({ n: m.n, at: t, dur: length(kind, m.text), who, ...(to ? { to } : {}), kind, shot });
+    takes.push({ n: m.n, at: t, dur: spoken?.get(m.n) ?? length(kind, m.text), who, ...(to ? { to } : {}), kind, shot });
     t += takes.at(-1)!.dur;
     sinceWide = shot === "wide" ? 0 : sinceWide + 1;
     if (who) lastWho = who;
@@ -108,7 +114,7 @@ export function timeline(v: ReplayInput): Timeline {
     takes.forEach((k, i) => {
       if (i) t += pause(v.messages[i].createdAt - v.messages[i - 1].createdAt) * fit;
       k.at = t;
-      k.dur = Math.max(1.4, k.dur * fit);
+      if (!spoken?.has(k.n)) k.dur = Math.max(1.4, k.dur * fit); // a voice cannot be hurried
       t += k.dur;
     });
   }

@@ -33,6 +33,8 @@ const assets = (): Plugin => {
 export default defineConfig({
   base: '/',
   plugins: [assets()],
+  // The voice worker (tts-worker.ts) loads only the runtime it uses (WebGPU or WebAssembly), in chunks of its own.
+  worker: { format: 'es' },
   build: {
     assetsDir: 'build', chunkSizeWarningLimit: 900,
     // three.js goes in its own chunk: otherwise the bundler puts it in the first chunk that uses it (it came out as «animation»)

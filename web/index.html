@@ -178,6 +178,10 @@
         <button type="button" class="newer" id="newer" hidden><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg><span id="new-text">New messages</span></button>
       </section>
       <section class="panel" role="tabpanel" id="panel-part" aria-labelledby="tab-part" hidden>
+        <div class="voice-cab">
+          <label class="field"><span>Voice volume</span><input type="range" id="voice-volume" min="0" max="1" step="0.05" aria-describedby="voice-engine"></label>
+          <p class="note" id="voice-engine" aria-live="polite"></p>
+        </div>
         <ul class="list-part" id="list-part"></ul>
       </section>
       <section class="panel" role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" hidden>
@@ -307,7 +311,10 @@
       <p id="movie-text"></p>
       <label class="field"><span>Size</span><select name="size"><option value="720">1280 × 720 (recommended)</option><option value="1080">1920 × 1080</option><option value="480">854 × 480 (smaller file)</option></select></label>
       <label class="field"><span>Format</span><select name="format" id="movie-format"></select></label>
-      <p class="note">Ambient sound and room sounds, with subtitles. The voices are not recorded, and files show only as their card on the room's screen. Keep this tab in front while it records.</p>
+      <label class="check"><input type="checkbox" name="voices" id="movie-voices" checked><span>Voices <small id="movie-voices-note">(made on this device; the first time the voice model downloads once)</small></span></label>
+      <label class="field"><span>Voice volume</span><input type="range" name="volume" id="movie-volume" min="0" max="1" step="0.05" aria-describedby="movie-volume-note"></label>
+      <p class="note" id="movie-volume-note">Voices against the ambience and room sounds. Each take lasts what its line takes to say.</p>
+      <p class="note">With subtitles. Files show only as their card on the room's screen. Keep this tab in front while it records.</p>
       <div class="buttons-row">
         <button class="button" value="no">Cancel</button>
         <button class="button primary" value="yes" autofocus>Record</button>

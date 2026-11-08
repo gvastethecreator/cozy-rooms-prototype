@@ -276,6 +276,7 @@ export class Kit {
       // One group per piece (drawing ignores them with a single material): rays only test the pieces they reach.
       const joined = new THREE.Mesh(mergeGeometries(geos, true), mat);
       joined.userData.parts = geos.map(g => { g.computeBoundingSphere(); return g.boundingSphere!; });
+      joined.userData.boxes = geos.map(g => { g.computeBoundingBox(); return g.boundingBox!; });
       joined.raycast = raycastParts;
       joined.castShadow = shadow; joined.receiveShadow = receive;
       container.add(joined);
@@ -295,19 +296,23 @@ export class Kit {
   }
 }
 
-const sphere = new THREE.Sphere(), local = new THREE.Ray(), inverse = new THREE.Matrix4();
+const sphere = new THREE.Sphere(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), V = new THREE.Vector3();
 /**
  * Raycast of a merged mesh (see `Kit.fuse`): the triangles of the pieces whose sphere the ray touches, not those of the whole
  * room. The cinematic camera casts dozens of rays per cut against the furniture.
  */
 function raycastParts(this: THREE.Mesh, raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
-  const g = this.geometry, parts: THREE.Sphere[] = this.userData.parts;
+  const g = this.geometry, parts: THREE.Sphere[] = this.userData.parts, boxes: THREE.Box3[] = this.userData.boxes;
   if (!g.boundingSphere) g.computeBoundingSphere();
   if (!raycaster.ray.intersectsSphere(sphere.copy(g.boundingSphere!).applyMatrix4(this.matrixWorld))) return;
   local.copy(raycaster.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert());
   const { start, count } = g.drawRange;
+  // Only the pieces whose box the ray reaches within its length (three discards farther hits anyway): a short ray over a laid table
+  // skips the rug under it and the room behind.
+  const far = raycaster.far / this.matrixWorld.getMaxScaleOnAxis();
   g.groups.forEach((p, i) => {
-    if (!local.intersectsSphere(parts[i])) return;
+    const b = boxes[i];
+    if (!local.intersectsSphere(parts[i]) || (!b.containsPoint(local.origin) && (!local.intersectBox(b, V) || V.distanceTo(local.origin) > far))) return;
     g.setDrawRange(p.start, p.count);
     THREE.Mesh.prototype.raycast.call(this, raycaster, hits);
   });

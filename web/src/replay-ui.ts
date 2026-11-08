@@ -36,8 +36,20 @@ export function authorColor(v: Pick<View, 'participants'>, id: string | null) {
   return `hsl(${Math.round((h + 18) % 360)} 70% 64%)`;
 }
 
+/**
+ * The generated voices in the replay and the movie (`tts.ts`). `length(k)`: seconds take `k` lasts when said, null when it
+ * says nothing, undefined while its voice is being made (asking for it and the next few takes). `play` starts take `k`'s voice
+ * `offset` seconds in.
+ */
+export type Narrator = { length(k: number): number | null | undefined; play(k: number, offset: number): void; stop(): void };
+type PlayerEvent = { type: 'take'; take: Take } | { type: 'beat'; beat: Beat } | { type: 'end' } | { type: 'wait'; on: boolean };
+
 export function mountReplay(h: Hooks) {
-  let tl: Timeline = timeline(h.view());
+  /** With voices, each take lasts what its line takes to say (`spoken`, seconds by message number). */
+  let narrator: Narrator | null = null, waiting = false;
+  const spoken = new Map<number, number>();
+  const build = () => timeline(h.view(), narrator ? spoken : undefined);
+  let tl: Timeline = build();
   let pos = 0, speed = 1, index = -1, beat = 0, speaking = false;
   let active = false, playing = false, raf = 0, last = 0;
   /** Messages there were when the replay started: the rest arrived live meanwhile («Live · 2 new»). */
@@ -46,7 +58,22 @@ export function mountReplay(h: Hooks) {
   /** The movie plays at 1× whatever the chosen speed. */
   let rate: number | null = null;
   let locked = false;
-  const listeners = new Set<(e: { type: 'take'; take: Take } | { type: 'beat'; beat: Beat } | { type: 'end' }) => void>();
+  const listeners = new Set<(e: PlayerEvent) => void>();
+  const emit = (e: PlayerEvent) => { for (const f of listeners) f(e); };
+  /** Voices only at 1×: at 2× and 4× the replay keeps the subtitles' pace. */
+  const voiced = () => !!narrator && (rate ?? speed) === 1;
+  /** The voice follows the take playing now, from where it is; paused or elsewhere, silence. */
+  function narrate() {
+    const take = tl.takes[index];
+    if (voiced() && playing && take && pos < take.at + take.dur) narrator!.play(index, pos - take.at);
+    else narrator?.stop();
+  }
+  function hold(on: boolean) {
+    if (waiting === on) return;
+    waiting = on;
+    emit({ type: 'wait', on });
+    paintBar();
+  }
 
   const bar = $('#timeline'), range = $<HTMLInputElement>('#tl-range'), play = $<HTMLButtonElement>('#tl-play');
   const time = $('#tl-time'), live = $<HTMLButtonElement>('#tl-live'), speedButton = $<HTMLButtonElement>('#tl-speed');
@@ -76,7 +103,7 @@ export function mountReplay(h: Hooks) {
     const k = tl.takes[index], m = k && h.view().messages[index];
     const who = m ? (m.roll?.by.name ?? (m.system ? '' : m.author.name)) : '';
     range.setAttribute('aria-valuetext', empty ? 'No messages yet' : active && m ? `${clock(pos)} of ${clock(tl.total)}. ${who ? `${who}: ` : ''}${m.system && !m.roll ? m.text : lineOf(m)}` : 'Live');
-    time.textContent = active ? `${clock(pos)} / ${clock(tl.total)}` : empty ? '0:00' : clock(tl.total);
+    time.textContent = active ? `${clock(pos)} / ${clock(tl.total)}${waiting ? ' · voice…' : ''}` : empty ? '0:00' : clock(tl.total);
     play.setAttribute('aria-label', playing ? 'Pause' : active ? 'Play' : 'Play from the start');
     play.querySelector('use')!.setAttribute('href', playing ? '#i-pause' : '#i-play');
     live.setAttribute('aria-pressed', String(!active));
@@ -92,9 +119,13 @@ export function mountReplay(h: Hooks) {
     const dt = Math.min(0.25, Math.max(0, (now - (last || now)) / 1000));
     last = now;
     if (!playing) return;
-    pos = Math.min(tl.total, pos + dt * (rate ?? speed));
+    const next = Math.min(tl.total, pos + dt * (rate ?? speed)), k = takeAt(tl, next);
+    // The next take's voice is not made yet: wait before it (nothing is cut; the movie pauses its recording meanwhile).
+    if (voiced() && k >= 0 && k !== index && narrator!.length(k) === undefined) { hold(true); return; }
+    hold(false);
+    pos = next;
     step(true);
-    if (pos >= tl.total) { playing = false; paintBar(); for (const f of listeners) f({ type: 'end' }); }
+    if (pos >= tl.total) { playing = false; paintBar(); emit({ type: 'end' }); }
   }
 
   /** Brings the scene to `pos`: a new take (the conversation, the camera, a roll's total), the beats crossed, the bubble's end. */
@@ -111,8 +142,9 @@ export function mountReplay(h: Hooks) {
         h.camera({ shot: take.shot, key: String(take.n), ...(instant ? { instant } : {}) });
         const m = h.view().messages[k];
         if (m?.roll && forward) h.float(m.roll.by.id, `<span class="float-roll">${ic('die')}${m.roll.total}</span>`);
-        for (const f of listeners) f({ type: 'take', take });
+        emit({ type: 'take', take });
       }
+      narrate();
       h.paint();
     } else if (talks !== speaking) { speaking = talks; h.paint(); }
     paintBar();
@@ -124,7 +156,7 @@ export function mountReplay(h: Hooks) {
       const p = h.view().polls.find(x => x.id === b.poll);
       if (p) h.float(p.author.id, '<span class="float-emoji">🗳️</span>');
     }
-    for (const f of listeners) f({ type: 'beat', beat: b });
+    emit({ type: 'beat', beat: b });
   }
 
   function start() {
@@ -149,6 +181,8 @@ export function mountReplay(h: Hooks) {
     if (!active) return;
     active = playing = false;
     rate = null;
+    narrator?.stop();
+    hold(false);
     cancelAnimationFrame(raf);
     index = -1;
     h.highlight(null);
@@ -162,6 +196,8 @@ export function mountReplay(h: Hooks) {
     if (!active || pos >= tl.total) seek(0);
     playing = !playing;
     last = 0;
+    if (!playing) hold(false);
+    narrate();
     paintBar();
   }
 
@@ -171,6 +207,8 @@ export function mountReplay(h: Hooks) {
     speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     speedButton.textContent = `${speed}×`;
     speedButton.setAttribute('aria-label', `Speed ${speed}×`);
+    if (!voiced()) hold(false);
+    narrate();
   }, { signal: h.signal });
   // Dragging to the very end is Live again.
   range.addEventListener('input', () => {
@@ -200,6 +238,18 @@ export function mountReplay(h: Hooks) {
   paintMarks();
   paintBar();
 
+  /** The view changed (a message arrived live, a full reload, a voice was made): the timeline grows; a replay stays on its message. */
+  function changed() {
+    const n = tl.takes[index]?.n, offset = pos - (tl.takes[index]?.at ?? 0);
+    tl = build();
+    if (active && n !== undefined) {
+      const k = tl.takes.findIndex(x => x.n === n);
+      if (k >= 0) { pos = tl.takes[k].at + offset; index = k; }
+    }
+    paintMarks();
+    paintBar();
+  }
+
   return {
     get active() { return active; },
     get playing() { return playing; },
@@ -225,22 +275,36 @@ export function mountReplay(h: Hooks) {
         balloon: speaking && take && m ? { id: take.who!, text: lineOf(m), ...(answers(index) ? { to: answers(index) } : {}) } : null,
       };
     },
-    /** The view changed (a message arrived live, a full reload): the timeline grows; a replay stays on its message. */
-    changed() {
-      const n = tl.takes[index]?.n, offset = pos - (tl.takes[index]?.at ?? 0);
-      tl = timeline(h.view());
-      if (active && n !== undefined) {
-        const k = tl.takes.findIndex(x => x.n === n);
-        if (k >= 0) { pos = tl.takes[k].at + offset; index = k; }
-      }
-      paintMarks();
-      paintBar();
-    },
+    changed,
     seek, toLive,
+    /**
+     * The movie's title: the room as it was at the first take, in a wide shot. The first take's own shot is sent when it plays
+     * (its key differs), so it starts as the title ends instead of under it.
+     */
+    establish() { seek(0); playing = false; h.camera({ shot: 'wide', key: 'title' }); paintBar(); },
     /** Plays from `t` at `at` times (the movie: 1×), whatever speed the person chose. */
-    playFrom(t: number, at = 1) { seek(t); rate = at; playing = true; last = 0; paintBar(); },
-    pause() { playing = false; paintBar(); },
-    resume() { if (active) { playing = true; last = 0; paintBar(); } },
+    playFrom(t: number, at = 1) { seek(t); rate = at; playing = true; last = 0; narrate(); paintBar(); },
+    pause() { playing = false; hold(false); narrator?.stop(); paintBar(); },
+    resume() { if (active) { playing = true; last = 0; narrate(); paintBar(); } },
+    /** Waiting for the next take's voice. */
+    get waiting() { return waiting; },
+    /** Voices on (a narrator) or off (null). The takes then last what they take to say, as each voice is made. */
+    voices(n: Narrator | null) {
+      if (n === narrator) return;
+      narrator?.stop();
+      narrator = n;
+      spoken.clear();
+      hold(false);
+      changed();
+      narrate();
+    },
+    get voiced() { return !!narrator; },
+    /** A take's voice is made: it lasts `seconds` (the timeline grows or shrinks after the take playing now). */
+    heard(n: number, seconds: number) {
+      if (!narrator || spoken.get(n) === seconds) return;
+      spoken.set(n, seconds);
+      changed();
+    },
     /** The storyboard: the camera cuts at once to each take's shot. */
     set instant(on: boolean) { instant = on; },
     /** While the movie or the storyboard runs: the bar only shows, nobody moves it. */
