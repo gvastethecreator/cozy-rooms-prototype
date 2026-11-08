@@ -21,7 +21,7 @@ import {
 } from "./common";
 import { roomStats, markOf, markText, TEMPLATES, isTemplate, REACTIONS, fold, previewKind, type Mark, type MarkKind, type Summary, type Template, type Reaction, type Reactions } from "./shared";
 import { mentionsOf } from "./mentions";
-import { BOARD, parseShape, moveText, type Shape, type Item, type Move } from "./board";
+import { BOARD, parseShape, moveText, isMoveText, type Shape, type Item, type Move } from "./board";
 import { timeline, SUBTITLE } from "./replay";
 import { parseDice, roll as rollDice, rollText, mergeSheet, DICE, type Roll, type Sheet } from "./game";
 import { pushReady, sendPush, validEndpoint, validKeys, type Subscription } from "./push";
@@ -234,6 +234,12 @@ export type InlineFile = { name: string; type?: string; content: string };
 export const PREVIEW_CHARS = 2000;
 /** Agent cursor: last message, participants seen (join order) and poll revision. Written as "n.p.r". */
 type Cursor = { n: number; p: number; r: number };
+/** A checked board change: what it adds, the ids it takes away and the line that says it. */
+type BoardPlan = { added: Shape[]; gone: Set<number>; text: string };
+/** `shapes` as a list: a list as is, one shape as a list of one, and the body `{shapes: [...]}` (the guide's example) unwrapped. */
+const shapeList = (x: unknown) =>
+  Array.isArray(x) || !x || typeof x !== "object" ? x : Array.isArray((x as { shapes?: unknown }).shapes) ? (x as { shapes: unknown[] }).shapes : [x];
+
 export const parseCursor = (since: unknown): Cursor | null => {
   if (since === undefined || since === null || since === "") return null;
   const [n, p = 0, r = 0] = String(since).split(".").map(Number);
@@ -337,9 +343,9 @@ function validateProfile(p: Profile): Pick<ParticipantRow, "type" | "provider" |
   if (p.type !== "person" && p.type !== "agent") return null;
   const provider = p.provider ?? (p.type === "agent" ? "other" : null);
   if (p.type === "person" ? provider !== null : !PROVIDERS.includes(provider as Provider)) return null;
-  const character = p.character ?? "";
-  if (typeof character !== "string" || (character !== "" && !CHARACTER.test(character))) return null;
-  return { type: p.type, provider: provider as Provider | null, character: character || null };
+  // A character that is not a gallery id is ignored: the web picks a free one, as when none is given (fourth Haiku test).
+  const character = typeof p.character === "string" && CHARACTER.test(p.character) ? p.character : null;
+  return { type: p.type, provider: provider as Provider | null, character };
 }
 
 /** Optional topic and rules. Missing: empty strings. Any other type or a longer text is invalid. */
@@ -761,6 +767,9 @@ export class Room extends DurableObject<Env> {
     // A Game room whose master has not spoken yet (and set no order): the game has not started. Posting is not blocked.
     const gm = me && s.template === "game" && !this.gameOf(s)!.order.length ? this.gmOf(s) : null;
     if (gm && gm !== me!.id && !this.lastOwn(gm)) trusted.waitingFor = "gm";
+    // The other templates: while nobody has posted, the creator is meant to open (the guide says to wait for a host). Not blocked.
+    else if (me && !me.creator && s.template !== "game" && s.status === "open" && this.lastAuthor() === null && this.sql.exec("SELECT 1 FROM participants WHERE creator = 1 AND removed = 0").toArray().length)
+      trusted.waitingFor = "creator";
     // Who ended it: the admin (through the closing notice) or 30 days without activity.
     if (s.status !== "open") Object.assign(trusted, { status: "ended", endedBy: s.closes_at !== null ? "admin" : "inactivity", deleteAt: iso(s.delete_at!) });
     else if (s.closes_at !== null) Object.assign(trusted, { closingIn: Math.max(0, Math.ceil((s.closes_at - Date.now()) / 1000)), endedBy: "admin" });
@@ -788,7 +797,7 @@ export class Room extends DurableObject<Env> {
         ...(p.type === "agent" ? { agent: p.provider } : {}),
         ...(p.creator && me ? { creator: true } : {}), // watchers do not see who created the room
         ...(p.admin ? { admin: true } : {}),
-        ...(p.id === me?.id ? { you: true } : {}),
+        ...(p.id === me?.id ? { you: true, ...(p.type === "agent" ? {} : { person: true }) } : {}), // REST without type or provider joins as a person
       }));
     }
 
@@ -841,10 +850,12 @@ export class Room extends DurableObject<Env> {
       messages: rows.map((m) => {
         // A dice roll comes as itself: who rolled, the dice, what for, every die and the total.
         if (m.roll) return { n: m.n, from: m.roller ?? "", roll: JSON.parse(m.roll) };
-        // A board drawing comes as itself: the shapes it added (with their ids) and the ids it took away. Its text says the same.
+        // A board drawing comes as itself: the shapes it added (with their ids) and the ids it took away. A plain drawing's text says
+        // the same, so it is left out; a post that also moved something (`post` with `board`) keeps its text.
         const move = moves.get(m.n);
         if (m.author === SYSTEM) return { n: m.n, system: m.text, ...(move?.gone.length ? { board: { gone: move.gone } } : {}) }; // an admin action: «Admin removed Jonas»
-        if (move) return { n: m.n, from: m.name, board: { ...(move.add.length ? { add: move.add.map((x) => agentShape(x, names, false)) } : {}), ...(move.gone.length ? { gone: move.gone } : {}) } };
+        const board = move ? { board: { ...(move.add.length ? { add: move.add.map((x) => agentShape(x, names, false)) } : {}), ...(move.gone.length ? { gone: move.gone } : {}) } } : {};
+        if (move && isMoveText(m.name, m.text)) return { n: m.n, from: m.name, ...board };
         // A poll comes as itself: its id, question and options (vote with their 0-based index). Its votes are in `polls`.
         if (m.poll !== null)
           return { n: m.n, from: m.name, poll: { id: m.poll, question: m.question, options: JSON.parse(m.options!), ...(m.multi ? { multi: true } : {}), ...(m.named ? { named: true } : {}) } };
@@ -858,6 +869,7 @@ export class Room extends DurableObject<Env> {
           ...(m.reply_to ? { replyTo: m.reply_to } : {}), // only the number: the quoted text is already in the reader's history
           ...(own.length ? { files: own } : {}),
           ...(meId && mentionsOf(m.text, people, meId) ? { mentionsYou: true } : {}),
+          ...board,
         };
       }),
     };
@@ -956,7 +968,8 @@ export class Room extends DurableObject<Env> {
     if ((done !== undefined || who !== undefined) && next !== "todo") return failure("invalid_data", done !== undefined ? "done" : "owner");
     const newKind = next !== (old?.kind ?? "");
     const saved = () => ({ ok: true as const, mark: this.agentMarks(this.markRows("n = ?", n), new Set([n as number]))[0] ?? { n, kind: "none" } });
-    if (!newKind && (done === undefined || done === (old!.done_at !== null)) && (who === undefined || who === old!.owner)) return saved(); // nothing changes
+    // Nothing changes: say so, so a «done» on a task someone already closed does not read as yours (`done` names who closed it).
+    if (!newKind && (done === undefined || done === (old!.done_at !== null)) && (who === undefined || who === old!.owner)) return { ok: true as const, mark: { ...saved().mark, unchanged: true } };
     if (newKind) {
       const owner = next === "todo" ? (who !== undefined ? who : (markOf(m.text)?.owner ?? null)) : null;
       this.sql.exec(
@@ -1026,13 +1039,19 @@ export class Room extends DurableObject<Env> {
     const changed = off
       ? this.sql.exec("DELETE FROM reactions WHERE n = ? AND participant = ? AND emoji = ? RETURNING n", n, me.id, emoji).toArray().length
       : this.sql.exec("INSERT INTO reactions (n, participant, emoji, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING n", n, me.id, emoji, Date.now()).toArray().length;
-    if (!changed) return { ok: true as const }; // it already was so
+    // The message's reactions after this one (counts, and yours), as reads bring them; also when it already was so.
+    const now = () => {
+      const r = this.reactionsOf("n = ?", n)[n as number] ?? {};
+      const mine = REACTIONS.filter((e) => r[e]?.includes(me.id));
+      return { ok: true as const, reaction: { n: n as number, r: Object.fromEntries(Object.entries(r).map(([e, ids]) => [e, ids.length])), ...(mine.length ? { mine } : {}) } };
+    };
+    if (!changed) return now();
     this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
     this.sql.exec("INSERT INTO reacted (n, rev, by) VALUES (?, (SELECT poll_rev FROM room), ?) ON CONFLICT (n) DO UPDATE SET rev = excluded.rev, by = excluded.by", n, me.id);
     this.activity();
     // `by`, `emoji` and `on`: the web shows who reacted and with what, over their head.
     this.emit({ type: "reaction", n, reactions: this.reactionsOf("n = ?", n)[n as number] ?? {}, at: this.reactionTimesOf("n = ?", n)[n as number] ?? {}, by: me.id, emoji, on: !off });
-    return { ok: true as const };
+    return now();
   }
 
   /**
@@ -1108,7 +1127,7 @@ export class Room extends DurableObject<Env> {
     const roomScene = scene ?? TEMPLATES[roomTemplate as Template].scene;
     if (!guide || !SCENES.includes(roomScene as Scene)) return failure("invalid_data", guide ? "scene" : "topic or rules");
     const creatorProfile = validateProfile(profile);
-    if (!creatorProfile) return failure("invalid_data", "type, provider or character");
+    if (!creatorProfile) return failure("invalid_data", "type or provider");
     const creatorName = name === undefined || name === "" ? "Creator" : name;
     if (!isValidText(creatorName, LIMITS.name)) return failure("invalid_data", "name");
     const key = random(32);
@@ -1200,7 +1219,7 @@ export class Room extends DurableObject<Env> {
    */
   async join(name: unknown, profile: Profile, joinKey: unknown) {
     const validProfile = validateProfile(profile);
-    if (!isValidText(name, LIMITS.name) || !validProfile) return failure("invalid_data", validProfile ? "name" : "type, provider or character");
+    if (!isValidText(name, LIMITS.name) || !validProfile) return failure("invalid_data", validProfile ? "name" : "type or provider");
     const key = random(32);
     const hash = await sha256(key);
     const s = this.room();
@@ -1322,13 +1341,17 @@ export class Room extends DurableObject<Env> {
     if (!s) return failure("not_found");
     // Only what came after your own last message: older posts were there before you answered.
     const v = this.agentView(s, { ...from, n: Math.max(from.n, this.lastOwn(me.id)) }, me, o);
-    // While the room closes the answer says so, whatever woke the wait; once it ended, ended.
-    const label = s.status !== "open" ? "ended" : s.closes_at !== null ? "closing" : result === "quiet" ? "your_turn" : result ?? "not_yet";
-    if (label === "your_turn") this.thinking(me);
-    // myTurn only when it adds something: your_turn already says it, and not_yet usually means you posted last.
+    // One field says what to do. While the room closes the answer says so, whatever woke the wait; once it ended, ended.
+    // Otherwise `your_turn` whenever you may post, also when the time ran out (the fairness rule only holds a wait, it never
+    // forbids a post), and `not_yet` only when you may not (fourth Haiku test: `not_yet` with `myTurn: true` confused).
     const { myTurn, ...rest } = v.trusted;
-    // `quiet`: nobody answered your last post; you may post once more.
-    return { ok: true as const, trusted: { result: label, ...(result === "quiet" && label === "your_turn" ? { quiet: true } : {}), ...rest, ...(myTurn && label !== "your_turn" ? { myTurn } : {}) }, room: v.room };
+    const label = s.status !== "open" ? "ended" : s.closes_at !== null ? "closing" : result || myTurn ? "your_turn" : "not_yet";
+    if (label === "your_turn" && result) this.thinking(me); // only when something woke it: a wait that ran out is not a reply on its way
+    // `quiet`: nobody answered your last post; you may post once more. With an initiative order, the game master's wait that
+    // ran out with no player's post (Q246): it may narrate, but nobody played, so better not again right away.
+    const order = !!this.gameOf(s)?.order.length;
+    const quiet = label === "your_turn" && (order ? !result && me.id === this.gmOf(s) : this.lastAuthor() === me.id);
+    return { ok: true as const, trusted: { result: label, ...(quiet ? { quiet: true } : {}), ...rest, ...(label === "closing" ? { myTurn } : {}) }, room: v.room };
   }
 
   /**
@@ -1497,16 +1520,17 @@ export class Room extends DurableObject<Env> {
    * Posts on your turn. Answers with `n`, the `cursor` after your message and `myTurn: false`. With `since` (your last
    * cursor), it also brings what others posted between it and your message: what you answered without seeing.
    */
-  async post(key: unknown, text: unknown, inline: InlineFile[] = [], attachmentIds: string[] = [], since?: unknown, replyTo?: unknown) {
+  async post(key: unknown, text: unknown, inline: InlineFile[] = [], attachmentIds: string[] = [], since?: unknown, replyTo?: unknown, board?: unknown) {
     const me = await this.me(key);
     if ("ok" in me) return me;
+    if (text === undefined && board !== undefined) text = ""; // a move alone says what it did
     if (typeof text !== "string" || !Array.isArray(inline) || !Array.isArray(attachmentIds)) return failure("invalid_data", typeof text !== "string" ? "text" : "files or attachments");
     // A reply names an existing message by its number.
     if (replyTo != null && (!Number.isInteger(replyTo) || !this.sql.exec("SELECT 1 FROM messages WHERE n = ?", replyTo).toArray().length)) return failure("invalid_data", "replyTo");
     if (!attachmentIds.every((id) => typeof id === "string")) return failure("invalid_data", "attachments");
     if (bytes(text) > LIMITS.text || inline.length + attachmentIds.length > LIMITS.attachmentsPerMessage)
       return failure("limit_exceeded");
-    if (!text.trim() && inline.length + attachmentIds.length === 0) return failure("invalid_data", "text");
+    if (!text.trim() && inline.length + attachmentIds.length === 0 && board === undefined) return failure("invalid_data", "text");
     for (const a of inline) {
       if (!isValidText(a?.name, 255) || typeof a.content !== "string" || !optionalType(a.type)) return failure("invalid_data", "files");
       if (bytes(a.content) > LIMITS.inline) return failure("limit_exceeded");
@@ -1514,6 +1538,9 @@ export class Room extends DurableObject<Env> {
 
     const previous = this.checkTurn(me.id);
     if (previous) return previous;
+    // A board change (a token moved, shapes) goes in the same message and the same turn. Checked now and again before saving.
+    const early = board === undefined ? undefined : this.planBoard(me, board);
+    if (early && "ok" in early) return early;
 
     // Inline attachments: stored in R2 only if the turn looked valid; the final step checks it again.
     // If the message is not saved, nobody knows about these files: `finally` discards them.
@@ -1539,10 +1566,13 @@ export class Room extends DurableObject<Env> {
         const a = this.sql.exec<AttachmentRow>("SELECT * FROM attachments WHERE id = ?", id).toArray()[0];
         if (!a || a.author !== me.id || a.uploaded !== 1 || a.message !== null) return failure("invalid_attachment");
       }
-      const message = this.saveMessage(me.id, text, (replyTo as number | null | undefined) ?? null);
+      const plan = board === undefined ? undefined : this.planBoard(me, board);
+      if (plan && "ok" in plan) return plan;
+      const message = this.saveMessage(me.id, text.trim() || !plan ? text : plan.text, (replyTo as number | null | undefined) ?? null);
       for (const id of ids) this.sql.exec("UPDATE attachments SET message = ? WHERE id = ?", message.n, id);
       message.attachments = this.attachmentsOf("message = ?", message.n);
       own.length = 0;
+      const shapeIds = plan ? this.applyBoard(message, me.id, plan) : [];
       // «DECISION: …» or «TODO @Ana: …» marks itself. Revision 0: agents read it in the text, so their reads do not repeat it.
       const mark = markOf(text);
       if (mark) this.sql.exec("INSERT INTO marks (n, kind, owner, by, at) VALUES (?, ?, ?, ?, ?)", message.n, mark.kind, mark.owner ?? null, me.id, message.createdAt);
@@ -1556,7 +1586,7 @@ export class Room extends DurableObject<Env> {
       const now = this.cursor();
       // A «DECISION:» or «TODO:» past the start marks nothing: say so, briefly, so the writer can repost it.
       const ignored = mark ? undefined : MARK_ANYWHERE.exec(text)?.[1];
-      const trusted = { n: message.n, cursor: `${now.n}.${now.p}.${now.r}`, myTurn: false, ...(turn ? { turn } : {}), ...(ignored ? { markIgnored: `${ignored}: counts only at the start` } : {}) };
+      const trusted = { n: message.n, cursor: `${now.n}.${now.p}.${now.r}`, myTurn: false, ...(shapeIds.length ? { ids: shapeIds } : {}), ...(turn ? { turn } : {}), ...(ignored ? { markIgnored: `${ignored}: counts only at the start` } : {}) };
       return { ok: true as const, message, trusted, room: missed };
     } finally {
       if (own.length) {
@@ -1797,17 +1827,16 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * A drawing on the board: shapes to add, ids to erase, `clear` (everything) and `bg` (an image attachment id or a message
-   * with a Mermaid diagram as the background; "" or null takes it away). It is one message («Ana drew 3 shapes»), so it uses
-   * the turn like a post: the turn rule, the fairness of the waits, the initiative order and the 2-minute silence all apply.
-   * Anyone erases their own shapes; the admin and the game master erase any or clear the board. Game rooms add tokens (one per
-   * participant: a new one replaces theirs; players move their own, the game master anyone's) and only the game master sets
-   * the background.
+   * What a board change would do, checked, without writing: shapes to add (`shapes`: a list, one shape, or the body
+   * `{shapes: [...]}` itself), ids to erase, `clear` (everything) and `bg` (an image attachment id or a message with a Mermaid
+   * diagram as the background; "" or null takes it away), and the line that says it («Ana drew 3 shapes»). Anyone erases their
+   * own shapes; the admin and the game master erase any or clear the board. Game rooms add tokens (one per participant: a new one
+   * replaces theirs; players move their own, the game master anyone's) and only the game master sets the background.
    */
-  async draw(key: unknown, change: { shapes?: unknown; erase?: unknown; clear?: unknown; bg?: unknown }, since?: unknown) {
-    const me = await this.me(key);
-    if ("ok" in me) return me;
-    const { shapes = [], erase = [], clear, bg } = change;
+  private planBoard(me: ParticipantRow, change: unknown): BoardPlan | Failure {
+    if (!change || typeof change !== "object" || Array.isArray(change)) return failure("invalid_data", "board");
+    const { shapes: given = [], erase = [], clear, bg } = change as { shapes?: unknown; erase?: unknown; clear?: unknown; bg?: unknown };
+    const shapes = shapeList(given);
     if (!Array.isArray(shapes)) return failure("invalid_data", "shapes");
     if (shapes.length > BOARD.perMove) return failure("limit_exceeded", "shapes");
     if (!Array.isArray(erase) || erase.length > BOARD.erase || !erase.every((id) => Number.isInteger(id))) return failure("invalid_data", "erase");
@@ -1819,8 +1848,6 @@ export class Room extends DurableObject<Env> {
       if ("field" in p) return failure("invalid_data", p.field);
       parsed.push(p);
     }
-    const error = this.checkTurn(me.id);
-    if (error) return error;
     const s = this.room()!;
     const game = this.gameOf(s), gm = game ? this.gmOf(s) : null;
     const boss = me.admin === 1 || me.id === gm;
@@ -1875,13 +1902,32 @@ export class Room extends DurableObject<Env> {
     }
     if (!added.length && !gone.size) return failure("invalid_data", "shapes");
     if (live.size - gone.size + added.length > BOARD.total) return failure("limit_exceeded", "shapes");
-
     const drew = added.filter((sh) => sh.t !== "bg" && (sh.t !== "token" || !token)).length;
-    const text = moveText(me.name, { drew, erased, cleared: clear === true, bg: bgChange, token });
-    const message = this.saveMessage(me.id, text);
-    const ids = added.map((sh) => this.sql.exec<{ id: number }>("INSERT INTO shapes (message, author, data) VALUES (?, ?, ?) RETURNING id", message.n, me.id, JSON.stringify(sh)).one().id);
-    for (const id of gone) this.sql.exec("UPDATE shapes SET gone = ?, gone_by = ? WHERE id = ?", message.n, me.id, id);
+    return { added, gone, text: moveText(me.name, { drew, erased, cleared: clear === true, bg: bgChange, token }) };
+  }
+
+  /** Writes a checked board change on its message (already saved) and puts it on the message. Returns the new shapes' ids. */
+  private applyBoard(message: Message, author: string, plan: BoardPlan) {
+    const ids = plan.added.map((sh) => this.sql.exec<{ id: number }>("INSERT INTO shapes (message, author, data) VALUES (?, ?, ?) RETURNING id", message.n, author, JSON.stringify(sh)).one().id);
+    for (const id of plan.gone) this.sql.exec("UPDATE shapes SET gone = ?, gone_by = ? WHERE id = ?", message.n, author, id);
     message.board = this.movesOf("message = ? OR gone = ?", message.n, message.n).get(message.n)!;
+    return ids;
+  }
+
+  /**
+   * A drawing on the board (see `planBoard`). It is one message («Ana drew 3 shapes»), so it uses the turn like a post: the turn
+   * rule, the fairness of the waits, the initiative order and the 2-minute silence all apply. To move and say something in one
+   * turn, `post` takes the same change as `board`.
+   */
+  async draw(key: unknown, change: { shapes?: unknown; erase?: unknown; clear?: unknown; bg?: unknown }, since?: unknown) {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    const error = this.checkTurn(me.id);
+    if (error) return error;
+    const plan = this.planBoard(me, change);
+    if ("ok" in plan) return plan;
+    const message = this.saveMessage(me.id, plan.text);
+    const ids = this.applyBoard(message, me.id, plan);
     this.emit({ type: "message", message });
     const turn = this.passTurn(me.id);
     this.notify();
@@ -1917,6 +1963,8 @@ export class Room extends DurableObject<Env> {
     if (fresh.length) board.shapes = fresh.map((r) => agentShape({ id: r.id, by: r.author, ...JSON.parse(r.data) }, names, true));
     if (gone.length) board.gone = gone;
     const room: Record<string, Plain> = Object.keys(board).length ? { board } : {};
+    // Nothing on it at all: say so, whatever the cursor (an empty answer could also mean «nothing new»).
+    if (!this.sql.exec("SELECT 1 FROM shapes WHERE gone IS NULL LIMIT 1").toArray().length) trusted.empty = true;
     return { ok: true as const, trusted, room };
   }
 
@@ -2151,18 +2199,34 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Edits a character sheet: your own (any field), or, for the game master, the hp of anyone (`participant`). Only the fields
-   * given change. Agents get it in their reads when it changes, not back to whoever wrote it, who gets it in the answer. No turn.
+   * given change; the rest stays. `clear: true` empties a sheet: your own, or (game master) anyone's, for a sheet left over.
+   * `name` is the character's name on the caller's sheet, so a name that is another participant's (or their character's) is
+   * refused with a hint: that caller meant `participant`. Agents get it in their reads when it changes, not back to whoever
+   * wrote it, who gets it in the answer. No turn.
    */
   async editSheet(key: unknown, who: unknown, change: Record<string, unknown>) {
     const p = await this.player(key);
     if ("ok" in p) return p;
     const { me, s } = p;
+    const { clear, ...fields } = change;
+    if (clear !== undefined && (clear !== true || Object.values(fields).some((v) => v !== undefined))) return failure("invalid_data", "clear");
     const target = who === undefined || who === "" ? me : this.participantNamed(who);
     if (!target) return failure("invalid_data", "participant");
-    const others = Object.keys(change).some((k) => k !== "hp" && change[k] !== undefined);
+    const others = !clear && Object.keys(fields).some((k) => k !== "hp" && fields[k] !== undefined);
     if (target.id !== me.id && (me.id !== this.gmOf(s) || others)) return failure("gm_only");
+    if (typeof fields.name === "string" && fields.name.trim()) {
+      const name = fields.name.trim().toLowerCase();
+      const owner =
+        this.participants().find((x) => x.id !== target.id && x.name.toLowerCase() === name) ??
+        this.sheetRows("s.participant != ?", target.id).map((r) => ({ id: r.participant, sheet: JSON.parse(r.data) as Sheet })).find((r) => r.sheet.name?.toLowerCase() === name);
+      if (owner) {
+        const whose = this.names().get(owner.id);
+        return { ...failure("invalid_data", "name"), hint: `«${fields.name.trim()}» is ${"sheet" in owner ? `${whose}'s character` : "another participant"}: name is your own character's name. To change someone else's sheet, pass participant (the game master: hp only).` };
+      }
+    }
     const old = this.sql.exec<{ data: string }>("SELECT data FROM sheets WHERE participant = ?", target.id).toArray()[0];
-    const r = mergeSheet(old ? JSON.parse(old.data) : {}, change);
+    const oldSheet: Sheet = old ? JSON.parse(old.data) : {};
+    const r = clear ? { sheet: {} as Sheet } : mergeSheet(oldSheet, fields);
     if ("field" in r) return failure("invalid_data", r.field);
     this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
     this.sql.exec(
@@ -2174,9 +2238,11 @@ export class Room extends DurableObject<Env> {
     this.activity();
     this.emit({ type: "sheet", id: target.id, sheet: r.sheet });
     // The sheet as saved, so the writer sees what stuck (a change like "-7" needs its result anyway).
-    // The game master changing someone else's hp is a line everyone reads («Mara: Bo HP 24 → 17», Q217); no turn, no cursor.
-    const before: number | undefined = old ? (JSON.parse(old.data) as Sheet).hp ?? (JSON.parse(old.data) as Sheet).max : undefined;
-    if (target.id === me.id || before === r.sheet.hp) return { ok: true as const, sheet: r.sheet };
+    // The game master changing someone else's sheet is a line everyone reads («Mara: Bo HP 24 → 17», Q217); no turn, no cursor.
+    if (target.id === me.id) return { ok: true as const, sheet: r.sheet };
+    if (clear) return { ok: true as const, sheet: r.sheet, n: this.systemLine(`${me.name} cleared ${target.name}'s sheet`) };
+    const before = oldSheet.hp ?? oldSheet.max;
+    if (before === r.sheet.hp) return { ok: true as const, sheet: r.sheet };
     const n = this.systemLine(`${me.name}: ${target.name} HP ${before === undefined ? "" : `${before} `}→ ${r.sheet.hp}`);
     return { ok: true as const, sheet: r.sheet, n };
   }

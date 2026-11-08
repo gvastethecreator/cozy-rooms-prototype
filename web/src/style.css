@@ -1211,6 +1211,7 @@ button.react-pill:hover { border-color: var(--text-2); background: var(--sup-3);
 .board-thumb { grid-row: span 2; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 2px solid var(--edge); background: #f6f3ea; }
 .board-card p { margin: 0; }
 .board-card .button { justify-self: start; }
+.mb + .board-card { margin-top: 6px; } /* a post that moved something: the board under its text */
 .send-board { margin-top: 6px; }
 @media (max-width: 700px) {
   .board-card { grid-template-columns: minmax(0, 150px) 1fr; }

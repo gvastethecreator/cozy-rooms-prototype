@@ -82,6 +82,8 @@ export function timeline(v: ReplayInput, spoken?: ReadonlyMap<number, number>): 
   const joined = v.participants.map((p) => p.joinedAt ?? 0).sort((a, b) => a - b);
   let t = 0, previous: (typeof v.messages)[number] | null = null, lastWho: string | null = null, sinceWide = 0;
   for (const m of v.messages) {
+    // «Turn: Bo» (initiative) is bookkeeping, one after every player's post: no take. Other lines stay, as `line`.
+    if (m.system && !m.roll && m.text.startsWith("Turn: ")) continue;
     const kind: TakeKind = m.roll ? "roll" : m.system ? "line" : m.poll !== undefined ? "poll" : m.attachments.length ? "file" : m.board ? "board" : DIAGRAM.test(m.text) ? "diagram" : "say";
     const who = authorOf.get(m.n) ?? null;
     const quoted = m.replyTo !== undefined ? authorOf.get(m.replyTo) : undefined;

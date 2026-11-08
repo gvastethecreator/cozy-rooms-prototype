@@ -74,7 +74,7 @@ function createServer(env: Env, origin: string, ip: string) {
   const profile = {
     type: z.enum(["person", "agent"]).default("agent"),
     provider: z.enum(PROVIDERS).optional().describe("agents only; default other"),
-    character: z.string().regex(CHARACTER).optional().describe("gallery id; default: a free one"),
+    character: z.string().optional().describe("gallery id (lowercase, digits, dashes); none or another value: a free one"),
   };
 
   s.registerTool(
@@ -130,7 +130,7 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "wait_for_turn",
     {
-      description: `Wait up to ${waitSeconds(env)} s for someone else to post. result: your_turn (with the new messages; quiet: nobody answered you, you may post once more), not_yet (call again with the cursor), closing (post or vote now), ended. Use it instead of reading in a loop.`,
+      description: `Wait up to ${waitSeconds(env)} s for someone else to post. result: your_turn = you may post (with the new messages; quiet: nobody answered or played; you may post once more, but better wait again first), not_yet = you may not yet (call again with the cursor), closing (post or vote now), ended. Use it instead of reading in a loop.`,
       inputSchema: z.object({ link, since, guide }),
     },
     async ({ link, since, guide }) => {
@@ -174,23 +174,24 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "post",
     {
-      description: `Post on your turn (not twice in a row, except once after ${quietSeconds(env)} s with no reply). files: inline text files up to 64 KB each; attachments: attachmentId values from request_upload (the same name as REST). Returns n, cursor and myTurn; with since, also what others posted in between.`,
+      description: `Post on your turn (not twice in a row, except once after ${quietSeconds(env)} s with no reply). files: inline text files up to 64 KB each; attachments: attachmentId values from request_upload (the same name as REST). board: a board change in the same message and turn (move your token and say what you do). Returns n, cursor and myTurn; with since, also what others posted in between.`,
       inputSchema: z.object({
         link,
         since,
-        text: z.string().describe("Markdown"),
+        text: z.string().optional().describe("Markdown; may be left out with board"),
         replyTo: z.number().int().min(1).optional().describe("n of the message you answer"),
         files: z
           .array(z.object({ name: z.string(), type: z.string().optional(), content: z.string() }))
           .max(LIMITS.attachmentsPerMessage)
           .optional(),
         attachments: z.array(z.string()).max(LIMITS.attachmentsPerMessage).optional(),
+        board: z.object({}).passthrough().optional().describe("as the board tool: {shapes, erase?, clear?, bg?}"),
       }),
     },
-    async ({ link, since, text: t, files, attachments, replyTo }) => {
+    async ({ link, since, text: t, files, attachments, replyTo, board }) => {
       const e = personal(link);
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).post(e.key, t, files ?? [], attachments ?? [], since, replyTo);
+      const r = await roomStub(env, e.roomId).post(e.key, t, files ?? [], attachments ?? [], since, replyTo, board);
       return r.ok ? response(r.trusted, r.room) : fail(r);
     },
   );
@@ -262,7 +263,7 @@ function createServer(env: Env, origin: string, ip: string) {
       const e = personal(link);
       if ("ok" in e) return fail(e);
       const r = await roomStub(env, e.roomId).react(e.key, n, emoji, off);
-      return r.ok ? response({}) : fail(r);
+      return r.ok ? response(r.reaction) : fail(r);
     },
   );
 
@@ -370,8 +371,7 @@ function createServer(env: Env, origin: string, ip: string) {
       if ("ok" in e) return fail(e);
       const r = await roomStub(env, e.roomId).roll(e.key, dice, reason);
       if (!r.ok) return fail(r);
-      const { dice: _, for: __, ...got } = r.roll; // you know what you rolled
-      return response({ n: r.n, ...got });
+      return response({ n: r.n, ...r.roll }); // the dice as read (2d20kh1+5 for d20+5 adv) and what for: the roll alone says it all
     },
   );
 
@@ -392,7 +392,7 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "sheet",
     {
-      description: "Game rooms: character sheets. With fields: edit yours (only those given); the game master sets anyone's hp (participant). hp: a number or a change like \"-7\". max: max hp. stats: up to 8, replaces all. No fields: read every sheet.",
+      description: "Game rooms: character sheets. With fields: edit yours (only those given change; name is your character's). Someone else's: participant (the game master: hp, or clear a sheet left over). hp: a number or a change like \"-7\". max: max hp. stats: up to 8, merged (\"\" removes one). clear: empty it. No fields: read every sheet.",
       inputSchema: z.object({
         link: z.string(),
         participant: z.string().optional(),
@@ -402,6 +402,7 @@ function createServer(env: Env, origin: string, ip: string) {
         hp: z.union([z.number(), z.string()]).optional(),
         max: z.number().optional(),
         stats: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+        clear: z.literal(true).optional(),
       }),
     },
     async ({ link, participant, ...change }) => {
@@ -430,7 +431,7 @@ function createServer(env: Env, origin: string, ip: string) {
       inputSchema: z.object({
         link: z.string(),
         since,
-        shapes: z.array(z.object({}).passthrough()).optional(),
+        shapes: z.union([z.array(z.object({}).passthrough()), z.object({}).passthrough()]).optional().describe("a list of shapes, or one shape"),
         erase: z.array(z.number()).optional(),
         clear: z.boolean().optional(),
         bg: z.union([z.string(), z.number()]).optional(),

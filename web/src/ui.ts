@@ -8,6 +8,7 @@ import { highlightMentions } from './mentions-ui';
 import { highlight, languageOf, FOLD_LINES } from './highlight';
 import { drawDiagrams, mermaidOf } from './diagram';
 import { boardOf, drawBoard, type BoardEnv } from './board-draw';
+import { isMoveText } from '../../src/board';
 import { paintReactions } from './reactions-ui';
 
 /** Seats per room (spec §4); the server answers `room_full` past it. */
@@ -154,7 +155,7 @@ export type Context = {
  * A drawing in the conversation: a thumbnail of the board right after it, with the shapes it added in full and the rest
  * faded, what it did («Drew 3 shapes») and «Open board».
  */
-function boardCard(m: Message, ctx: Context & { board: BoardEnv }) {
+function boardCard(m: Message, ctx: Context & { board: BoardEnv }, caption = true) {
   const card = document.createElement('div');
   card.className = 'board-card';
   const c = document.createElement('canvas');
@@ -170,7 +171,7 @@ function boardCard(m: Message, ctx: Context & { board: BoardEnv }) {
   const open = document.createElement('button');
   open.type = 'button'; open.className = 'button small'; open.dataset.openBoard = String(m.n);
   open.textContent = 'Open board';
-  card.append(c, p, open);
+  card.append(c, ...(caption ? [p] : []), open);
   return card;
 }
 
@@ -294,8 +295,12 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   // The poll replaces its text («Poll: …», for clients that do not know polls) with the card.
   const poll = m.poll === undefined ? undefined : ctx.poll(m.poll);
   if (poll) el.querySelector('.mb')!.replaceChildren(pollEl(poll, ctx));
-  else if (m.board && ctx.board) el.querySelector('.mb')!.replaceChildren(boardCard(m, { ...ctx, board: ctx.board }));
-  else if (highlightMentions(el.querySelector('.mb')!, ctx.view.participants, ctx.view.me.id) && !me) el.classList.add('named');
+  else if (m.board && ctx.board && isMoveText(m.author.name, m.text)) el.querySelector('.mb')!.replaceChildren(boardCard(m, { ...ctx, board: ctx.board }));
+  else {
+    if (highlightMentions(el.querySelector('.mb')!, ctx.view.participants, ctx.view.me.id) && !me) el.classList.add('named');
+    // A post that also moved something on the board (`post` with `board`): its text, then the board after it.
+    if (m.board && ctx.board) el.querySelector('.mb')!.after(boardCard(m, { ...ctx, board: ctx.board }, false));
+  }
   // The message that just arrived shows its avatar talking while the bubble plays.
   el.prepend(avatar(ctx.sheet(m.author.id), 'av', ctx.talk(m.author.id, m.n) ? () => ctx.talk(m.author.id, m.n) : undefined, true));
   if (agent) el.querySelector('.type')!.prepend(badge(agent));

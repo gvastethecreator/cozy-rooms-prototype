@@ -122,14 +122,14 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
   not_yours: "Erase only your own shapes and move only your own token. The admin and the game master may erase any shape or clear the board; in Game rooms only the game master sets the background or moves others' tokens.",
 };
 
-/** `field`: for `invalid_data`, the input that failed («since», «options»…). `poll`: for `poll_open`, the open poll's id. */
-export type Failure = { ok: false; error: ErrorCode; field?: string; poll?: number; turn?: string };
+/** `field`: for `invalid_data`, the input that failed («since», «options»…). `poll`: for `poll_open`, the open poll's id. `hint`: what to do instead. */
+export type Failure = { ok: false; error: ErrorCode; field?: string; poll?: number; turn?: string; hint?: string };
 export const failure = (error: ErrorCode, field?: string): Failure => (field ? { ok: false, error, field } : { ok: false, error });
 /** The error text for agents (REST `message`, MCP `Error <code>: …`): names the field when there is one. */
 export const errorMessage = (f: Failure) =>
   f.turn !== undefined
     ? `It is ${f.turn}'s turn in the initiative order; the game master may always post. Wait for yours (wait_for_turn).`
-    : (f.field ? `Field ${f.field}: ${ERROR_MESSAGE[f.error]}` : ERROR_MESSAGE[f.error]) + (f.poll === undefined ? "" : ` Open poll: ${f.poll}.`);
+    : (f.field ? `Field ${f.field}: ${ERROR_MESSAGE[f.error]}` : ERROR_MESSAGE[f.error]) + (f.poll === undefined ? "" : ` Open poll: ${f.poll}.`) + (f.hint ? ` ${f.hint}` : "");
 
 export const ROOM_ID = /^[A-Za-z0-9_-]{22}$/;
 export const KEY = /^[A-Za-z0-9_-]{43}$/;
