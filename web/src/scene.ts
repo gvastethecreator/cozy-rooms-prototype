@@ -13,6 +13,7 @@ import { Director, lidWall, type ShotType, type Tone } from './cinema-camera';
 import { moment } from './rooms/common';
 import { localHour } from './rooms/hour';
 import { AttachmentScreen, type Shown } from './attachment-screen';
+import { BoardSurface, type Drawing } from './board-surface';
 
 export type Mark = 'last' | 'listening' | 'away' | null;
 /**
@@ -22,7 +23,8 @@ export type Mark = 'last' | 'listening' | 'away' | null;
 export type Figure = { id: string; name: string; agent: string | null; sheet: Sheet; mark: Mark; status: Status; me: boolean; game?: { line: string; hp?: number; max?: number; gm?: boolean }; typing?: 'writing' | 'thinking' };
 /** `board`: the last attachment, for the room's display (see `attachment-screen.ts`). */
 /** `balloon.to`: when the speaker replies to someone's message, who that is (it talks to them). */
-export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string; to?: string } | null; ended: boolean; board?: Shown | null };
+/** `drawing`: the room's board (Q164), on the room's own whiteboard, or on the display while it is newer than the last file. */
+export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string; to?: string } | null; ended: boolean; board?: Shown | null; drawing?: Drawing | null };
 export interface Stage { update(e: SceneStatus): void; destroy(): void }
 /** Isometric (the default), cinematic (directs itself) or free (a perspective the user orbits). */
 export type CameraView = 'isometric' | 'cinematic' | 'free';
@@ -115,6 +117,7 @@ export class Scene3D implements Stage {
   private room: Room | null = null;
   /** The room's display with the last attachment. */
   private screen: AttachmentScreen | null = null;
+  private surface: BoardSurface | null = null;
   private characters = new Map<string, Character>();
   private destroyed = false;
   private status: SceneStatus | null = null;
@@ -158,6 +161,12 @@ export class Scene3D implements Stage {
   crt = true;
   /** Fast-paced routines (the home page). */
   fastRoutines = false;
+  /** Called right after each frame is drawn, while the canvas still holds it (the movie copies it then). */
+  onFrame: ((canvas: HTMLCanvasElement) => void) | null = null;
+  /** The movie draws at this exact size (1280 × 720), letterboxed in the frame; null: the frame's size. */
+  private recordSize: { w: number; h: number } | null = null;
+  /** The replay's proposed shot for the cinematic camera (see `Director.plan`). */
+  private shotPlan: Director['plan'] = null;
 
   constructor(private container: HTMLElement, private canvas: HTMLCanvasElement, private layer: HTMLElement, private viewChange = (_zoom: number) => {}) {
     this.renderer = rendererOf(canvas);
@@ -225,9 +234,19 @@ export class Scene3D implements Stage {
 
   private newDirector() {
     this.director = new Director();
+    this.director.plan = this.shotPlan;
     this.director.room = this.room;
     this.director.appearance = this.persp.aspect;
   }
+
+  /** The replay's shot for this take (null: the director chooses). */
+  plan(p: Director['plan']) { this.shotPlan = p; this.director.plan = p; }
+
+  /** The cinematic camera's current shot type (the storyboard says how each take was filmed); null in other views. */
+  get shotType() { return this.mode === 'cinematic' ? this.director.shot?.type ?? null : null; }
+
+  /** Draws at a fixed size for the movie (null: back to the frame's size). */
+  record(size: { w: number; h: number } | null) { this.recordSize = size; this.measure(); }
 
   private get activeCrt() { return this.crt && this.settingsCRT.intensity > 0; }
   /** With the CRT the image has 240 rows: past 250 % only its pixels get bigger. */
@@ -408,7 +427,10 @@ export class Scene3D implements Stage {
     if (!this.room || this.room.scene !== e.scene) this.putRoom(e.scene);
     if (this.status?.ended !== e.ended) this.room!.end(e.ended);
     // A new attachment while in the room (not on entry or on a room change): the camera operator may take a short shot of it.
-    const board = e.board ?? null;
+    // The board: on the room's own surface; without one, on the display while it is the newest thing. A new drawing gets a shot.
+    const d = e.drawing ?? null, fresh = !!d && !!this.status && this.status.scene === e.scene && this.status.drawing?.n !== d.n;
+    if (this.surface?.show(d) && fresh && d.items.length && !this.surface.surface.flat) this.director.showScreen(this.surface.display);
+    const board = !this.surface && d?.newest && d.items.length ? { id: `board-${d.n}`, name: 'Board', type: 'image/png', size: 0, by: d.by, url: '', drawing: d } : e.board ?? null;
     if (this.screen?.show(board) && board && this.status && this.status.scene === e.scene && this.status.board?.id !== board.id && !this.screen.display.busy?.()) this.director.showScreen(this.screen.display);
     const live = new Set(e.figures.map(f => f.id)), brief = initials(e.figures.map(f => f.name));
     for (const [id, p] of this.characters) if (!live.has(id)) { this.removeCharacter(p); this.characters.delete(id); }
@@ -505,6 +527,7 @@ export class Scene3D implements Stage {
     this.room.end(!!this.status?.ended);
     this.routines = new Routines(s, this.fastRoutines || undefined);
     this.screen = s.display ? new AttachmentScreen(s.display) : null;
+    this.surface = s.whiteboard ? new BoardSurface(s.whiteboard) : null;
     this.newDirector();
   }
 
@@ -587,14 +610,20 @@ export class Scene3D implements Stage {
   private measure() {
     const box = this.container.parentElement!;
     const controls = box.querySelector<HTMLElement>('.controls');
-    const reservation = controls && window.innerWidth <= 700 ? controls.offsetHeight + 14 : 0;
+    // The room's timeline is a row of its own under the canvas (replay-ui.ts).
+    const reservation = (controls && window.innerWidth <= 700 ? controls.offsetHeight + 14 : 0) + (box.querySelector<HTMLElement>(':scope > .timeline')?.offsetHeight ?? 0);
     const height = Math.max(64, box.clientHeight - reservation);
     // With the CRT the final image has 240 rows: 1.5 million pixels is more than enough. Without the CRT and at high quality, up to the
     // screen's real resolution (4 million: 2560 × 1440 at 1×), so it does not look soft.
     const crt = this.activeCrt, sharp = !crt && !this.quality.low;
-    const dpr = Math.min(window.devicePixelRatio || 1, sharp ? 2 : 1.5, Math.sqrt((sharp ? 4_000_000 : 1_500_000) / Math.max(1, box.clientWidth * height)));
-    const w = Math.max(64, Math.round(box.clientWidth * dpr));
-    const h = Math.max(64, Math.round(height * dpr));
+    let dpr = Math.min(window.devicePixelRatio || 1, sharp ? 2 : 1.5, Math.sqrt((sharp ? 4_000_000 : 1_500_000) / Math.max(1, box.clientWidth * height)));
+    let w = Math.max(64, Math.round(box.clientWidth * dpr));
+    let h = Math.max(64, Math.round(height * dpr));
+    // The movie: its exact size, shown as large as fits in the frame.
+    if (this.recordSize) {
+      ({ w, h } = this.recordSize);
+      dpr = Math.max(w / Math.max(1, box.clientWidth), h / height);
+    }
     this.resolution = { ...this.resolution, w, h, scale: dpr, crt };
     this.renderer.setSize(w, h, false);
     this.rtColor.setSize(w, h);
@@ -657,6 +686,7 @@ export class Scene3D implements Stage {
     FILL.value = NIGHT_FILL * moment(localHour()).night * (this.status?.ended ? 0.6 : 1);
     animateCRT(this.crtMaterial, t, moving, this.crt, this.settingsCRT);
     this.render();
+    this.onFrame?.(this.canvas);
     this.heat?.hide();
     this.locateLayer(dt, moving);
   }

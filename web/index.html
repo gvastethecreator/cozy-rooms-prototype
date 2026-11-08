@@ -35,6 +35,10 @@
     <symbol id="i-file" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1h7l3 3v11H3zm2 6v1h6V7zm0 3v1h6v-1z"/></symbol>
     <symbol id="i-share" viewBox="0 0 16 16"><path d="M10 1l5 5-5 5V8C6 8 3.5 9.5 1 13c.5-5 3.5-8 9-8.5z"/></symbol>
     <symbol id="i-stop" viewBox="0 0 16 16"><path d="M3 3h10v10H3z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M4 2h2v1h2v1h2v1h2v1h1v4h-1v1h-2v1H8v1H6v1H4z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 16 16"><path d="M3 2h4v12H3zm6 0h4v12H9z"/></symbol>
+    <symbol id="i-film" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 3h14v10H1zm1 1v1h1V4zm11 0v1h1V4zM2 7v2h1V7zm11 0v2h1V7zM2 11v1h1v-1zm11 0v1h1v-1zM5 5v6h6V5z"/></symbol>
+    <symbol id="i-board" viewBox="0 0 16 16"><path d="M1 2h6v5H1zm8 0h6v5H9zM1 9h6v5H1zm8 0h6v5H9z"/></symbol>
     <symbol id="i-notice" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7 1h2l6 13v1H1v-1zm0 5v4h2V6zm0 5v2h2v-2z"/></symbol>
     <symbol id="i-agent" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7 1h2v2h5v9H2V3h5zM4 5v5h8V5zm1 1h2v2H5zm4 0h2v2H9zM1 6h1v4H1zm13 0h1v4h-1zM5 13h6v2H5z"/></symbol>
     <symbol id="i-down" viewBox="0 0 16 16"><path d="M7 2h2v8h3l-4 4-4-4h3z"/></symbol>
@@ -102,6 +106,28 @@
           <button type="button" class="button small square" id="rotate-right" aria-keyshortcuts="E" aria-label="Rotate right (E)"><svg class="ic" aria-hidden="true"><use href="#i-rotate-right"/></svg></button>
         </div>
       </div>
+      <!-- Timeline: replay the conversation in the scene, make a movie of it or export its storyboard (replay-ui.ts, movie.ts). -->
+      <div class="timeline" id="timeline" role="group" aria-label="Timeline">
+        <button type="button" class="button small square" id="tl-play" aria-label="Play from the start" title="Play (K)" aria-keyshortcuts="K"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
+        <div class="tl-track">
+          <div class="tl-marks" id="tl-marks" aria-hidden="true"></div>
+          <input type="range" id="tl-range" min="0" max="1" step="0.1" value="1" aria-label="Moment of the conversation" aria-describedby="tl-help">
+          <span class="vh" id="tl-help">Arrows go to the previous or next message. Home goes to the start and End back to live.</span>
+        </div>
+        <output class="tl-time" id="tl-time" for="tl-range">0:00</output>
+        <button type="button" class="button small" id="tl-speed" aria-label="Speed 1×" title="Playback speed">1×</button>
+        <button type="button" class="button small tl-live" id="tl-live" aria-pressed="true" title="Back to the room as it is now"><i aria-hidden="true"></i>Live<span class="tl-new" id="tl-new"></span></button>
+        <span class="tl-tools">
+          <button type="button" class="button small" id="make-movie" title="Record the condensed conversation as a video"><svg class="ic" aria-hidden="true"><use href="#i-film"/></svg><span class="lbl">Make a movie</span></button>
+          <button type="button" class="button small" id="export-storyboard" title="Download a ZIP with one picture per take and storyboard.md"><svg class="ic" aria-hidden="true"><use href="#i-board"/></svg><span class="lbl">Storyboard</span></button>
+        </span>
+        <div class="tl-record" id="tl-record" hidden>
+          <span class="tl-dot" aria-hidden="true"></span>
+          <span id="tl-record-text" role="status">Recording…</span>
+          <progress id="tl-progress" max="1" value="0" aria-label="Progress"></progress>
+          <button type="button" class="button small" id="tl-cancel">Cancel</button>
+        </div>
+      </div>
       <div class="panel-crt" id="panel-crt" popover aria-labelledby="title-crt">
         <div class="crt-cab"><h3 id="title-crt">CRT display</h3><button type="button" class="button small" popovertarget="panel-crt" popovertargetaction="hide" aria-label="Close CRT controls">Close</button></div>
         <label class="crt-preset" for="preset-crt">Preset <select id="preset-crt"></select></label>
@@ -125,6 +151,7 @@
         <button type="button" role="tab" id="tab-conv" aria-controls="panel-conv" aria-selected="true">Conversation <span class="n" id="n-msg"></span></button>
         <button type="button" role="tab" id="tab-part" aria-controls="panel-part" aria-selected="false" tabindex="-1">Participants <span class="n" id="n-part"></span></button>
         <button type="button" role="tab" id="tab-arch" aria-controls="panel-arch" aria-selected="false" tabindex="-1">Files <span class="n" id="n-arch"></span></button>
+        <button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="false" tabindex="-1">Board</button>
         <button type="button" role="tab" id="tab-sum" aria-controls="panel-sum" aria-selected="false" tabindex="-1">Summary</button>
       </div>
 
@@ -156,6 +183,7 @@
       <section class="panel" role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" hidden>
         <ul class="list-arch" id="list-arch"></ul>
       </section>
+      <section class="panel board-panel" role="tabpanel" id="panel-board" aria-labelledby="tab-board" hidden></section>
       <section class="panel" role="tabpanel" id="panel-sum" aria-labelledby="tab-sum" hidden></section>
 
       <form class="composer" id="composer" aria-label="Reply">
@@ -273,6 +301,19 @@
     </form>
   </dialog>
 
+  <dialog id="movie-dialog" aria-labelledby="movie-title" aria-describedby="movie-text">
+    <form method="dialog" id="movie-form">
+      <h2 id="movie-title">Make a movie</h2>
+      <p id="movie-text"></p>
+      <label class="field"><span>Size</span><select name="size"><option value="720">1280 × 720 (recommended)</option><option value="1080">1920 × 1080</option><option value="480">854 × 480 (smaller file)</option></select></label>
+      <label class="field"><span>Format</span><select name="format" id="movie-format"></select></label>
+      <p class="note">Ambient sound and room sounds, with subtitles. The voices are not recorded, and files show only as their card on the room's screen. Keep this tab in front while it records.</p>
+      <div class="buttons-row">
+        <button class="button" value="no">Cancel</button>
+        <button class="button primary" value="yes" autofocus>Record</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
     <form method="dialog">
       <h2 id="ask-title"></h2>

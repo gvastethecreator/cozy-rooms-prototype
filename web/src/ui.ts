@@ -6,7 +6,8 @@ import { draw, badge, liveCanvas, PROVIDERS, hasSprite, type Sheet } from './cha
 import { previewKind } from '../../src/shared';
 import { highlightMentions } from './mentions-ui';
 import { highlight, languageOf, FOLD_LINES } from './highlight';
-import { drawDiagrams } from './diagram';
+import { drawDiagrams, mermaidOf } from './diagram';
+import { boardOf, drawBoard, type BoardEnv } from './board-draw';
 import { paintReactions } from './reactions-ui';
 
 /** Seats per room (spec §4); the server answers `room_full` past it. */
@@ -145,7 +146,33 @@ export const markLabel = (m: Mark) => LABEL[m ?? 'in-line'];
 export type Context = {
   view: View; sheet: (id: string) => Sheet; attachmentUrl: (a: Attachment) => string; previewUrl: (a: Attachment) => string; mark: (id: string) => Mark; tone: (id: string) => number; talk: (id: string, n?: number) => boolean;
   poll: (id: number) => Poll | undefined;
+  /** Where the board's backgrounds and token initials come from: the thumbnails of drawings need it. */
+  board?: BoardEnv;
 };
+
+/**
+ * A drawing in the conversation: a thumbnail of the board right after it, with the shapes it added in full and the rest
+ * faded, what it did («Drew 3 shapes») and «Open board».
+ */
+function boardCard(m: Message, ctx: Context & { board: BoardEnv }) {
+  const card = document.createElement('div');
+  card.className = 'board-card';
+  const c = document.createElement('canvas');
+  c.className = 'board-thumb'; c.width = 320; c.height = 180;
+  c.setAttribute('aria-hidden', 'true');
+  const items = boardOf(ctx.view.messages, m.n), fresh = new Set(m.board!.add.map(s => s.id));
+  const faded = fresh.size ? new Set(items.filter(s => !fresh.has(s.id)).map(s => s.id)) : undefined;
+  const paint = () => drawBoard(c.getContext('2d')!, { x: 0, y: 0, w: c.width, h: c.height }, items, ctx.board, { faded, then: paint });
+  paint();
+  const what = m.text.startsWith(`${m.author.name} `) ? m.text.slice(m.author.name.length + 1) : m.text;
+  const p = document.createElement('p');
+  p.textContent = what.charAt(0).toLocaleUpperCase('en-US') + what.slice(1);
+  const open = document.createElement('button');
+  open.type = 'button'; open.className = 'button small'; open.dataset.openBoard = String(m.n);
+  open.textContent = 'Open board';
+  card.append(c, p, open);
+  return card;
+}
 
 /** Without `url` (watchers do not download), the file shows its name and size, without a link. */
 export function fileCard(a: Attachment, url: string) {
@@ -267,6 +294,7 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   // The poll replaces its text («Poll: …», for clients that do not know polls) with the card.
   const poll = m.poll === undefined ? undefined : ctx.poll(m.poll);
   if (poll) el.querySelector('.mb')!.replaceChildren(pollEl(poll, ctx));
+  else if (m.board && ctx.board) el.querySelector('.mb')!.replaceChildren(boardCard(m, { ...ctx, board: ctx.board }));
   else if (highlightMentions(el.querySelector('.mb')!, ctx.view.participants, ctx.view.me.id) && !me) el.classList.add('named');
   // The message that just arrived shows its avatar talking while the bubble plays.
   el.prepend(avatar(ctx.sheet(m.author.id), 'av', ctx.talk(m.author.id, m.n) ? () => ctx.talk(m.author.id, m.n) : undefined, true));
@@ -274,6 +302,14 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   if (work) paintMark(el, ctx.view.marks.find(k => k.n === m.n), canMark);
   paintReactions(el, m.n, ctx.view.reactions[m.n], ctx.view);
   if (el.querySelector('[data-mermaid]')) void drawDiagrams(el);
+  // A Mermaid diagram can go to the board as its background (in Game rooms, by the game master): it uses the turn.
+  if (canReply && ctx.board && mermaidOf(m.text) && (ctx.view.template !== 'game' || ctx.view.game?.gm === ctx.view.me.id)) {
+    const send = document.createElement('button');
+    send.type = 'button'; send.className = 'button small send-board'; send.dataset.boardBg = String(m.n);
+    send.title = 'Put this diagram on the board as its background (it uses your turn)';
+    send.textContent = 'Send to board';
+    el.querySelector('.mb')!.append(send);
+  }
   return el;
 }
 

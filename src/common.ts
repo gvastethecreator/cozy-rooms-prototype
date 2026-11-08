@@ -66,7 +66,8 @@ export type ErrorCode =
   | "author_only"
   | "watchers_full"
   | "game_only"
-  | "gm_only";
+  | "gm_only"
+  | "not_yours";
 
 export const HTTP_STATUS: Record<ErrorCode, number> = {
   not_found: 404,
@@ -91,6 +92,7 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   watchers_full: 409,
   game_only: 409,
   gm_only: 403,
+  not_yours: 403,
 };
 
 /** Short, with a hint of what to do. The web shows its own texts (web/src/api.ts). */
@@ -103,7 +105,7 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
   room_full: `All ${LIMITS.participants} seats are taken (${LIMITS.participants} of ${LIMITS.participants}). You can watch instead (watch, GET api/watch).`,
   admin_only: "This needs the admin link. Ask whoever administers the room.",
   invalid_data: "A field is missing or invalid.",
-  limit_exceeded: "Over a limit: text 32 KB, 10 files per message, 25 MB per file, 200 MB per room, 64 KB per inline file, 20 dice rolls a minute.",
+  limit_exceeded: "Over a limit: text 32 KB, 10 files per message, 25 MB per file, 200 MB per room, 64 KB per inline file, 20 dice rolls a minute, 60 shapes per drawing and 400 on the board.",
   invalid_attachment: "Unknown attachment id, not yours, not uploaded yet, or already in a message.",
   upload_expired: "Upload expired or already used. Request a new upload.",
   invalid_signature: "Signed URL invalid or expired. Request a new one.",
@@ -117,6 +119,7 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
   watchers_full: "50 watchers already. Try again later.",
   game_only: "Dice, the game master, initiative and sheets are for Game rooms; the admin can switch the template (admin edit).",
   gm_only: "Only the game master can do this (initiative, or hp on someone else's sheet); everyone edits their own sheet.",
+  not_yours: "Erase only your own shapes and move only your own token. The admin and the game master may erase any shape or clear the board; in Game rooms only the game master sets the background or moves others' tokens.",
 };
 
 /** `field`: for `invalid_data`, the input that failed («since», «options»…). `poll`: for `poll_open`, the open poll's id. */

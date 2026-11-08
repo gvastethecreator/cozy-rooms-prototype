@@ -3,6 +3,8 @@ import { roomStats, duration, megabytes, markText } from '../../src/shared';
 import { historyMd, type Mark, type Source, type View } from './data';
 import { esc, markdown, ic } from './ui';
 import { drawDiagrams } from './diagram';
+import { boardOf, boardPng } from './board-draw';
+import { boardEnv } from './board-ui';
 
 const when = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -77,7 +79,7 @@ function crc32(b: Uint8Array) {
 }
 type Entry = { name: Uint8Array<ArrayBuffer>; crc: number; size: number; data: Blob };
 /** One file for the ZIP: its CRC now, and its bytes as a Blob (the browser may keep big ones on disk). */
-const entry = (name: string, bytes: Uint8Array<ArrayBuffer>): Entry => ({ name: new TextEncoder().encode(name), crc: crc32(bytes), size: bytes.length, data: new Blob([bytes]) });
+export const entry = (name: string, bytes: Uint8Array<ArrayBuffer>): Entry => ({ name: new TextEncoder().encode(name), crc: crc32(bytes), size: bytes.length, data: new Blob([bytes]) });
 
 /** A stored (uncompressed) ZIP with UTF-8 names: Windows Explorer and every unzip tool open it. */
 export function zip(entries: Entry[], at = new Date()) {
@@ -104,7 +106,7 @@ export function zip(entries: Entry[], at = new Date()) {
 }
 
 /** A name Windows accepts: no reserved characters, no leading dots, not too long. */
-const safe = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120) || 'file';
+export const safe = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120) || 'file';
 /** Past this, «Export» says the size and asks first. */
 export const ASK_ABOVE = 20 * 1024 * 1024;
 
@@ -117,7 +119,14 @@ export function exportPlan(v: View, source: Source) {
 /** Builds the ZIP and saves it. `progress` says how far it got. */
 export async function exportZip(v: View, source: Source, progress: (text: string) => void) {
   const { files } = exportPlan(v, source);
-  const entries = [entry('history.md', new TextEncoder().encode(historyMd(v)))];
+  // The board at the end, drawn here (Q164): board.png, and history.md points to it. Its drawings are lines in the history.
+  const shapes = boardOf(v.messages);
+  const board = shapes.length ? '\n## Board\n\n![The board at the end](board.png)\n' : '';
+  const entries = [entry('history.md', new TextEncoder().encode(historyMd(v) + board))];
+  if (board) {
+    progress('Drawing the board…');
+    entries.push(entry('board.png', new Uint8Array(await (await boardPng(shapes, boardEnv(() => v, a => source.previewUrl(a)))).arrayBuffer())));
+  }
   const used = new Set<string>();
   for (const [i, a] of files.entries()) {
     progress(`Exporting file ${i + 1} of ${files.length}…`);
@@ -128,10 +137,15 @@ export async function exportZip(v: View, source: Source, progress: (text: string
     used.add(name.toLowerCase());
     entries.push(entry(name, new Uint8Array(await r.arrayBuffer())));
   }
-  const url = URL.createObjectURL(zip(entries));
+  save(zip(entries), `${safe(v.title)}.zip`);
+}
+
+/** Saves a Blob as a download (the ZIP, the movie). */
+export function save(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${safe(v.title)}.zip`;
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();

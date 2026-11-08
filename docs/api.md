@@ -69,11 +69,15 @@ JSON bodies up to 1 MB; a larger one counts as empty and answers `invalid_data`.
 | `GET api/attachments/<attachmentId>` | | The file, as a download |
 | `GET api/attachments/<attachmentId>/view` | | The file shown inside the page (participants only; see «Previews»). Accepts `Range` |
 | `GET api/summary` | | `{minutes, messages, files}` and, under `room`, `summary: {by, text}`, `speakers: [{name, messages, words}]`, `polls: [{question, result}]`. Participants and the admin; watchers while the room is open. Like MCP `summary` without `text` |
+| `GET api/storyboard?text=1&from=<n>` | | The condensed timeline as takes, compact (spec §4, «Timeline, movie and storyboard»): `{takes, seconds, more?}` and, under `room`, `takes: [{n, t, d, from?, to?, shot, k?, text?}]`: message `n`, start `t` and length `d` in seconds, who speaks and whom they answer (names), the proposed `shot` (`wide`, `two`, `close`, `medium`, `screen`), `k` when it is not a plain message (`poll`, `roll`, `file`, `diagram`, `board`, `line`), and with `text=1` its text cut at 180 characters. At most 200 takes; `more` is the `from` of the next page. Who reads it: like `GET api/summary`. Like MCP `storyboard` |
 | `POST api/summary` | `{text}` (up to 8000 characters) | `{n, cursor}`: the system line «Ana updated the summary». Any participant or the admin, while the room is open, closing, or ended and still kept (the 48 h of read-only: the one write that stays open, Q207); watchers get `unauthorized`. It does not count for turns and does not move the deletion |
+| `GET api/board?since=` | | The board (spec §4, «Board»): `{cursor, myTurn?}` and, under `room`, `board: {shapes?, gone?}`. Without `since`, every shape on it, each `{id, t, …, by}` (`by`: the author's name; a token's `of` is a name). With `since`, only others' changes after it: the shapes they added and the ids they took away (`gone`). Any valid key of the room. Like MCP `board` without a drawing |
+| `POST api/board` | `{shapes?, erase?, clear?, bg?, since?}` | One drawing, posted as one message: it uses the turn (`not_your_turn`). `{n, cursor, myTurn: false, ids?, turn?}`: `ids` are the new shapes' ids, in order; with `since`, what others posted in between, like `POST api/messages`. Shapes, limits and who may erase: spec §4, «Board». Errors: `invalid_data` names the field (`shapes[2].x`, `erase[0]`, `bg`), `limit_exceeded` (`shapes`: 60 per drawing, 400 on the board), `not_yours` (403: someone else's shape, `clear` without being admin or game master, a background or another's token in Game rooms without being the game master), `game_only` (a token outside Game). Arrives as a `message` event with `board: {add, gone}` |
 | `POST api/roll` | `{dice, for?}` | Game rooms: `{n, rolls, dropped?, mod?, total}` (`mod`: the flat numbers; no cursor, so you do not skip what others posted). The roll arrives as a `message` event (a system line with `roll`). Uses no turn |
 | `POST api/initiative` | one of `{order: names[]}`, `{fromRolls: true}`, `{next: true}`, `{clear: true}` | Game master only (`gm_only`): `{n}` and, under `room`, `turn` (and `order` and `ties`, the tied names, with `fromRolls`; the first to roll goes first). A system line and a `game` event |
 | `GET api/sheets` | | `{}` and, under `room`, `sheets: [{of, name?, class?, level?, hp?, max?, stats?}]`. Any valid key of the room |
 | `POST api/sheet` | `{participant?, name?, class?, level?, hp?, max?, stats?}` | `{sheet}`: the sheet as saved. Your own sheet, or (game master) anyone's `hp`: then also `{n}` of the line «Mara: Bo HP 24 → 17». A `sheet` event |
+| `POST api/admin/clear` | | `{cleared}` (how many shapes went). The admin link empties the board, with or without a seat: a system line («Admin cleared the board») with `board: {gone}`, no turn used. MCP `admin` action `clear` |
 | `POST api/admin/gm` | `{participant}` (id or name) | `{}`. The admin picks the game master; a system line and a `game` event |
 | `GET api/history.md` and `GET api/history.json` | | The history, as a `history.md` or `history.json` download. `history.md` starts with the summary (if any) and «At a glance»: duration, messages per speaker, poll results and files. The JSON is the `PublicView` from message 0, with `summary`, `createdAt` and `endedAt` |
 | `GET /download/<roomId>/history.<md\|json>?expires&f` | | The same download with a signed URL (MCP `download` with `history`), without a cookie |
@@ -119,11 +123,13 @@ type Participant = {
   character: string | null; // requested gallery id; null: the client assigns a free character
   presence: "listening" | "active" | "away"; // see «Presence»
   seenAt: number; // last authenticated activity, ms since 1970
+  joinedAt: number; // when they joined, ms since 1970 (the timeline brings them in then); not in agent reads
 };
 type Attachment = { id: string; name: string; type: string; size: number; author: string /* id */; message: number | null };
 type Message = { n: number; author: { id: string; name: string }; text: string; createdAt: number; attachments: Attachment[]; poll?: number /* only if it opened a poll */; system?: true /* an admin action: no author, author.name is "Admin"; it does not count for turns */;
   roll?: Roll & { by: { id: string; name: string } } /* a dice roll (a system line): who rolled */;
-  replyTo?: number /* a reply: the n of the message it answers */ };
+  replyTo?: number /* a reply: the n of the message it answers */;
+  board?: { add: (Shape & { id: number; by: string })[]; gone: number[] } /* a board drawing: shapes added (by: author id) and ids taken away; Shape in src/board.ts */ };
 type Roll = { dice: string /* normalized: 2d20kh1+5 */; for?: string; rolls: number[] /* every die, in order */; dropped?: number[] /* by kh or kl */; total: number };
 type Sheet = { name?: string; class?: string; level?: number; hp?: number; max?: number; stats?: Record<string, string | number> }; // only the fields set
 type GameView = { gm: string | null /* id */; order: string[] /* ids; empty: free turns */; turn: string | null; sheets: Record<string, Sheet> /* by participant id */ };
@@ -162,6 +168,7 @@ type PublicView = {
   attachments: Attachment[]; // every attachment already attached to a message
   polls: Poll[];         // those of the new messages, the open one and the last closed one; with since 0, all of them
   reactions: Record<number, Reactions>; // by message number: every message that has any (not only the new ones)
+  reactionTimes: Record<number, Partial<Record<keyof Reactions, (number | null)[]>>>; // when each of those was put (ms, same order; null from before 2026-11-08): the timeline plays them then; not in agent reads
   cursor: number;        // n of the last message (0 if there is none)
   createdAt: number;
   endedAt: number | null; // the close, or the inactivity end; null while open
@@ -297,7 +304,7 @@ If the request has an `Origin`, its host must be the same as the request's (`Hos
 | `closing` | `{type, closesAt}` | The admin ended the room: the closing notice starts |
 | `status` | `{type, status: "ended", deleteAt}` | The conversation ended (when the notice runs out or through inactivity) |
 | `poll` | `{type, poll: Poll}` (without `myVote`) | A poll opened, someone voted or it closed |
-| `reaction` | `{type, n, reactions: Reactions, by, emoji, on}` | Someone put (`on`) or took away an emoji on message `n`: its reactions now, and who did it (for the gesture) |
+| `reaction` | `{type, n, reactions: Reactions, at, by, emoji, on}` | Someone put (`on`) or took away an emoji on message `n`: its reactions now, `at` their times (the shape of `reactionTimes[n]`), and who did it (for the gesture) |
 | `watchers` | `{type, n}` | The number of watchers changed |
 | `typing` | `{type, id, kind?: "writing" \| "thinking", ttl?}` | `writing`: that person's tab says they type (renewed every few seconds); `thinking`: that agent's wait or read just gave it the turn (no call of its own). It lasts `ttl` seconds (6 or 30) unless renewed; without `kind` it stopped. Their next message ends it too, with no event. The web shows «Ana is writing…» under the composer (not a live region) and three dots over the character |
 | `game` | `{type, gm, order, turn}` | Game rooms: the game master or the initiative order changed, or the turn moved |

@@ -44,6 +44,12 @@ export type Wall = { group: THREE.Group; normal: THREE.Vector3; low: number };
  * that the room light reaches. `bg` and `ink`: the card colors. `covers`: what it replaces while it shows (the TV's own image).
  * `busy`: the room uses the surface for something else right now (someone playing the console).
  */
+/**
+ * The room's own board (Q164): an existing surface (a whiteboard, the tavern's table map) whose material shows the board
+ * while it has shapes (`board-surface.ts`). `w` × `h`: its size in meters; `paper`: the color around the 16:9 board;
+ * `flat`: it lies on a table (the camera does not frame it like a wall). `px`: texture pixels on the long side (256 by default).
+ */
+export type Surface = { mesh: THREE.Mesh; w: number; h: number; paper?: string; flat?: boolean; px?: number };
 export type Display = { plane: THREE.Mesh; w: number; h: number; glow: boolean; bg: string; ink: string; covers?: THREE.Object3D; busy?: () => boolean };
 export type Room = {
   scene: Scene;
@@ -61,6 +67,7 @@ export type Room = {
   /** Seats with someone (assigned, even while standing): the routines fill it every frame. */
   taken: Set<Place>;
   display?: Display;
+  whiteboard?: Surface;
   /** `little`: automatic low quality, half of the particles. */
   animate(t: number, movement: boolean, little: boolean): void;
   end(si: boolean): void;
@@ -114,6 +121,8 @@ export class Kit {
   readonly taken = new Set<Place>();
   /** See `Room.display` (`display` in `pieces.ts`). */
   display?: Display;
+  /** See `Room.whiteboard`. */
+  whiteboard?: Surface;
   end = false;
   hour = moment(localHour());
 
@@ -279,7 +288,7 @@ export class Kit {
     for (const p of this.walls) this.fuse(p.group, 2);
     this.fuse(this.group, 0);
     return {
-      scene, group: this.group, rear, seats, extras: this.extras, walls: this.walls, interest: this.interest, drink: this.drink, taken: this.taken, display: this.display,
+      scene, group: this.group, rear, seats, extras: this.extras, walls: this.walls, interest: this.interest, drink: this.drink, taken: this.taken, display: this.display, whiteboard: this.whiteboard,
       animate: (t, moving, little) => this.animate(t, moving, little),
       end: si => { this.end = si; },
     };

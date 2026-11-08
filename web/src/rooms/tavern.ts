@@ -103,9 +103,10 @@ export function tavern(): Room {
 
   // ---------------------------------------------------------------- on the table
 
-  // A hand-drawn map in the middle: coast, forest, mountains, a road and a red cross.
-  const mapTex = texture(48, 36, g => {
-    g.fillStyle = PARCHMENT; g.fillRect(0, 0, 48, 36);
+  // A hand-drawn map in the middle: coast, forest, mountains, a road and a red cross. 16:9 like the board it shows (Q187).
+  const mapTex = texture(64, 36, g => {
+    g.fillStyle = PARCHMENT; g.fillRect(0, 0, 64, 36);
+    g.translate(8, 0);
     const r = random(57);
     for (let i = 0; i < 90; i++) { g.fillStyle = r() < 0.5 ? 'rgba(160,120,70,0.25)' : 'rgba(250,236,200,0.4)'; g.fillRect(Math.floor(r() * 48), Math.floor(r() * 36), 1, 1); }
     g.fillStyle = '#7aa0b0'; g.beginPath(); g.moveTo(0, 0); g.lineTo(14, 0); g.lineTo(11, 8); g.lineTo(15, 15); g.lineTo(8, 24); g.lineTo(0, 26); g.fill();
@@ -116,7 +117,8 @@ export function tavern(): Room {
     g.strokeStyle = 'rgba(58,36,20,0.6)'; g.strokeRect(1.5, 1.5, 45, 33);
   });
   const mapMat = new THREE.MeshLambertMaterial({ map: mapTex });
-  thin(k.box(k.group, 1.3, 0.006, 0.98, mapMat, -0.15, TABLE, CZ - 0.05, 0.12));
+  // The room's board is drawn on this map while it has shapes (Q187: in Game, the map goes on the board).
+  k.whiteboard = { mesh: k.live(thin(k.box(k.group, 1.6, 0.006, 0.9, mapMat, -0.1, TABLE, CZ - 0.05, 0.12))), w: 1.6, h: 0.9, paper: PARCHMENT, flat: true, px: 512 };
   // Dice: d20s and d6s in bright colors, a few in a leather tray near the master.
   const dice = [RED, BLUE, GREEN, BRASS, '#6a3a7a', CREAM];
   const d20 = new THREE.IcosahedronGeometry(0.035, 0);
@@ -128,8 +130,8 @@ export function tavern(): Room {
   }
   k.box(k.group, 0.32, 0.03, 0.22, LEATHER, 1.05, TABLE, CZ - 0.42, 0.4);
   for (let i = 0; i < 3; i++) { const die = new THREE.Mesh(d20, k.mat(dice[i])); die.position.set(1.0 + i * 0.06, TABLE + 0.06, CZ - 0.4 - i * 0.03); die.rotation.set(i, i * 2, 0); k.group.add(die); }
-  // Miniatures on the map: painted heroes and a monster.
-  for (const [x, z, c, big] of [[-0.3, -0.1, BLUE, 0], [-0.1, 0.1, GREEN, 0], [0.05, -0.15, RED, 0], [-0.2, 0.25, BRASS, 0], [0.3, -0.25, '#4a5a3a', 1]] as const) {
+  // Miniatures beside the map, lined up for the master: the map stays clear for the board's tokens.
+  for (const [x, z, c, big] of [[0.86, -0.3, BLUE, 0], [0.86, -0.16, GREEN, 0], [0.86, -0.02, RED, 0], [0.86, 0.12, BRASS, 0], [0.9, 0.3, '#4a5a3a', 1]] as const) {
     const h = big ? 0.12 : 0.07;
     thin(k.cyl(k.group, big ? 0.05 : 0.03, big ? 0.05 : 0.03, 0.01, IRON, x, TABLE + 0.006, CZ + z, 8));
     k.cyl(k.group, big ? 0.035 : 0.018, big ? 0.045 : 0.024, h, c, x, TABLE + 0.016, CZ + z, 6);

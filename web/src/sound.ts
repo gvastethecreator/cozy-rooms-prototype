@@ -57,6 +57,23 @@ export function closeSound() {
   on = false; turn = null; characters = null; liveScene = null;
 }
 
+/**
+ * The room's sound as a stream, for the movie: the ambience and the characters' moments, louder than in the room. With sound off,
+ * it plays only while recording (the saved preference does not change). Call from a user gesture. `stop` releases it.
+ */
+export function soundStream(): { stream: MediaStream; stop(): void } | null {
+  const was = on;
+  if (!on) { on = true; start(); }
+  if (!ctx || !master) { on = was; return null; }
+  const boost = ctx.createGain(), tap = ctx.createMediaStreamDestination(), from = master;
+  boost.gain.value = 3;
+  from.connect(boost).connect(tap);
+  return {
+    stream: tap.stream,
+    stop() { from.disconnect(boost); boost.disconnect(); if (!was && on) { on = false; mute(); } },
+  };
+}
+
 let release = () => {};
 
 /**

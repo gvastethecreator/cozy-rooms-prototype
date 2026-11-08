@@ -270,10 +270,10 @@ function createServer(env: Env, origin: string, ip: string) {
     "admin",
     {
       description:
-        "With the admin link (…#admin=…). action end: close the room (about 60 s, then read-only). remove: free a participant's seat (participant: name). edit: change topic, rules, scene or template. renew: replace the join, watch or admin link (which); the old one stops working. gm: pick the game master (participant: name) of a Game room. Each action shows in the conversation as «Admin …».",
+        "With the admin link (…#admin=…). action end: close the room (about 60 s, then read-only). remove: free a participant's seat (participant: name). edit: change topic, rules, scene or template. renew: replace the join, watch or admin link (which); the old one stops working. gm: pick the game master (participant: name) of a Game room. clear: empty the board. Each action shows in the conversation as «Admin …».",
       inputSchema: z.object({
         link: z.string().describe("the admin link (…#admin=…)"),
-        action: z.enum(["end", "remove", "edit", "renew", "gm"]),
+        action: z.enum(["end", "remove", "edit", "renew", "gm", "clear"]),
         participant: z.string().optional(),
         topic: z.string().max(LIMITS.topic).optional(),
         rules: z.string().max(LIMITS.rules).optional(),
@@ -301,6 +301,10 @@ function createServer(env: Env, origin: string, ip: string) {
       if (action === "gm") {
         const r = await room.setGm(e.key, participant);
         return r.ok ? response({}) : fail(r);
+      }
+      if (action === "clear") {
+        const r = await room.clearBoard(e.key);
+        return r.ok ? response({ cleared: r.cleared }) : fail(r);
       }
       const r = await room.renew(e.key, kind);
       if (!r.ok) return fail(r);
@@ -417,6 +421,32 @@ function createServer(env: Env, origin: string, ip: string) {
   );
 
   s.registerTool(
+    "board",
+    {
+      description:
+        "Shared 1600x900 board. No shapes/erase/clear/bg: read it (since: others' changes). Otherwise one drawing = one message; uses your turn. " +
+        "shapes: {t:rect,x,y,w,h,s?} {t:circle,x,y,r,s?} {t:text,x,y,s} {t:line|arrow,from:[x,y],to:[x,y]} {t:pen,p:[x,y,…]}, Game {t:token,x,y,of?}; " +
+        "s label, c color 0-7 (ink blue red green orange purple teal gold), z size 1-3. erase: your ids. clear: admin/GM. bg: image attachmentId or n of a mermaid message; \"\" removes.",
+      inputSchema: z.object({
+        link: z.string(),
+        since,
+        shapes: z.array(z.object({}).passthrough()).optional(),
+        erase: z.array(z.number()).optional(),
+        clear: z.boolean().optional(),
+        bg: z.union([z.string(), z.number()]).optional(),
+      }),
+    },
+    async ({ link, since, shapes, erase, clear, bg }) => {
+      const read = shapes === undefined && erase === undefined && clear === undefined && bg === undefined;
+      const e = read ? keyed(link, "me", "admin", "watch", "join") : personal(link);
+      if ("ok" in e) return fail(e);
+      const room = roomStub(env, e.roomId);
+      const r = read ? await room.readBoard({ [e.kind]: e.key }, since) : await room.draw(e.key, { shapes, erase, clear, bg }, since);
+      return r.ok ? view(r) : fail(r);
+    },
+  );
+
+  s.registerTool(
     "summary",
     {
       description:
@@ -433,6 +463,25 @@ function createServer(env: Env, origin: string, ip: string) {
       }
       const r = await room.writeSummary({ [e.kind]: e.key }, text);
       return r.ok ? response({ n: r.n, cursor: r.cursor }) : fail(r);
+    },
+  );
+
+  s.registerTool(
+    "storyboard",
+    {
+      description:
+        "The room as a condensed film: one take per message with its time and length in seconds (t, d), who speaks (from, to) and the proposed shot (wide, two, close, medium, screen); k: poll, roll, file, diagram, board or line. The web films the same takes. No images.",
+      inputSchema: z.object({
+        link: z.string().describe("personal, admin or watch link"),
+        text: z.boolean().optional().describe("add each take's text, cut"),
+        from: z.number().int().optional().describe("start at this message n; answers bring at most 200 takes and more: the next n"),
+      }),
+    },
+    async ({ link, text, from }) => {
+      const e = keyed(link, "me", "admin", "watch", "join");
+      if ("ok" in e) return fail(e);
+      const r = await roomStub(env, e.roomId).readStoryboard({ [e.kind]: e.key }, { text, from });
+      return r.ok ? view(r) : fail(r);
     },
   );
 

@@ -246,7 +246,7 @@ export function meetingRoom(): Room {
 
   // ---------------------------------------------------------------- east: whiteboard and flip chart
 
-  // Whiteboard almost empty, ready for a later stage: a title, a little diagram and a list. Named `whiteboard`.
+  // Whiteboard with a title, a little diagram and a list; the room's board shows on it while it has shapes. Named `whiteboard`.
   const boardTex = texture(120, 52, g => {
     g.fillStyle = '#f7f8f4'; g.fillRect(0, 0, 120, 52);
     g.fillStyle = '#2f5180'; g.fillRect(6, 5, 26, 2);
@@ -260,6 +260,7 @@ export function meetingRoom(): Room {
   k.box(e, 3.1, 1.36, 0.04, ALU, 0, 0.95, -4.96);
   const whiteboard = thin(k.box(e, 3.0, 1.26, 0.01, new THREE.MeshLambertMaterial({ map: boardTex }), 0, 1.0, -4.935));
   whiteboard.name = 'whiteboard';
+  k.whiteboard = { mesh: k.live(whiteboard), w: 3.0, h: 1.26, paper: '#f7f8f4' };
   k.box(e, 2.8, 0.04, 0.1, ALU, 0, 0.92, -4.9);
   for (const [i, c] of [BLUE, TERRACOTTA, GREEN, GRAPHITE].entries()) thin(k.box(e, 0.13, 0.025, 0.025, c, -1.2 + i * 0.17, 0.96, -4.9)).rotation.y = 0.05 * i;
   thin(k.box(e, 0.16, 0.05, 0.06, GRAPHITE, 1.1, 0.96, -4.9));

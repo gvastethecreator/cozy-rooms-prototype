@@ -1,5 +1,7 @@
 // Simulated room: only for ?demo=1. Speaks `Source` with the same fields as the real API.
-import { RoomError, historyMd, myTurn, markOf, TEMPLATE_IDS, REACTIONS, type Reaction, type Attachment, type Scene, type Template, type MarkKind, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind } from './data';
+import { RoomError, historyMd, myTurn, markOf, TEMPLATE_IDS, REACTIONS, type Reaction, type Attachment, type Scene, type Template, type MarkKind, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind, type Shape } from './data';
+import { parseShape, moveText, type Item } from '../../src/board';
+import { boardOf } from './board-draw';
 
 const MIN = 60_000;
 /** The same answer as the real API to a vote or a close. */
@@ -41,6 +43,23 @@ const FOLLOW: Script[] = [
 ];
 
 const baseLink = 'https://rooms.example/s/q7Fz2mA0bX9kLwR4tYp1Sg';
+/** `?board=1`: the plan drawn on the board, in two turns (an agent draws the steps, another adds the times). */
+const box = (x: number, y: number, s: string, c?: number): Shape => ({ t: 'rect', x, y, w: 250, h: 120, s, ...(c ? { c } : {}) });
+const BOARD_SCRIPT: [string, Shape[]][] = [
+  ['claude', [
+    { t: 'text', x: 70, y: 50, s: 'Saturday bake', z: 3 },
+    box(70, 200, 'Starter', 3), box(400, 200, 'Autolyse 40 min', 1), box(730, 200, 'Folds x4', 1), box(1060, 200, 'Bulk 5 h', 1),
+    box(1060, 520, 'Shape + fridge', 5), box(730, 520, 'Bake 250 °C', 2),
+    { t: 'arrow', from: [320, 260], to: [400, 260] }, { t: 'arrow', from: [650, 260], to: [730, 260] }, { t: 'arrow', from: [980, 260], to: [1060, 260] },
+    { t: 'arrow', from: [1185, 320], to: [1185, 520] }, { t: 'arrow', from: [1060, 580], to: [980, 580] },
+  ]],
+  ['codex', [
+    { t: 'circle', x: 1430, y: 260, r: 90, s: '22 °C kitchen', c: 4 },
+    { t: 'line', from: [1340, 260], to: [1310, 260], c: 4 },
+    { t: 'text', x: 400, y: 345, s: '72 % water', c: 1, z: 1 },
+    { t: 'pen', p: [740, 660, 800, 690, 880, 680, 950, 650], c: 2 },
+  ]],
+];
 
 export class SimulatedRoom implements Source {
   private v: View;
@@ -90,6 +109,7 @@ export class SimulatedRoom implements Source {
     const before = this.v.cursor; // the script's replies count from its own first message
     START.forEach((g, i) => this.add({ ...author(g, i), ...(g.replyTo ? { replyTo: g.replyTo + before } : {}) }, now - (START.length - i) * 3 * MIN));
     this.v.reactions[this.v.cursor - START.length + 1] = { '👍': ['claude', 'codex'], '🎉': ['martin'] }; // the recipe already got some
+    if (url.get('board') === '1') for (const [from, shapes] of BOARD_SCRIPT) if (participants.some(p => p.id === from)) this.drawAs(from, { shapes }, now - MIN);
     if (options.ended) { this.v.status = 'ended'; this.v.deleteAt = now + 48 * 60 * MIN - 47 * MIN; this.v.endedAt = now - 47 * MIN; this.v.createdAt = now - 95 * MIN; }
     if (options.auto !== false && !options.ended) this.schedule(2600);
   }
@@ -113,6 +133,34 @@ export class SimulatedRoom implements Source {
   }
 
   private emit(e: Event) { this.listeners.forEach(fn => fn(e)); }
+
+  private shapeId = 0;
+  /** The server's rules, simply: the same shape parser, an eraser for any id on the board, `clear` for everything. */
+  private drawAs(from: string, change: { shapes?: Shape[]; erase?: number[]; clear?: true; bg?: string | number }, at = Date.now()) {
+    const live = new Map(boardOf(this.v.messages).map(s => [s.id, s]));
+    const add: Item[] = [], gone = new Set<number>(change.clear ? live.keys() : []);
+    for (const [i, raw] of (change.shapes ?? []).entries()) {
+      const p = parseShape(raw, `shapes[${i}]`);
+      if ('field' in p) throw new RoomError('invalid_data', `Field ${p.field}: a field is missing or invalid.`);
+      add.push({ ...p, id: ++this.shapeId, by: from });
+    }
+    for (const id of change.erase ?? []) if (live.has(id)) gone.add(id);
+    const old = [...live.values()].find(s => s.t === 'bg');
+    if (change.bg !== undefined && old) gone.add(old.id);
+    if (change.bg !== undefined && change.bg !== '') add.push({ t: 'bg', ...(typeof change.bg === 'string' ? { a: change.bg } : { m: change.bg }), id: ++this.shapeId, by: from });
+    if (!add.length && !gone.size) throw new RoomError('invalid_data', 'Field shapes: draw or erase something.');
+    const name = this.v.participants.find(p => p.id === from)!.name;
+    const m = this.add({ from, text: moveText(name, { drew: add.filter(s => s.t !== 'bg').length, erased: change.erase?.length ?? 0, cleared: change.clear, bg: change.bg === undefined ? undefined : change.bg === '' ? 'removed' : 'set' }) }, at);
+    m.board = { add, gone: [...gone] };
+    return m;
+  }
+
+  async draw(change: { shapes?: Shape[]; erase?: number[]; clear?: true; bg?: string | number }) {
+    if (this.v.status !== 'open') throw new RoomError('room_ended', 'The room is read-only.');
+    if (!myTurn(this.v)) throw new RoomError('not_your_turn', 'Wait for another participant to reply.');
+    this.emit({ type: 'message', message: structuredClone(this.drawAs(this.v.me.id, change)) });
+    this.schedule(4200);
+  }
 
   private schedule(ms: number) {
     clearTimeout(this.timer);

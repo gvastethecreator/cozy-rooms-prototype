@@ -215,7 +215,8 @@ export function office(): Room {
   }) });
   k.box(n, 2.9, 1.42, 0.05, ALU, -1.6, 0.92, -4.95);
   k.point(n, -1.6, -4.95, 'look');
-  thin(k.box(n, 2.8, 1.32, 0.012, board, -1.6, 0.97, -4.92));
+  // The room's board shows here while it has shapes.
+  k.whiteboard = { mesh: k.live(thin(k.box(n, 2.8, 1.32, 0.012, board, -1.6, 0.97, -4.92))), w: 2.8, h: 1.32, paper: '#f6f7f2' };
   k.box(n, 2.6, 0.04, 0.12, ALU, -1.6, 0.9, -4.88);
   for (const [i, c] of [BLUE, RED, GREEN, BLACK].entries()) thin(k.box(n, 0.13, 0.025, 0.025, c, -2.6 + i * 0.17, 0.94, -4.88)).rotation.y = 0.05 * i;
   thin(k.box(n, 0.16, 0.05, 0.06, BLACK, -0.7, 0.94, -4.88));

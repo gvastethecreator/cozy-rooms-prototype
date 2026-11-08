@@ -5,12 +5,14 @@ import type { Display } from './rooms';
 import { size } from './ui';
 import { previewKind } from '../../src/shared';
 import { diagramImage } from './diagram';
+import { drawBoard } from './board-draw';
+import type { Drawing } from './board-surface';
 
 /**
  * The attachment on show. `url` is empty for watchers: they do not download, so they only see the card. `diagram`: a Mermaid
  * diagram from the conversation (not a file), drawn from its code; until it is ready, or if it has an error, the card stays.
  */
-export type Shown = { id: string; name: string; type: string; size: number; by: string; url: string; diagram?: string };
+export type Shown = { id: string; name: string; type: string; size: number; by: string; url: string; diagram?: string; drawing?: Drawing };
 
 /** Texture pixels on the long side: the CRT shows 240 rows, so more would only spend video memory. */
 const LONG = 192;
@@ -60,6 +62,7 @@ export class AttachmentScreen {
     this.shown = s;
     this.since = -1;
     if (!s) return true;
+    if (s.drawing) { this.drawing(s, s.drawing); return true; }
     this.card(s, null);
     const k = kind(s);
     if (s.diagram) diagramImage(s.diagram).then(d => this.image(s, d.url), () => {});
@@ -120,6 +123,15 @@ export class AttachmentScreen {
       }
       g.globalAlpha = 1;
     }
+    this.tex.needsUpdate = true;
+  }
+
+  /** The room's board (a room without a whiteboard of its own), whole on the display. */
+  private drawing(s: Shown, d: Drawing) {
+    if (this.shown !== s) return;
+    const { g, canvas: { width: W, height: H } } = this;
+    g.fillStyle = this.display.bg; g.fillRect(0, 0, W, H);
+    drawBoard(g, { x: 0, y: 0, w: W, h: H }, d.items, d.env, { bold: true, then: () => this.drawing(s, d) });
     this.tex.needsUpdate = true;
   }
 
