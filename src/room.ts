@@ -19,8 +19,10 @@ import {
   type Profile,
   type Provider,
 } from "./common";
-import { roomStats, markOf, markText, TEMPLATES, isTemplate, REACTIONS, fold, type Mark, type MarkKind, type Summary, type Template, type Reaction, type Reactions } from "./shared";
+import { roomStats, markOf, markText, TEMPLATES, isTemplate, REACTIONS, fold, previewKind, type Mark, type MarkKind, type Summary, type Template, type Reaction, type Reactions } from "./shared";
 import { mentionsOf } from "./mentions";
+import { BOARD, parseShape, moveText, type Shape, type Item, type Move } from "./board";
+import { timeline, SUBTITLE } from "./replay";
 import { parseDice, roll as rollDice, rollText, mergeSheet, DICE, type Roll, type Sheet } from "./game";
 import { pushReady, sendPush, validEndpoint, validKeys, type Subscription } from "./push";
 
@@ -86,20 +88,24 @@ type ParticipantRow = {
   provider: Provider | null;
   character: string | null;
   seen_at: number;
+  /** When they joined (the timeline brings them in then). */
+  created_at: number;
   /** Guide version already delivered to agent reads. */
   guide_seen?: string | null;
 };
 export type Presence = "listening" | "active" | "away";
-export type Participant = Omit<ParticipantRow, "creator" | "admin" | "seen_at" | "guide_seen"> & {
+export type Participant = Omit<ParticipantRow, "creator" | "admin" | "seen_at" | "created_at" | "guide_seen"> & {
   creator: boolean;
   admin: boolean;
   presence: Presence;
   seenAt: number;
+  /** When they joined, ms since 1970. */
+  joinedAt: number;
 };
 /** The keys a request carries: personal (`me`), invitation (`join`), watch and admin. */
 export type Keys = { me?: unknown; join?: unknown; watch?: unknown; admin?: unknown };
 export type Access = { join: boolean; watch: boolean; admin: boolean };
-const PARTICIPANT_FIELDS = "id, name, creator, admin, type, provider, character, seen_at";
+const PARTICIPANT_FIELDS = "id, name, creator, admin, type, provider, character, seen_at, created_at";
 /** No key of any kind came with the request: `missing_key` rather than `unauthorized`. */
 const keyless = (k: Keys) => !Object.values(k).some((v) => typeof v === "string");
 /** System lines (admin actions) are messages without an author. */
@@ -148,6 +154,8 @@ export type Message = {
   system?: true;
   /** Only on a dice roll (a system line): who rolled and what came out. */
   roll?: Roll & { by: { id: string; name: string } };
+  /** Only on a board drawing (it counts as a message): the shapes it added and the ids it took away. */
+  board?: Move;
   /** Only on a reply: the number of the message it answers. */
   replyTo?: number;
 };
@@ -211,6 +219,8 @@ export type PublicView = {
   polls: Poll[];
   /** Reactions by message number, every message that has any (not only the new ones). */
   reactions: Record<number, Reactions>;
+  /** When each of those was put (ms, same order; null when unknown): the timeline plays them then. Not in agent reads. */
+  reactionTimes: Record<number, Partial<Record<Reaction, (number | null)[]>>>;
   cursor: number;
 };
 export type View = Omit<PublicView, "participants"> & {
@@ -254,6 +264,8 @@ export const pollResult = (p: Poll) => ({
 export type AgentOptions = { guide?: boolean; message?: number; q?: string };
 /** A search answers the newest matches, at most this many, and how many there are in all. */
 export const SEARCH_LIMIT = 20;
+/** A storyboard answer brings at most this many takes; `more` says where the next page starts. */
+export const STORYBOARD_LIMIT = 200;
 /** Characters of text around a match in a search result. */
 const SNIPPET = 160;
 
@@ -270,8 +282,10 @@ CREATE TABLE IF NOT EXISTS marks (n INTEGER PRIMARY KEY, kind TEXT NOT NULL, own
   done_by TEXT, done_at INTEGER, rev INTEGER NOT NULL DEFAULT 0, changed_by TEXT);
 CREATE TABLE IF NOT EXISTS rolls (message INTEGER PRIMARY KEY, participant TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sheets (participant TEXT PRIMARY KEY, data TEXT NOT NULL, rev INTEGER NOT NULL, by TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS reactions (n INTEGER NOT NULL, participant TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (n, participant, emoji));
+CREATE TABLE IF NOT EXISTS reactions (n INTEGER NOT NULL, participant TEXT NOT NULL, emoji TEXT NOT NULL, at INTEGER, PRIMARY KEY (n, participant, emoji));
 CREATE TABLE IF NOT EXISTS reacted (n INTEGER PRIMARY KEY, rev INTEGER NOT NULL, by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS shapes (id INTEGER PRIMARY KEY AUTOINCREMENT, message INTEGER NOT NULL, author TEXT NOT NULL, data TEXT NOT NULL,
+  gone INTEGER, gone_by TEXT);
 `;
 /** Push subscriptions per participant (browsers or devices); a new one past this drops the oldest. */
 const PUSH_PER_PARTICIPANT = 3;
@@ -309,6 +323,8 @@ const NEW_COLUMNS = [
   ["polls", "multi", "INTEGER NOT NULL DEFAULT 0"],
   ["polls", "named", "INTEGER NOT NULL DEFAULT 0"],
   ["messages", "reply_to", "INTEGER"],
+  // When each reaction was put: the timeline plays it then. Older ones have none.
+  ["reactions", "at", "INTEGER"],
 ] as const;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -350,6 +366,16 @@ function snippet(text: string, at: number) {
   const start = Math.max(0, Math.min(at - 50, text.length - SNIPPET)), end = Math.min(text.length, start + SNIPPET);
   return `${start ? "…" : ""}${text.slice(start, end).replace(/\s+/g, " ").trim().toWellFormed()}${end < text.length ? "…" : ""}`;
 }
+/**
+ * A board shape for agents: its id and fields, the token's owner by name and, in a full read (`by`), its author's name.
+ * Names are room content: they go under `room`.
+ */
+function agentShape(x: Item, names: Map<string, string>, by: boolean) {
+  const { id, by: author, of, ...rest } = x;
+  return { id, ...rest, ...(of ? { of: names.get(of) ?? "" } : {}), ...(by ? { by: names.get(author) ?? "" } : {}) };
+}
+type ShapeRow = { id: number; message: number; author: string; data: string; gone: number | null; gone_by: string | null };
+
 /** A search: 1 to 200 characters, not only spaces. */
 const validQuery = (q: unknown) => q === undefined || (typeof q === "string" && q.trim().length > 0 && q.length <= 200);
 
@@ -401,7 +427,7 @@ export class Room extends DurableObject<Env> {
 
   private missingColumns() {
     const from = (table: string) => new Set(this.sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().map((c) => c.name));
-    const tables = { room: from("room"), participants: from("participants"), polls: from("polls"), messages: from("messages") };
+    const tables = { room: from("room"), participants: from("participants"), polls: from("polls"), messages: from("messages"), reactions: from("reactions") };
     return NEW_COLUMNS.filter(([table, column]) => !tables[table].has(column));
   }
 
@@ -467,8 +493,8 @@ export class Room extends DurableObject<Env> {
   }
 
   private public(p: ParticipantRow): Participant {
-    const { creator, admin, seen_at, guide_seen: _, ...rest } = p;
-    return { ...rest, creator: creator === 1, admin: admin === 1, presence: this.presence(p), seenAt: seen_at };
+    const { creator, admin, seen_at, created_at, guide_seen: _, ...rest } = p;
+    return { ...rest, creator: creator === 1, admin: admin === 1, presence: this.presence(p), seenAt: seen_at, joinedAt: created_at };
   }
 
   private emitPresence(id: string) {
@@ -488,7 +514,7 @@ export class Room extends DurableObject<Env> {
   private newParticipant(name: string, creator: boolean, profile: NonNullable<ReturnType<typeof validateProfile>>, hash: string) {
     const now = Date.now();
     // The creator holds the admin link from the start.
-    const row: ParticipantRow = { id: random(16), name: name.trim(), creator: creator ? 1 : 0, admin: creator ? 1 : 0, ...profile, seen_at: now };
+    const row: ParticipantRow = { id: random(16), name: name.trim(), creator: creator ? 1 : 0, admin: creator ? 1 : 0, ...profile, seen_at: now, created_at: now };
     this.sql.exec(
       "INSERT INTO participants (id, name, key_hash, creator, admin, type, provider, character, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       row.id,
@@ -544,10 +570,11 @@ export class Room extends DurableObject<Env> {
       )
       .toArray();
     const attachments = this.attachmentsOf("message > ?", since);
-    return rows.map((m) => this.message(m, attachments.filter((a) => a.message === m.n)));
+    const moves = this.movesOf("message > ? OR gone > ?", since, since);
+    return rows.map((m) => this.message(m, attachments.filter((a) => a.message === m.n), moves.get(m.n)));
   }
 
-  private message(m: MessageRow, attachments: Attachment[]): Message {
+  private message(m: MessageRow, attachments: Attachment[], board?: Move): Message {
     return {
       n: m.n,
       author: { id: m.author, name: m.name ?? "Admin" },
@@ -558,6 +585,7 @@ export class Room extends DurableObject<Env> {
       ...(m.author === SYSTEM ? { system: true as const } : {}),
       ...(m.roll ? { roll: { ...JSON.parse(m.roll), by: { id: m.roller!, name: m.roller_name ?? "" } } } : {}),
       ...(m.reply_to ? { replyTo: m.reply_to } : {}),
+      ...(board ? { board } : {}),
     };
   }
 
@@ -681,6 +709,7 @@ export class Room extends DurableObject<Env> {
       attachments: this.attachmentsOf("message IS NOT NULL"),
       polls: this.polls(since, myId),
       reactions: this.reactionsOf(),
+      reactionTimes: this.reactionTimesOf(),
       cursor: this.sql.exec<{ n: number | null }>("SELECT MAX(n) AS n FROM messages").one().n ?? 0,
     };
   }
@@ -802,14 +831,20 @@ export class Room extends DurableObject<Env> {
       )
       .toArray();
     if (!rows.length) return {};
-    const files = this.attachmentsOf(`message IN (${rows.map(() => "?").join(",")})`, ...rows.map((m) => m.n));
+    const list = rows.map(() => "?").join(",");
+    const files = this.attachmentsOf(`message IN (${list})`, ...rows.map((m) => m.n));
+    const moves = this.movesOf(`message IN (${list}) OR gone IN (${list})`, ...rows.map((m) => m.n), ...rows.map((m) => m.n));
+    const names = moves.size ? this.names() : new Map<string, string>();
     // Every name ever, so «@Ana Lu» still names a removed Ana Lu and not you, Ana.
     const people = meId ? this.sql.exec<{ id: string; name: string }>("SELECT id, name FROM participants").toArray() : [];
     return {
       messages: rows.map((m) => {
         // A dice roll comes as itself: who rolled, the dice, what for, every die and the total.
         if (m.roll) return { n: m.n, from: m.roller ?? "", roll: JSON.parse(m.roll) };
-        if (m.author === SYSTEM) return { n: m.n, system: m.text }; // an admin action: «Admin removed Jonas»
+        // A board drawing comes as itself: the shapes it added (with their ids) and the ids it took away. Its text says the same.
+        const move = moves.get(m.n);
+        if (m.author === SYSTEM) return { n: m.n, system: m.text, ...(move?.gone.length ? { board: { gone: move.gone } } : {}) }; // an admin action: «Admin removed Jonas»
+        if (move) return { n: m.n, from: m.name, board: { ...(move.add.length ? { add: move.add.map((x) => agentShape(x, names, false)) } : {}), ...(move.gone.length ? { gone: move.gone } : {}) } };
         // A poll comes as itself: its id, question and options (vote with their 0-based index). Its votes are in `polls`.
         if (m.poll !== null)
           return { n: m.n, from: m.name, poll: { id: m.poll, question: m.question, options: JSON.parse(m.options!), ...(m.multi ? { multi: true } : {}), ...(m.named ? { named: true } : {}) } };
@@ -949,6 +984,14 @@ export class Room extends DurableObject<Env> {
     return all;
   }
 
+  /** When each reaction of `reactionsOf` was put (ms), in the same order; null for those from before the column existed. */
+  private reactionTimesOf(filter = "1", ...args: unknown[]): Record<number, Partial<Record<Reaction, (number | null)[]>>> {
+    const all: Record<number, Partial<Record<Reaction, (number | null)[]>>> = {};
+    for (const r of this.sql.exec<{ n: number; emoji: Reaction; at: number | null }>(`SELECT n, emoji, at FROM reactions WHERE ${filter} ORDER BY rowid`, ...args))
+      ((all[r.n] ??= {})[r.emoji] ??= []).push(r.at);
+    return all;
+  }
+
   /**
    * For agents: `{n, r: {emoji: count}, mine?}`. With a cursor, the messages whose reactions someone else changed after it
    * (`r: {}` when the last one went); without one, every message that has any. Watchers get no `mine`.
@@ -982,13 +1025,13 @@ export class Room extends DurableObject<Env> {
     if (off !== undefined && typeof off !== "boolean") return failure("invalid_data", "off");
     const changed = off
       ? this.sql.exec("DELETE FROM reactions WHERE n = ? AND participant = ? AND emoji = ? RETURNING n", n, me.id, emoji).toArray().length
-      : this.sql.exec("INSERT INTO reactions (n, participant, emoji) VALUES (?, ?, ?) ON CONFLICT DO NOTHING RETURNING n", n, me.id, emoji).toArray().length;
+      : this.sql.exec("INSERT INTO reactions (n, participant, emoji, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING n", n, me.id, emoji, Date.now()).toArray().length;
     if (!changed) return { ok: true as const }; // it already was so
     this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
     this.sql.exec("INSERT INTO reacted (n, rev, by) VALUES (?, (SELECT poll_rev FROM room), ?) ON CONFLICT (n) DO UPDATE SET rev = excluded.rev, by = excluded.by", n, me.id);
     this.activity();
     // `by`, `emoji` and `on`: the web shows who reacted and with what, over their head.
-    this.emit({ type: "reaction", n, reactions: this.reactionsOf("n = ?", n)[n as number] ?? {}, by: me.id, emoji, on: !off });
+    this.emit({ type: "reaction", n, reactions: this.reactionsOf("n = ?", n)[n as number] ?? {}, at: this.reactionTimesOf("n = ?", n)[n as number] ?? {}, by: me.id, emoji, on: !off });
     return { ok: true as const };
   }
 
@@ -1736,6 +1779,147 @@ export class Room extends DurableObject<Env> {
     return a ? { ok: true as const, roomId: s.id, ...a } : failure("invalid_attachment");
   }
 
+  // ---- Board (Q164) ----
+
+  /** The drawings of these shapes' messages, by message number: what each one added and what it took away. */
+  private movesOf(filter: string, ...args: unknown[]) {
+    const moves = new Map<number, Move>();
+    const at = (n: number) => moves.get(n) ?? moves.set(n, { add: [], gone: [] }).get(n)!;
+    for (const r of this.sql.exec<ShapeRow>(`SELECT id, message, author, data, gone FROM shapes WHERE ${filter} ORDER BY id`, ...args)) {
+      at(r.message).add.push({ id: r.id, by: r.author, ...JSON.parse(r.data) });
+      if (r.gone !== null) at(r.gone).gone.push(r.id);
+    }
+    return moves;
+  }
+
+  private liveShapes(): Item[] {
+    return this.sql.exec<ShapeRow>("SELECT id, author, data FROM shapes WHERE gone IS NULL ORDER BY id").toArray().map((r) => ({ id: r.id, by: r.author, ...JSON.parse(r.data) }));
+  }
+
+  /**
+   * A drawing on the board: shapes to add, ids to erase, `clear` (everything) and `bg` (an image attachment id or a message
+   * with a Mermaid diagram as the background; "" or null takes it away). It is one message («Ana drew 3 shapes»), so it uses
+   * the turn like a post: the turn rule, the fairness of the waits, the initiative order and the 2-minute silence all apply.
+   * Anyone erases their own shapes; the admin and the game master erase any or clear the board. Game rooms add tokens (one per
+   * participant: a new one replaces theirs; players move their own, the game master anyone's) and only the game master sets
+   * the background.
+   */
+  async draw(key: unknown, change: { shapes?: unknown; erase?: unknown; clear?: unknown; bg?: unknown }, since?: unknown) {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    const { shapes = [], erase = [], clear, bg } = change;
+    if (!Array.isArray(shapes)) return failure("invalid_data", "shapes");
+    if (shapes.length > BOARD.perMove) return failure("limit_exceeded", "shapes");
+    if (!Array.isArray(erase) || erase.length > BOARD.erase || !erase.every((id) => Number.isInteger(id))) return failure("invalid_data", "erase");
+    if (clear !== undefined && typeof clear !== "boolean") return failure("invalid_data", "clear");
+    if (bg !== undefined && bg !== null && typeof bg !== "string" && !Number.isInteger(bg)) return failure("invalid_data", "bg");
+    const parsed: Shape[] = [];
+    for (const [i, raw] of shapes.entries()) {
+      const p = parseShape(raw, `shapes[${i}]`);
+      if ("field" in p) return failure("invalid_data", p.field);
+      parsed.push(p);
+    }
+    const error = this.checkTurn(me.id);
+    if (error) return error;
+    const s = this.room()!;
+    const game = this.gameOf(s), gm = game ? this.gmOf(s) : null;
+    const boss = me.admin === 1 || me.id === gm;
+    const live = new Map(this.liveShapes().map((x) => [x.id, x]));
+    const gone = new Set<number>();
+    let erased = 0, token: string | undefined, bgChange: "set" | "removed" | undefined;
+    if (clear) {
+      if (!boss) return failure("not_yours", "clear");
+      for (const id of live.keys()) gone.add(id);
+    }
+    for (const [i, id] of (erase as number[]).entries()) {
+      const x = live.get(id);
+      if (!x) return failure("invalid_data", `erase[${i}]`);
+      if (x.by !== me.id && x.of !== me.id && !boss) return failure("not_yours", `erase[${i}]`);
+      if (!gone.has(id)) { gone.add(id); erased++; }
+    }
+    // Tokens: one per participant, so a new one moves it. Only in Game rooms.
+    const tokens = new Map<string, Shape>();
+    for (const [i, sh] of parsed.entries()) {
+      if (sh.t !== "token") continue;
+      if (!game) return failure("game_only", `shapes[${i}].t`);
+      const who = sh.of === undefined ? me : this.participantNamed(sh.of);
+      if (!who) return failure("invalid_data", `shapes[${i}].of`);
+      if (who.id !== me.id && me.id !== gm) return failure("not_yours", `shapes[${i}].of`);
+      sh.of = who.id;
+      tokens.set(who.id, sh);
+      token = who.name;
+    }
+    const added = parsed.filter((sh) => sh.t !== "token" || tokens.get(sh.of!) === sh); // two tokens for one person: the last one
+    for (const x of live.values()) if (x.t === "token" && tokens.has(x.of!)) gone.add(x.id);
+    if (tokens.size > 1) token = undefined; // the text counts them as shapes then
+    // The background: an image someone attached, or a message with a Mermaid diagram (the web draws it from its code).
+    if (bg !== undefined) {
+      if (game && me.id !== gm) return failure("not_yours", "bg");
+      const old = [...live.values()].find((x) => x.t === "bg");
+      if (bg === null || bg === "") {
+        if (!old) return failure("invalid_data", "bg");
+        bgChange = "removed";
+      } else if (typeof bg === "string") {
+        const a = this.attachmentsOf("id = ? AND uploaded = 1 AND message IS NOT NULL", bg)[0];
+        const k = a && previewKind(a.name, a.type);
+        if (k !== "image" && k !== "svg") return failure("invalid_data", "bg");
+        added.push({ t: "bg", a: bg });
+        bgChange = "set";
+      } else {
+        const m = this.sql.exec<{ text: string }>("SELECT text FROM messages WHERE n = ? AND author != ?", bg, SYSTEM).toArray()[0];
+        if (!m || !m.text.includes("```mermaid")) return failure("invalid_data", "bg");
+        added.push({ t: "bg", m: bg as number });
+        bgChange = "set";
+      }
+      if (old) gone.add(old.id);
+    }
+    if (!added.length && !gone.size) return failure("invalid_data", "shapes");
+    if (live.size - gone.size + added.length > BOARD.total) return failure("limit_exceeded", "shapes");
+
+    const drew = added.filter((sh) => sh.t !== "bg" && (sh.t !== "token" || !token)).length;
+    const text = moveText(me.name, { drew, erased, cleared: clear === true, bg: bgChange, token });
+    const message = this.saveMessage(me.id, text);
+    const ids = added.map((sh) => this.sql.exec<{ id: number }>("INSERT INTO shapes (message, author, data) VALUES (?, ?, ?) RETURNING id", message.n, me.id, JSON.stringify(sh)).one().id);
+    for (const id of gone) this.sql.exec("UPDATE shapes SET gone = ?, gone_by = ? WHERE id = ?", message.n, me.id, id);
+    message.board = this.movesOf("message = ? OR gone = ?", message.n, message.n).get(message.n)!;
+    this.emit({ type: "message", message });
+    const turn = this.passTurn(me.id);
+    this.notify();
+    this.ctx.waitUntil(this.pushAfter(message));
+    // Like `post`: with `since`, what others posted in between, so a drawing agent does not need a read first.
+    const c = parseCursor(since);
+    const missed = c ? this.agentMessages(`m.n > ? AND m.n < ? AND m.author != ? AND ${NOT_MY_ROLL}`, [c.n, message.n, me.id, me.id], true, me.id) : {};
+    const now = this.cursor();
+    const trusted = { n: message.n, cursor: `${now.n}.${now.p}.${now.r}`, myTurn: false, ...(ids.length ? { ids } : {}), ...(turn ? { turn } : {}) };
+    return { ok: true as const, message, trusted, room: missed };
+  }
+
+  /**
+   * The board for agents (MCP `board` without a drawing, `GET api/board`): without a cursor, every shape on it, with ids and
+   * authors; with one, only what changed after it and not by you: the shapes others added (`shapes`) and the ids others
+   * took away (`gone`). Participants, the admin and watchers.
+   */
+  async readBoard(k: Keys, since?: unknown) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = await this.participantOf(k.me);
+    if (!me && !(await this.access(s, k)).watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
+    if (me) this.touch(me.id);
+    const c = parseCursor(since);
+    if (!c && since !== undefined && since !== "") return failure("invalid_data", "since");
+    const names = this.names(), now = this.cursor();
+    const trusted: Record<string, Plain> = { cursor: `${now.n}.${now.p}.${now.r}`, ...(me ? { myTurn: this.canPost(s, me.id) } : {}) };
+    const fresh = c
+      ? this.sql.exec<ShapeRow>("SELECT id, author, data FROM shapes WHERE gone IS NULL AND message > ? AND author != ? ORDER BY id", c.n, me?.id ?? "").toArray()
+      : this.sql.exec<ShapeRow>("SELECT id, author, data FROM shapes WHERE gone IS NULL ORDER BY id").toArray();
+    const gone = c ? this.sql.exec<{ id: number }>("SELECT id FROM shapes WHERE gone > ? AND message <= ? AND gone_by IS NOT ? ORDER BY id", c.n, c.n, me?.id ?? null).toArray().map((r) => r.id) : [];
+    const board: Record<string, Plain> = {};
+    if (fresh.length) board.shapes = fresh.map((r) => agentShape({ id: r.id, by: r.author, ...JSON.parse(r.data) }, names, true));
+    if (gone.length) board.gone = gone;
+    const room: Record<string, Plain> = Object.keys(board).length ? { board } : {};
+    return { ok: true as const, trusted, room };
+  }
+
   // ---- Game: dice, the game master, initiative and sheets ----
 
   /** The game state of a Game room; null in the other templates (whatever they stored is ignored until they are Game again). */
@@ -1937,6 +2121,19 @@ export class Room extends DurableObject<Env> {
     if (ties.length) room.ties = ties;
     if (next.order.length) room.turn = names.get(next.order[next.at])!;
     return { ok: true as const, trusted: { n }, room };
+  }
+
+  /**
+   * The admin link empties the board, with or without a seat: a system line («Admin cleared the board») that, like the other
+   * admin actions, uses no turn. The shapes go with that line, so the web and agent reads see it as a drawing that took them away.
+   */
+  async clearBoard(adminKey: unknown) {
+    const s = await this.asAdmin(adminKey);
+    if ("ok" in s) return s;
+    if (s.status !== "open") return failure("room_ended");
+    const ids = this.liveShapes().map((x) => x.id);
+    if (ids.length) this.systemLine("Admin cleared the board", (n) => { for (const id of ids) this.sql.exec("UPDATE shapes SET gone = ?, gone_by = ? WHERE id = ?", n, SYSTEM, id); });
+    return { ok: true as const, cleared: ids.length };
   }
 
   /** The admin picks the game master of a Game room (by name or id). A system line says who. */
@@ -2171,6 +2368,44 @@ export class Room extends DurableObject<Env> {
       ...(st.polls.length ? { polls: st.polls.map((p) => ({ question: p.question, result: p.result })) } : {}),
     };
     return { ok: true as const, trusted: { minutes: st.minutes, messages: st.messages, files: st.files }, room };
+  }
+
+  /**
+   * The storyboard for agents (MCP `storyboard`, REST `api/storyboard`): the condensed timeline's takes with the proposed shot,
+   * the same ones the web films (`src/replay.ts`). Who can read it: like the summary. `text`: each take's text, cut; without
+   * it, the message number is enough to look it up. `from`: start at that message. At most `STORYBOARD_LIMIT` takes per answer.
+   */
+  async readStoryboard(k: Keys, o: { text?: boolean; from?: number } = {}) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = await this.participantOf(k.me);
+    if (!me) {
+      const access = await this.access(s, k);
+      if (!access.watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
+      if (s.status !== "open" && !access.admin) return failure("room_ended");
+    } else this.touch(me.id);
+    if (o.from !== undefined && !this.validMessage(o.from)) return failure("invalid_data", "from");
+    const v = this.publicView(s, 0, guideVersion(s));
+    const tl = timeline(v);
+    const names = new Map(v.messages.flatMap((m) => [[m.author.id, m.author.name], ...(m.roll ? [[m.roll.by.id, m.roll.by.name] as const] : [])]));
+    const texts = new Map(v.messages.map((m) => [m.n, m.text.replace(/\s+/g, " ").trim()]));
+    const cut = (t: string) => (t.length > SUBTITLE ? `${t.slice(0, SUBTITLE - 1).toWellFormed()}…` : t);
+    const start = o.from === undefined ? 0 : Math.max(0, tl.takes.findIndex((t) => t.n >= o.from!));
+    const page = tl.takes.slice(start, start + STORYBOARD_LIMIT);
+    const takes = page.map((t) => ({
+      n: t.n, t: t.at, d: t.dur,
+      ...(t.who ? { from: names.get(t.who) ?? "" } : {}),
+      ...(t.to ? { to: names.get(t.to) ?? "" } : {}),
+      shot: t.shot,
+      ...(t.kind === "say" ? {} : { k: t.kind }),
+      ...(o.text ? { text: cut(texts.get(t.n) ?? "") } : {}),
+    }));
+    const next = tl.takes[start + STORYBOARD_LIMIT];
+    return {
+      ok: true as const,
+      trusted: { takes: tl.takes.length, seconds: tl.total, ...(next ? { more: next.n } : {}) },
+      room: (takes.length ? { takes } : {}) as AgentView["room"],
+    };
   }
 
   /** Becomes ended. `since`: when retention starts (the planned close, or now). */

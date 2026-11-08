@@ -297,6 +297,12 @@ export class Director {
   /** Until when (`performance.now()`) the current cut may test takes: 12 ms across all its attempts. */
   private until = Infinity;
 
+  /**
+   * The replay asks for each take's shot (`src/replay.ts`), so the film and the storyboard show the proposed one. It wins over the
+   * director's own choice whenever it can be filmed (a two-shot needs someone to answer, the screen a new file); `key` changes per take.
+   */
+  plan: { shot: 'wide' | 'two' | 'close' | 'medium' | 'screen'; key: string; instant?: boolean } | null = null;
+
   /** A new attachment is on the room's display: a short shot of it once nobody is talking. */
   showScreen(d: Display) { this.board = { d, since: -1, key: `screen|${Math.round(performance.now())}` }; }
 
@@ -353,7 +359,9 @@ export class Director {
     const current = p?.key.split('@')[0], same = want.key.split('@')[0] === current;
     if (bad && same && !p.key.includes('@')) want = { ...want, key: `${current}@${Math.round(t)}` };
     else if (bad) { this.rejections.set(current!, t + 6); if (same) want = this.rest(order, t, true) ?? this.wide(current!); }
-    if (lost || bad || (want.key !== current && want.key !== p.key && age >= min && !wait)) this.cut(want, t, lost || bad, urgent);
+    // The storyboard asks for each take's shot at once (`plan.instant`): no shot has to last its time.
+    const now = !!this.plan?.instant && !!p && want.key !== p.key && (want.key.startsWith('plan|') || want.type === 'screen');
+    if (lost || bad || now || (want.key !== current && want.key !== p.key && age >= min && !wait)) this.cut(want, t, lost || bad, urgent);
     this.move(cam, t, dt, moving);
   }
 
@@ -363,6 +371,8 @@ export class Director {
     // On entry: the whole room, moving in.
     if (!p) return { type: 'entry', who: [], other: null, key: 'entry', corner: Math.floor(hash(window(), 9) * 4) * 2 };
     const order = [...held].sort((a, b) => (a.id < b.id ? -1 : 1)).map(s => s.model);
+    const planned = this.plan && this.planned(talk);
+    if (planned) return planned;
     if (talk) {
       // While someone talks it does not cut: a phrase lasts at most 7 s.
       if (TALK_SHOTS.includes(p.type) && p.who[0] === talk) return p;
@@ -534,6 +544,18 @@ export class Director {
    * The current wide shot or a new one that does not repeat the previous two: it rotates through eight views (four
    * corners, high and far or low and closer, see `compose`) and skips one or four depending on the request.
    */
+  /** The replay's shot for this take, or null when it cannot be filmed now (then the director chooses). */
+  private planned(talk: Character3D | null): Request | null {
+    const { shot, key } = this.plan!;
+    if (shot === 'wide') return this.shot?.key === `plan|${key}` ? this.shot : { ...this.wide(key), key: `plan|${key}` };
+    if (shot === 'screen') return this.board ? { type: 'screen', who: [], other: null, key: this.board.key } : null;
+    if (!talk) return null;
+    const cand = this.aLookAtWho(talk) ?? talk.listener ?? this.previous, other = cand && cand !== talk && cand.position.distanceTo(talk.position) < 6.5 ? cand : null;
+    // A two-shot with nobody close enough to answer: the speaker alone.
+    const type: ShotType = shot === 'two' && other ? 'shoulder' : shot === 'close' ? 'closeup' : 'talk';
+    return { type, who: [talk], other: type === 'shoulder' ? other : null, key: `plan|${key}` };
+  }
+
   private wide(seed: string): Request {
     if (this.shot?.type === 'wide') return this.shot;
     let corner = (this.lastWides[0] + 1 + Math.floor(hash(textHash(seed), 7) * 2) * 3) % 8;

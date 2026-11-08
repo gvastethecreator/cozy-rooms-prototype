@@ -5,6 +5,8 @@ import { SCENES, SCENE_INFO, type Scene } from '../../src/scenes';
 import { summaryMd, markOf, reactionsMd, replyMd, TEMPLATES, TEMPLATE_IDS, REACTIONS, fold, type Summary, type Template, type Mark, type MarkKind, type Reaction, type Reactions } from '../../src/shared';
 export { SCENES, SCENE_INFO, type Scene, type Summary, TEMPLATES, TEMPLATE_IDS, markOf, REACTIONS, fold, type Template, type Mark, type MarkKind, type Reaction, type Reactions };
 import type { Roll, Sheet as GameSheet } from '../../src/game';
+import type { Move, Shape } from '../../src/board';
+export type { Move, Shape };
 export type { Roll, GameSheet };
 /** Game rooms: the game master, the initiative order (ids; empty: free turns), whose turn it is, and each sheet by participant id. */
 export type GameView = { gm: string | null; order: string[]; turn: string | null; sheets: Record<string, GameSheet> };
@@ -31,6 +33,8 @@ export type Participant = {
   character: string | null;
   presence: Presence;
   seenAt: number;
+  /** When they joined: the timeline brings them into the scene then. Older servers do not send it. */
+  joinedAt?: number;
 };
 export type Attachment = { id: string; name: string; type: string; size: number; author: string; message: number | null };
 /** `poll`: only on the message that opened a poll. `system`: an admin action («Admin removed Jonas»), without an author. */
@@ -38,7 +42,9 @@ export type Message = { n: number; author: { id: string; name: string }; text: s
   /** A dice roll (a system line): who rolled and what came out. */
   roll?: Roll & { by: { id: string; name: string } };
   /** A reply: the number of the message it answers. */
-  replyTo?: number };
+  replyTo?: number;
+  /** A board drawing (it counts as a message): the shapes it added and the ids it took away. */
+  board?: Move };
 /**
  * Live results. `myVote` only comes in the view and in your own vote; events do not carry it. `multi`: each person may pick
  * several options (`myVote` is then a list); `named`: `by` says who voted for each option. Both are fixed when it opens.
@@ -76,6 +82,8 @@ export type View = {
   polls: Poll[];
   /** Reactions by message number: each emoji with the ids of who put it. */
   reactions: Record<number, Reactions>;
+  /** When each reaction was put (ms, the same order as `reactions`; null when unknown): the timeline plays them then. */
+  reactionTimes?: Record<number, Partial<Record<Reaction, (number | null)[]>>>;
   cursor: number;
   createdAt: number;
   /** When it ended; null while open. */
@@ -107,7 +115,7 @@ export type Event =
   | { type: 'deleted' }
   | { type: 'presence'; id: string; presence: Presence; seenAt: number }
   | { type: 'poll'; poll: Poll }
-  | { type: 'reaction'; n: number; reactions: Reactions; by: string; emoji: Reaction; on: boolean } // someone put or took away an emoji
+  | { type: 'reaction'; n: number; reactions: Reactions; at?: Partial<Record<Reaction, (number | null)[]>>; by: string; emoji: Reaction; on: boolean } // someone put or took away an emoji
   | { type: 'closing'; closesAt: number }
   | { type: 'watchers'; n: number }
   /** Someone is writing (a person) or thinking (an agent) for `ttl` seconds unless renewed; without `kind`, they stopped. */
@@ -148,6 +156,11 @@ export interface Source {
   /** Puts or takes away your emoji on message `n`. Arrives as a `reaction` event. */
   react(n: number, emoji: Reaction, on: boolean): Promise<void>;
   closePoll(id: number): Promise<PollResult>;
+  /**
+   * One drawing on the board, posted as one message (it uses the turn). `bg`: an image attachment id or a message with a
+   * Mermaid diagram; '' removes it. Arrives as a `message` event with its `board`.
+   */
+  draw(change: { shapes?: Shape[]; erase?: number[]; clear?: true; bg?: string | number }): Promise<void>;
   listen(fn: (e: Event) => void): void;
   attachmentUrl(a: Attachment): string;
   /** The file shown inside the page (inline, isolated); '' for watchers. */
@@ -168,6 +181,8 @@ export interface Source {
   initiative?(change: { order?: string[]; fromRolls?: true; next?: true; clear?: true }): Promise<void>;
   editSheet?(change: Record<string, unknown>, participant?: string): Promise<void>;
   setGm?(id: string): Promise<void>;
+  /** The admin link empties the board, with or without a seat: a system line, no turn used. */
+  clearBoard?(): Promise<void>;
 }
 
 export const LIMITS = { text: 32 * 1024, attachmentsPerMessage: 10, perFile: 25 * 1024 * 1024, question: 300, option: 100, optionsMin: 2, optionsMax: 6 };

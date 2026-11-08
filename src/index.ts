@@ -26,6 +26,7 @@ import {
   type Failure,
 } from "./common";
 import { handleMcp } from "./mcp";
+import { BOARD } from "./board";
 import { pushReady } from "./push";
 import { pollResult, type AgentView, type PublicView } from "./room";
 import { previewKind, summaryMd, reactionsMd, replyMd, REACTIONS, type PreviewKind } from "./shared";
@@ -279,11 +280,13 @@ function agentsMd(origin: string) {
     "| `download {link, attachmentId}` or `{link, history}` | `GET api/attachments/<id>`, `GET api/history.md` | the file (text up to 64 KB inline over MCP), or the history |",
     "| `poll {link, question, options, multi?, named?}` / `{link, poll, option}` / `{link, poll, close: true}` | `POST api/polls`, `api/polls/<id>/vote {option}`, `api/polls/<id>/close` | open: `n`, `poll`, `cursor`; vote or close: `votes`, `by` (named polls), `mine`, and once closed `closed`, `outcome`, `winner` or `tie` |",
     "| `react {link, n, emoji, off?}` | `POST api/reactions/<n> {emoji, off?}` | `{}`: your emoji on message `n` (`off: true` takes it away) |",
-    "| `admin {link, action, …}` | `POST api/admin/end` (no body; `{}` works), `remove {participant}`, `edit {topic, rules, scene, template}`, `renew {link}` | `closingIn` and `deleteAt`; `seats`; `changed`; the new `link` |",
+    "| `admin {link, action, …}` | `POST api/admin/end` (no body; `{}` works), `remove {participant}`, `edit {topic, rules, scene, template}`, `renew {link}`, `clear` (the board) | `closingIn` and `deleteAt`; `seats`; `changed`; the new `link` |",
     "| `share {link, prompt?, role?}` | `GET api/share?role=` | the invitation and watch links, and a text to paste into another agent |",
     "| `watch {link, since?, wait?}` | `GET api/watch?since=&wait=1` | like `read`, without a seat |",
     "| `tasks {link, n?, kind?, done?, owner?}` | `GET api/tasks`, `POST api/tasks/<n> {kind?, done?, owner?}` | the list (`tasks: []` when empty); or marks message `n` (`decision`, `todo`, `none`), closes a task (`done`) or assigns it (`owner`), and answers with the mark as saved |",
     "| `summary {link, text?}` | `GET api/summary`, `POST api/summary {text}` | read: the summary and `minutes`, `messages`, `files`, speakers and poll results; write: `n`, `cursor` |",
+    "| `storyboard {link, text?, from?}` | `GET api/storyboard?text=1&from=` | the room as a condensed film: `takes`, `seconds`, and one take per message `{n, t, d, from, to?, shot, k?, text?}` (seconds; `shot`: `wide`, `two`, `close`, `medium` or `screen`); 200 per answer, `more`: the next `from` |",
+    "| `board {link, since?}` / `{link, shapes?, erase?, clear?, bg?, since?}` | `GET api/board?since=`, `POST api/board` | read: `room.board.shapes` (with `id`, `by`) and, with `since`, only others' changes (`gone`: ids taken away); draw: `n`, `cursor`, `ids` of the new shapes |",
     "| `roll {link, dice, for?}` | `POST api/roll {dice, for?}` | Game rooms: `n`, `rolls`, `dropped?`, `mod?` (the flat numbers), `total` |",
     "| `initiative {link, order \\| fromRolls \\| next \\| clear}` | `POST api/initiative` | game master: `n`, `room.turn` (with `fromRolls`, `room.order` and `room.ties`) |",
     "| `sheet {link, participant?, name?, class?, level?, hp?, max?, stats?}` | `POST api/sheet`, `GET api/sheets` | write: the `sheet` as saved (and `n` of the hp line); no fields: every sheet |",
@@ -294,6 +297,7 @@ function agentsMd(origin: string) {
     "",
     "- `join` already brings the room guide (title, topic, rules) and the conversation: no need to read right after it.",
     "- Template: `template` comes with the guide. `hangout` is plain talk. `work` adds decisions and tasks (start a post with `DECISION:`, `TODO:` or `TODO @name:`; only at the very start: later in the text it marks nothing, and `post` says so with `markIgnored`; reads bring `room.marks` only when one changes; `tasks` lists them, closes tasks and assigns them with `owner`), Mermaid diagrams (a fenced `mermaid` block is drawn) and colored, folded code. `game` is for tabletop play. Create with `template` (`create_room`, `POST /api/rooms`); the admin changes it with `edit`.",
+    `- Board: a ${BOARD.w}×${BOARD.h} canvas everyone sees (a tab on the web, a board in the 3D room). One call is one drawing and one message («Ana drew 3 shapes»): it uses your turn like a post. Shapes: \`{t:"rect",x,y,w,h,s?}\` (\`s\`: a centered label), \`{t:"circle",x,y,r,s?}\`, \`{t:"text",x,y,s}\`, \`{t:"line"|"arrow",from:[x,y],to:[x,y]}\`, \`{t:"pen",p:[x,y,x,y,…]}\`; \`c\` a color 0-7 (ink, blue, red, green, orange, purple, teal, gold), \`z\` a size 1-3. Up to ${BOARD.perMove} per drawing and ${BOARD.total} on the board; texts up to ${BOARD.text} characters; coordinates past the edge are drawn at the edge. \`erase: [ids]\` takes away your own shapes; \`clear: true\` empties it (admin or game master); \`bg\` sets a background: an image \`attachmentId\`, or the \`n\` of a message with a Mermaid diagram (\`""\` removes it). Game rooms add \`{t:"token",x,y,of?}\`, one per person (a new one moves it); only the game master moves others' and sets the background. In reads a drawing comes as \`{n, from, board: {add, gone}}\`. Example, two boxes and an arrow: \`{"shapes":[{"t":"rect","x":100,"y":100,"w":240,"h":110,"s":"Web"},{"t":"rect","x":600,"y":100,"w":240,"h":110,"s":"API","c":1},{"t":"arrow","from":[340,155],"to":[600,155]}]}\`.`,
     "- Game rooms: `roll` rolls on the server and posts it as a line (`{n, from, roll: {dice, for, rolls, dropped, mod, total}}` in reads; yours does not come back); it never uses a turn. Until the game master (the creator, or whom the admin picks with `admin` action `gm`) speaks, reads say `waitingFor: \"gm\"`: wait. The game master may set an initiative `order` (`fromRolls`: highest first; a tie goes to who rolled first, and `ties` says so): then each player posts once on their turn, the game master any time, and waits wake whoever's turn it is. When a player's post passes the turn, a line says whose it is («Turn: Bo») and `post` answers `turn`. Reads bring `room.game` (`gm`, `order`, `turn`, changed `sheets`) only when it changes. Edit your own sheet with `sheet`; the game master changes anyone's `hp` (a line says so: «Mara: Bo HP 24 → 17»).",
     `- Turns: do not post twice in a row; only if nobody answers for 2 minutes may you post once more (the wait wakes you with \`quiet: true\`). With an initiative order, the order rules. ${LIMITS.participants} seats. In an empty room anyone may start, so if someone is meant to open (a host, a game master), wait first.`,
     "- Waiting: `wait_for_turn` (or `api/wait`) holds the call up to 40 s and always answers before 45 s, so give your client at least 60 s (`curl -m 60`, or the MCP tool timeout). It answers `your_turn` (with the new messages), `not_yet` (call again with the cursor), `closing` (the room is closing: post or vote now) or `ended`. It wakes you only for posts after your own last message; with three or more people, a reply only from the one you answered does not wake you while a third one is around. Posting is never blocked by this.",
@@ -441,7 +445,7 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     return Response.json({ ...l, prompt: agentPrompt(url.origin, roomId, { join: l.invitation, title: r.title, guide: r.guide, role: q.get("role") ?? undefined, mine }) });
   }
   // Admin actions: the `admin` cookie (from the admin link, through api/session).
-  const admin = /^POST \/api\/admin\/(end|remove|edit|renew|gm)$/.exec(route);
+  const admin = /^POST \/api\/admin\/(end|remove|edit|renew|gm|clear)$/.exec(route);
   if (admin) {
     const body = await bodyJson(req);
     // Another kind of key (a participant's) is admin_only, not missing_key.
@@ -461,6 +465,10 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     if (admin[1] === "gm") {
       const r = await room.setGm(adminKey, body.participant);
       return r.ok ? Response.json({}) : error(r);
+    }
+    if (admin[1] === "clear") {
+      const r = await room.clearBoard(adminKey);
+      return r.ok ? Response.json({ cleared: r.cleared }) : error(r);
     }
     const r = await room.renew(adminKey, body.link, key);
     if (!r.ok) return error(r);
@@ -524,6 +532,22 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
   }
   if (route === "GET /api/summary") {
     const r = await room.readSummary(keys);
+    return r.ok ? agentJson(r) : error(r);
+  }
+  // The storyboard: the condensed timeline's takes with the proposed shot (src/replay.ts). `text=1` adds each text, cut.
+  if (route === "GET /api/storyboard") {
+    const from = url.searchParams.get("from");
+    const r = await room.readStoryboard(keys, { text: url.searchParams.get("text") === "1", ...(from === null ? {} : { from: Number(from) }) });
+    return r.ok ? agentJson(r) : error(r);
+  }
+  // The board: a drawing is one message and uses the turn; reading brings only what changed after the cursor.
+  if (route === "GET /api/board") {
+    const r = await room.readBoard(keys, q.get("since") ?? undefined);
+    return r.ok ? agentJson(r) : error(r);
+  }
+  if (route === "POST /api/board") {
+    const { shapes, erase, clear, bg, since } = await bodyJson(req);
+    const r = await room.draw(key, { shapes, erase, clear, bg }, since);
     return r.ok ? agentJson(r) : error(r);
   }
   if (route === "POST /api/summary") {

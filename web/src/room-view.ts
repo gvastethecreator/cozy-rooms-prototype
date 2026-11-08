@@ -23,6 +23,11 @@ import { LightView } from './light-view';
 import { connectReactions, paintReactions } from './reactions-ui';
 import { mountSearch } from './search-ui';
 import { myPicks } from './ui';
+import { mountBoard, boardEnv } from './board-ui';
+import { boardOf } from './board-draw';
+import type { Drawing } from './board-surface';
+import { mountReplay } from './replay-ui';
+import { makeMovie, exportStoryboard } from './movie';
 
 /** The room: scene, conversation and composer. Gets the chosen source (real API or demo) and the loaded view. */
 export async function mountRoom(source: Source, initial: View, sheets: Map<string, Sheet>, demo: SimulatedRoom | null) {
@@ -143,7 +148,23 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const m = mark(id);
     return m === 'away' ? 'away' : m ? 'listen' : 'idle';
   }
-  const sceneStatus = (): SceneStatus => ({
+  const sceneStatus = (): SceneStatus => {
+    // Replaying (the timeline): the room as it was at that message; the live view goes on underneath.
+    const r = player.moment();
+    if (r) {
+      const lastId = lastPost(r.view.messages)?.author.id, b = board(r.view);
+      return {
+        // The movie and the storyboard never show a file, only its card on the room's screen (Q179).
+        scene: view.scene, ended: false, balloon: r.balloon, board: b && player.locked && !b.diagram ? { ...b, url: '' } : b, drawing: drawing(r.view),
+        figures: r.view.participants.map(p => {
+          const m: Mark = p.id === lastId ? 'last' : null;
+          return { id: p.id, name: p.name, agent: providerOf(p), sheet: sheet(p.id), mark: m, status: r.balloon?.id === p.id ? 'talk' : m ? 'listen' : 'idle', me: p.id === view.me.id, game: game.plates() ? plateOf(view, p.id) : undefined };
+        }),
+      };
+    }
+    return liveStatus();
+  };
+  const liveStatus = (): SceneStatus => ({
     scene: view.scene,
     ended: view.status === 'ended',
     balloon: talking,
@@ -153,33 +174,76 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       typing: talking?.id === p.id ? undefined : typingOf(p.id),
     })),
     board: board(),
+    drawing: drawing(),
   });
   /**
    * The newest attachment for the room's display; watchers get no URL, so only its card. A Mermaid diagram newer than it
    * takes its place: it is drawn here from its code, so watchers see it too.
    */
-  function board(): SceneStatus['board'] {
-    const a = view.attachments.at(-1);
-    for (let i = view.messages.length - 1; i >= 0; i--) {
-      const m = view.messages[i];
+  function board(v: Pick<View, 'messages' | 'attachments'> = view): SceneStatus['board'] {
+    const a = v.attachments.at(-1);
+    for (let i = v.messages.length - 1; i >= 0; i--) {
+      const m = v.messages[i];
       if (a && (a.message == null || m.n <= a.message)) break;
       const code = m.system ? null : mermaidOf(m.text);
       if (code) return { id: `mmd-${m.n}`, name: 'Diagram', type: 'image/svg+xml', size: code.length, by: m.author.name, url: '', diagram: code };
     }
     if (!a) return null;
-    const by = view.participants.find(p => p.id === a.author)?.name ?? view.messages.find(m => m.n === a.message)?.author.name ?? 'Someone';
+    const by = view.participants.find(p => p.id === a.author)?.name ?? v.messages.find(m => m.n === a.message)?.author.name ?? 'Someone';
     return { id: a.id, name: a.name, type: a.type, size: a.size, by, url: source.previewUrl(a) };
   }
+  /** The board for the scene: its shapes after the last drawing, and whether that drawing is newer than the last file or diagram. */
+  function drawing(v: Pick<View, 'messages' | 'attachments'> = view): Drawing | null {
+    let last = -1;
+    for (let i = v.messages.length - 1; i >= 0; i--) if (v.messages[i].board) { last = i; break; }
+    if (last < 0) return null;
+    const m = v.messages[last], a = v.attachments.at(-1);
+    const later = v.messages.slice(last + 1).some(x => !x.system && mermaidOf(x.text)) || (!!a && (a.message ?? 0) > m.n);
+    return { n: m.n, items: boardOf(v.messages, m.n), by: m.author.name, newest: !later, env: boardTabEnv };
+  }
   const talk = (id: string, n?: number) => talking?.id === id && (n === undefined || view.messages.at(-1)?.n === n);
-  const ctx = (): Context => ({ view, sheet, attachmentUrl: a => source.attachmentUrl(a), previewUrl: a => source.previewUrl(a), mark, tone, talk, poll: id => polls.get(id) });
+  const boardTabEnv = boardEnv(() => view, a => source.previewUrl(a));
+  const ctx = (): Context => ({ view, sheet, attachmentUrl: a => source.attachmentUrl(a), previewUrl: a => source.previewUrl(a), mark, tone, talk, poll: id => polls.get(id), board: boardTabEnv });
+  // The Board tab: the room's board and your draft. A drawing is one message, so the composer's turn rules it.
+  const boardTab = mountBoard({ panel: $('#panel-board'), view: () => view, source, env: boardTabEnv, signal: entryControls.signal });
   // Game rooms: dice, initiative and sheets. Its events repaint the turn, the list and the plates.
-  const game = mountGame({ view: () => view, source, changed: () => { paintEncabezado(); paintComposer(); paintScene(); }, float: (id, html) => scene3d?.float(id, html), signal: entryControls.signal });
+  // While replaying, the live room's gestures (a roll's total, a reaction) do not show in the scene: it shows the past.
+  const game = mountGame({ view: () => view, source, changed: () => { paintEncabezado(); paintComposer(); paintScene(); }, float: (id, html) => { if (!player.active) scene3d?.float(id, html); }, signal: entryControls.signal });
+  // The timeline under the scene: replay the conversation, then the movie and the storyboard from the same player.
+  const player = mountReplay({
+    view: () => view,
+    paint: () => paintScene(),
+    highlight: n => {
+      tx.querySelectorAll('.replaying').forEach(el => el.classList.remove('replaying'));
+      const el = n === null ? null : tx.querySelector<HTMLElement>(`:scope > [data-n="${n}"]`);
+      if (!el) return;
+      el.classList.add('replaying');
+      if (!$('#panel-conv').hidden) el.scrollIntoView({ block: 'nearest', behavior: movement() ? 'smooth' : 'auto' });
+    },
+    react: (who, emoji) => scene3d?.react(who, emoji),
+    float: (who, html) => scene3d?.float(who, html),
+    // Replaying, the camera operator films it; back live, the person's own camera view.
+    // The picker shows it too (without saving it as the person's choice).
+    camera: plan => {
+      if (!scene3d) return;
+      scene3d.plan(plan);
+      const own = cameraView;
+      putCameraView(plan ? 'cinematic' : own);
+      cameraView = own;
+    },
+    signal: entryControls.signal,
+  });
+  const studio = { view: () => view, player, scene: () => scene3d };
+  for (const [id, run] of [['#make-movie', makeMovie], ['#export-storyboard', exportStoryboard]] as const) {
+    $(id).addEventListener('click', () => { if (!player.active || !document.documentElement.classList.contains('recording')) void run(studio); }, { signal: entryControls.signal });
+  }
   /** The newest attachment, for the scene's display (`room:attachment`, `latestAttachment()` in preview.ts). */
   const announce = () => { const a = view.attachments.at(-1); announceAttachment(a, a ? source.previewUrl(a) : ''); };
 
   // ---------------------------------------------------------------- scene or row of seats
 
   async function mountStage() {
+    player.toLive();
     const generation = ++sceneGeneration;
     stage?.destroy();
     stage = null;
@@ -363,6 +427,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     if (spotlight) t.focus();
     if (t.id === 'tab-conv') { if (positionTx === null) down(); else tx.scrollTop = positionTx; }
     if (t.id === 'tab-sum') paintSummary();
+    if (t.id === 'tab-board') boardTab.update();
   }
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => pickTab(t));
@@ -440,6 +505,15 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     try { await source.mark(n, change); } catch (err) { notice(errorText(err, 'Could not change the mark.'), { bad: true }); }
   }
   tx.addEventListener('click', onMark);
+  // A drawing's «Open board», and a diagram's «Send to board» (the diagram becomes the board's background; it uses the turn).
+  tx.addEventListener('click', e => {
+    const t = e.target as HTMLElement, open = t.closest<HTMLElement>('[data-open-board]'), send = t.closest<HTMLElement>('[data-board-bg]');
+    if (open) pickTab($<HTMLButtonElement>('#tab-board'), true);
+    else if (send) {
+      if (!myTurn(view)) { notice('Wait for your turn: sending to the board uses it.', { bad: true }); return; }
+      void boardTab.sendDiagram(Number(send.dataset.boardBg)).then(() => pickTab($<HTMLButtonElement>('#tab-board')));
+    }
+  });
   $('#panel-sum').addEventListener('click', onMark);
   const near = () => tx.scrollHeight - tx.scrollTop - tx.clientHeight < 140;
   let unread = 0;
@@ -589,6 +663,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   mentionSuggest(text, () => view.participants.filter(p => p.id !== view.me.id), entryControls.signal);
 
   function paintComposer() {
+    boardTab.update(); // the board follows every message, and «Post drawing» the same turn (watchers too: they return below)
     const end = view.status === 'ended';
     if (view.watcher) {
       $('#composer').hidden = true;
@@ -776,7 +851,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const max = Math.max(...v.votes);
     const win = v.options.filter((_, i) => v.votes[i] === max && max > 0);
     notice(!win.length ? `Poll closed with no votes: ${v.question}` : win.length > 1 ? `Poll closed: tie between ${win.join(' and ')}.` : `Poll closed: “${win[0]}” wins.`);
-    if (movement()) scene3d?.models.forEach(m => m.expression('cheerful', 2.5));
+    if (movement() && !player.active) scene3d?.models.forEach(m => m.expression('cheerful', 2.5));
   }
 
   // ---------------------------------------------------------------- actions
@@ -875,10 +950,11 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       if (m.attachments.length) announce();
       view.cursor = m.n;
       view.myTurn = myTurn(view);
+      player.changed();
       alerts.message(m);
       if (typists.delete(m.author.id)) paintTyping(); // their message ends their «Writing…»
       // A system line («Admin removed Jonas») has nobody to speak it: straight to the transcript.
-      if (m.system) { addMessage(m); paintComposer(); return; }
+      if (m.system) { addMessage(m); paintComposer(); if (m.board) paintScene(); return; } // the admin's clear reaches the scene too
       voice.new(m, view.me.id);
       // Choreography: the speaker animates and the bubble appears; right after, it reaches the transcript.
       // A reply looks at whoever wrote the quoted message (or rolled the quoted dice).
@@ -914,11 +990,13 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       paintEncabezado(); paintScene();
     } else if (e.type === 'reaction') {
       if (Object.keys(e.reactions).length) view.reactions[e.n] = e.reactions; else delete view.reactions[e.n];
+      if (e.at) (view.reactionTimes ??= {})[e.n] = e.at;
+      player.changed(); // the timeline places it when it happened
       const el = tx.querySelector<HTMLElement>(`.msg[data-n="${e.n}"], .roll[data-n="${e.n}"]`);
       if (el) paintReactions(el, e.n, e.reactions, view);
       if (light) paintScene(); // the Light view shows the reactions to the last message
       // Whoever reacted makes the gesture in the scene, with the emoji over their head for a moment.
-      if (e.on) scene3d?.react(e.by, e.emoji);
+      if (e.on && !player.active) scene3d?.react(e.by, e.emoji);
     } else if (e.type === 'poll') {
       const preview = savePoll(e.poll);
       paintPoll(e.poll);
@@ -941,6 +1019,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       assigned = sheetsFor(sheets, view.participants);
       talking = null;
       announce();
+      player.changed();
       paintEncabezado(); paintTranscript(); paintComposer(); paintReply(); paintTyping(); paintScene();
     } else if (e.type === 'status') {
       view.status = 'ended';

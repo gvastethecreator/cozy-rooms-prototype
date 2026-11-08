@@ -6,6 +6,7 @@ import { hasSprite, liveCanvas, badge } from './characters';
 import { avatar, esc, ic, plainText, providerOf, agentLabel, fileCard, colorDe, AUTO_IMAGE, type Context } from './ui';
 import { plateOf, rollEl } from './game-ui';
 import { mermaidOf, diagramImage } from './diagram';
+import { boardOf, drawBoard } from './board-draw';
 import { previewKind } from '../../src/shared';
 
 type Seat = { li: HTMLLIElement; sheet: string; talking: boolean; key: string };
@@ -151,6 +152,9 @@ export class LightView implements Stage {
     } else if (v.template === 'game') {
       cards.push(['initiative', this.initiativeCard(v)], ['roll', this.rollCard(v)]);
     }
+    // Work and Game: the board, as it is after the last drawing (the map and its tokens, in Game).
+    const b = v.template !== 'hangout' && ctx.board ? this.boardCard(v) : '';
+    if (b) cards.push(['board', b]);
     const f = this.fileCard(v, ctx);
     if (f) cards.push(['file', f]);
     const keep = new Set(cards.map(([k]) => k));
@@ -163,7 +167,29 @@ export class LightView implements Stage {
       this.cardHTML.set(key, html);
       el.innerHTML = html;
       if (key === 'diagram') this.drawDiagram(el, v);
+      if (key === 'board') this.drawBoardCard(el, v, ctx);
     });
+  }
+
+  private lastDrawing(v: View) {
+    for (let i = v.messages.length - 1; i >= 0; i--) if (v.messages[i].board) return v.messages[i];
+    return null;
+  }
+
+  /** The board: a thumbnail after the last drawing, who drew it, and «Open board». Nothing until someone draws. */
+  private boardCard(v: View) {
+    const m = this.lastDrawing(v);
+    if (!m || !boardOf(v.messages).length) return '';
+    return `<h3 class="lv-h" id="lv-board-h">${v.template === 'game' ? 'Map' : 'Board'}</h3>
+      <button type="button" class="lv-figure lv-board-fig" data-open-tab="tab-board"><canvas class="lv-board-c" width="480" height="270" aria-hidden="true"></canvas><span class="vh">Open the board</span></button>
+      <p class="lv-meta">${esc(m.author.name)} · ${hour(m.createdAt)} · ${goto(m.n, 'Go to drawing')}</p>`;
+  }
+
+  private drawBoardCard(el: HTMLElement, v: View, ctx: Context) {
+    const c = el.querySelector<HTMLCanvasElement>('.lv-board-c');
+    if (!c || !ctx.board) return;
+    const paint = () => drawBoard(c.getContext('2d')!, { x: 0, y: 0, w: c.width, h: c.height }, boardOf(v.messages), ctx.board!, { then: paint });
+    paint();
   }
 
   /** Work: open tasks and decisions, newest first; the Summary tab has all of them. */

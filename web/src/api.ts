@@ -1,5 +1,5 @@
 // Client for the real API (docs/api.md): the room's HTTP routes and its WebSocket.
-import { RoomError, type Attachment, type Seats, type Scene, type Template, type MarkKind, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind, type Reaction } from './data';
+import { RoomError, type Attachment, type Seats, type Scene, type Template, type MarkKind, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind, type Reaction, type Shape } from './data';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -88,6 +88,7 @@ export class RoomApi implements Source {
   async initiative(change: { order?: string[]; fromRolls?: true; next?: true; clear?: true }) { await post(`${this.base}api/initiative`, change); }
   async editSheet(change: Record<string, unknown>, participant?: string) { await post(`${this.base}api/sheet`, { ...change, ...(participant ? { participant } : {}) }); }
   async setGm(id: string) { await post(`${this.base}api/admin/gm`, { participant: id }); }
+  async clearBoard() { await post(`${this.base}api/admin/clear`); }
   share(role: string, mine: boolean) {
     const q = new URLSearchParams({ ...(role.trim() ? { role: role.trim() } : {}), ...(mine ? { mine: '1' } : {}) });
     return call<ShareData>(`${this.base}api/share${q.size ? `?${q}` : ''}`);
@@ -96,6 +97,7 @@ export class RoomApi implements Source {
   async openPoll(question: string, options: string[], mode: { multi?: boolean; named?: boolean } = {}) {
     await post<{ n: number; poll: number }>(`${this.base}api/polls`, { question, options, ...mode }); // the message and the poll come over the WebSocket
   }
+  async draw(change: { shapes?: Shape[]; erase?: number[]; clear?: true; bg?: string | number }) { await post(`${this.base}api/board`, change); } // comes back as a `message` event
   vote(id: number, option: number | number[]) { return post<PollResult>(`${this.base}api/polls/${id}/vote`, { option }); }
   async react(n: number, emoji: Reaction, on: boolean) { await post(`${this.base}api/reactions/${n}`, { emoji, ...(on ? {} : { off: true }) }); } // comes back as a `reaction` event
   closePoll(id: number) { return post<PollResult>(`${this.base}api/polls/${id}/close`); }
