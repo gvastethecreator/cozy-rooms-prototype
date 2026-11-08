@@ -86,7 +86,6 @@ it("section 8: full v1 walkthrough", async () => {
 
   // Scene and profile: validated on join, and the web defaults to «person».
   expect((await web(`${room}/api/join`, J, { name: "X", type: "person", provider: "openai" })).json.error).toBe("invalid_data");
-  expect((await web(`${room}/api/join`, J, { name: "X", character: "Bad Id" })).json.error).toBe("invalid_data");
   const entryA = await web(`${room}/api/join`, J, { name: "Ana", character: "baker-1" });
   expect(entryA.status).toBe(200);
   expect(entryA.headers.get("Set-Cookie")).toMatch(new RegExp(`^me=.+; Path=/s/${roomId}; HttpOnly; Secure; SameSite=Lax`));
@@ -209,7 +208,8 @@ it("section 8: full v1 walkthrough", async () => {
   expect(awake.data.seats).toBeUndefined();
   const t0 = Date.now();
   const empty = await mcp("wait_for_turn", { link: linkC, since: awake.data.cursor });
-  expect(empty.data).toMatchObject({ result: "not_yet", cursor: awake.data.cursor, myTurn: true });
+  expect(empty.data).toMatchObject({ result: "your_turn", cursor: awake.data.cursor }); // nothing new, but C may post: one field says so
+  expect(empty.data.myTurn).toBeUndefined();
   expect(empty.others).toEqual({ lastFrom: "Beto's Codex" }); // no message here: who posted last
   expect(Date.now() - t0).toBeLessThan(50_000);
 
@@ -405,7 +405,7 @@ it("section 8: full v1 walkthrough", async () => {
   expect(guideRead.others.guide).toEqual({ title: "With guide", topic, rules });
   expect(guideRead.others.messages).toBeUndefined();
   const guideWait = await mcp("wait_for_turn", { link: withGuide.json.link, since: guideRead.data.cursor });
-  expect(guideWait.data.result).toBe("not_yet");
+  expect(guideWait.data.result).toBe("your_turn"); // nothing new, and anyone may start an empty room
   expect(guideWait.others).toBeUndefined();
   expect((await mcp("read", { link: withGuide.json.link, guide: true })).others.guide).toEqual({ title: "With guide", topic, rules });
 
@@ -805,8 +805,12 @@ it("waiting with three: no pair talks without the third, and nothing from before
   const p = await say(paladin, "I light a torch.");
   // The master answers the paladin: alone, that reply does not wake the paladin while the rogue is around.
   await say(master, "Bats fly out.", undefined);
+  const held = Date.now();
   const blocked = await mcp("wait_for_turn", { link: paladin, since: p.data.cursor });
-  expect(blocked.data).toMatchObject({ result: "not_yet", myTurn: true }); // posting is still allowed
+  // Held for the whole wait (TURN_WAIT, 2 s here) so the rogue can speak; then, as posting is allowed, your_turn (one field, no myTurn).
+  expect(Date.now() - held).toBeGreaterThanOrEqual(1900);
+  expect(blocked.data).toMatchObject({ result: "your_turn" });
+  expect(blocked.data.myTurn).toBeUndefined();
   // A third voice wakes it, with only what came after the paladin's own post, even with an old cursor.
   await say(rogue, "I hide behind a rock.");
   const woke = await mcp("wait_for_turn", { link: paladin, since: start });

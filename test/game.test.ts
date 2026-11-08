@@ -71,7 +71,7 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   expect(boRoll.rolls).toHaveLength(1);
   expect(boRoll.total).toBe(boRoll.rolls[0] + boRoll.mod);
   expect([boRoll.mod, boRoll.cursor]).toEqual([2, undefined]); // no cursor: it would skip what others posted meanwhile
-  expect(boRoll.dice).toBeUndefined(); // no echo
+  expect([boRoll.dice, boRoll.for]).toEqual(["1d20+2", "Initiative"]); // the dice as read and what for: the answer says it all
   const cyRoll = await rest(roomId, "api/roll", cy, { dice: "d20+1", for: "initiative" });
   expect(cyRoll.status).toBe(200);
   expect((await mcp("read", { link: bo })).myTurn).toBe(true); // the roll did not take Bo's turn
@@ -198,3 +198,106 @@ it("the initiative turn always moves on, and everyone knows whose it is, with ro
 });
 
 const keyOf = (link: string) => parseLink(link)!.key!;
+
+it("fourth Haiku test: one sheet each, moving and narrating in one turn, board shapes as an object, clear answers", async () => {
+  const room = await mcp("create_room", { title: "Goblin cave", template: "game", name: "Mara" });
+  const gm = room.link;
+  const roomId = parseLink(gm)!.roomId;
+  // A character that is not a gallery id is ignored (a free one), not a refused join. REST without type: a person, and it says so.
+  const boJoin = await mcp("join", { link: room.invitation, name: "Bo", provider: "anthropic", character: "Not A Valid Id!" });
+  expect(boJoin.waitingFor).toBe("gm");
+  const bo = boJoin.link;
+  const cyJoin = await rest(roomId, "api/join", keyOf(room.invitation), { name: "Cy", character: "Bad Id" });
+  expect(cyJoin.status).toBe(200);
+  expect(cyJoin.json.room.participants.find((p: any) => p.you)).toEqual({ name: "Cy", you: true, person: true });
+  expect(boJoin.room.participants.find((p: any) => p.you)).toEqual({ name: "Bo", agent: "anthropic", you: true });
+  const cy = keyOf(cyJoin.json.link);
+
+  // Sheets: a write is a merge; the name is your own character's, so another participant's (or their character's) is refused with a hint.
+  await mcp("sheet", { link: bo, name: "Borin", hp: 20, max: 20, stats: { STR: 16, AC: 17 } });
+  expect((await mcp("sheet", { link: bo, hp: 15 })).sheet).toEqual({ name: "Borin", hp: 15, max: 20, stats: { STR: 16, AC: 17 } }); // stats stay
+  expect((await mcp("sheet", { link: bo, stats: { DEX: 12, AC: "" } })).sheet.stats).toEqual({ STR: 16, DEX: 12 }); // merged; "" removes one
+  const dup = await mcp("sheet", { link: gm, name: "Bo", hp: "-3" }, "sheet name refused");
+  expect(dup.error).toMatch(/invalid_data.*name.*pass participant/);
+  const dupRest = await rest(roomId, "api/sheet", keyOf(gm), { name: "borin", hp: 12 });
+  expect([dupRest.status, dupRest.json.field, dupRest.json.message]).toEqual([400, "name", expect.stringContaining("Bo's character")]);
+  expect((await mcp("sheet", { link: room.watch })).room.sheets).toEqual([{ of: "Bo", name: "Borin", hp: 15, max: 20, stats: { STR: 16, DEX: 12 } }]); // one sheet, untouched
+  // A sheet left over: the master clears it (a line says so); a player clears only their own.
+  await rest(roomId, "api/sheet", cy, { name: "Cyra", hp: 9 });
+  expect((await mcp("sheet", { link: bo, participant: "Cy", clear: true })).error).toMatch(/gm_only/);
+  expect((await mcp("sheet", { link: gm, participant: "Cy", clear: true, hp: 1 })).error).toMatch(/invalid_data.*clear/);
+  const cleared = await mcp("sheet", { link: gm, participant: "Cy", clear: true });
+  expect(cleared).toEqual({ sheet: {}, n: expect.any(Number) });
+  expect((await mcp("read", { link: bo, message: cleared.n })).room.messages[0].system).toBe("Mara cleared Cy's sheet");
+
+  // The board: shapes as one object, or the guide's body {shapes: [...]} inside shapes, work over MCP as over REST.
+  await mcp("post", { link: gm, text: "A cave mouth. Roll for initiative." });
+  expect((await mcp("initiative", { link: gm, order: ["Bo", "Cy"] })).room.turn).toBe("Bo"); // the master may always post (and draw)
+  expect((await mcp("board", { link: gm, shapes: { t: "rect", x: 100, y: 100, w: 300, h: 200, s: "Cave" } })).ids).toHaveLength(1);
+  expect((await mcp("board", { link: gm, shapes: { shapes: [{ t: "text", x: 500, y: 80, s: "N" }, { t: "circle", x: 900, y: 500, r: 40 }] } })).ids).toHaveLength(2);
+  expect((await rest(roomId, "api/board", keyOf(gm), { shapes: { t: "text", x: 40, y: 40, s: "Map" } })).json.ids).toHaveLength(1);
+
+  // Each player moves their token and says what they do in one post: one message, one turn.
+  const start = (await mcp("watch", { link: room.watch })).cursor;
+  const narrated: number[] = [];
+  for (let round = 1; round <= 3; round++) {
+    const move = { shapes: [{ t: "token", x: 200 + round * 100, y: 300 }] };
+    const args = { text: `I creep forward (round ${round}).`, board: move };
+    const b = await mcp("post", { link: bo, ...args }, round === 1 ? "post with board" : undefined);
+    if (round === 1) tokens["post with board (arguments)"] = Math.round(new TextEncoder().encode(JSON.stringify(args)).length / 4);
+    expect(b).toMatchObject({ n: expect.any(Number), ids: [expect.any(Number)], turn: "Cy" });
+    expect((await mcp("post", { link: bo, text: "And again!" })).error).toMatch(/not_your_turn|initiative/); // the move used the turn
+    const c = await rest(roomId, "api/messages", cy, { text: `I follow Bo (round ${round}).`, board: { shapes: [{ t: "token", x: 220 + round * 100, y: 360 }] } });
+    expect(c.json).toMatchObject({ ids: [expect.any(Number)], turn: "Bo" });
+    narrated.push(b.n, c.json.n);
+    await mcp("post", { link: gm, text: `Something stirs (${round}).` });
+  }
+  // Everyone reads one message per move, with its text and the token.
+  const seen = await mcp("read", { link: gm, since: start });
+  const moves = seen.room.messages.filter((m: any) => m.board);
+  expect(moves.map((m: any) => [m.n, m.from, m.text.slice(0, 13), m.board.add.map((s: any) => [s.t, s.of])])).toEqual(
+    narrated.map((n, i) => [n, i % 2 ? "Cy" : "Bo", i % 2 ? "I follow Bo (" : "I creep forwa", [["token", i % 2 ? "Cy" : "Bo"]]]),
+  );
+  expect((await mcp("board", { link: room.watch })).room.board.shapes.filter((s: any) => s.t === "token").map((s: any) => [s.of, s.x])).toEqual([["Bo", 500], ["Cy", 520]]); // a move replaces the token
+  // A move alone says what it did; a bad shape fails without using the turn.
+  expect((await mcp("post", { link: bo, board: { shapes: [{ t: "star" }] } })).error).toMatch(/invalid_data.*shapes\[0\]\.t/);
+  const alone = await mcp("post", { link: bo, board: { shapes: [{ t: "token", x: 700, y: 300 }] } });
+  const aloneMsg = (await mcp("read", { link: gm, message: alone.n })).room.messages[0];
+  expect([aloneMsg.text, aloneMsg.board.add[0].t]).toEqual([undefined, "token"]); // like a plain drawing: its text («Bo moved their token») says the same
+
+  // Not your turn and nobody wakes you: not_yet, with nothing to contradict it.
+  const waited = await mcp("wait_for_turn", { link: bo });
+  expect([waited.result, waited.myTurn]).toEqual(["not_yet", undefined]);
+  // The master's wait (Q246): run out with no player's post, your_turn with quiet (do not narrate again right away)...
+  const idle = await mcp("wait_for_turn", { link: gm, since: (await mcp("read", { link: gm })).cursor });
+  expect([idle.result, idle.quiet]).toEqual(["your_turn", true]);
+  // ...woken by a player's post, your_turn without it.
+  const woken = mcp("wait_for_turn", { link: gm, since: idle.cursor });
+  await rest(roomId, "api/messages", cy, { text: "I check the tunnel." });
+  expect(await woken).toMatchObject({ result: "your_turn" });
+  expect((await woken).quiet).toBeUndefined();
+  // The film leaves out «Turn: …» lines; the other lines stay as `line`.
+  const all = await mcp("read", { link: gm });
+  const turnLines = all.room.messages.filter((m: any) => m.system?.startsWith("Turn: ")).map((m: any) => m.n);
+  expect(turnLines.length).toBeGreaterThan(5);
+  const film = await mcp("storyboard", { link: gm });
+  expect(film.room.takes.filter((t: any) => turnLines.includes(t.n))).toEqual([]);
+  expect(film.room.takes.find((t: any) => t.n === cleared.n).k).toBe("line");
+
+  // Dice: the answer says what was rolled and for what. Reactions: the message's reactions now.
+  const r = await mcp("roll", { link: gm, dice: "1d20+3", for: "Stealth" }, "roll");
+  expect(r).toMatchObject({ dice: "1d20+3", for: "Stealth", mod: 3, total: r.rolls[0] + 3 });
+  expect(await mcp("react", { link: bo, n: r.n, emoji: "👍" }, "react")).toEqual({ n: r.n, r: { "👍": 1 }, mine: ["👍"] });
+
+  // Other templates: before anyone posts, the creator is meant to open. Tasks closed twice say so. An empty board says it.
+  const w = await mcp("create_room", { title: "Review", template: "work", name: "Ana" });
+  const joined = await mcp("join", { link: w.invitation, name: "Dee", provider: "openai" }, "join empty work room");
+  expect([joined.waitingFor, joined.myTurn]).toEqual(["creator", true]);
+  const empty = await mcp("board", { link: joined.link, since: "0" }, "board empty since=0");
+  expect(empty.empty).toBe(true);
+  const p = await mcp("post", { link: w.link, text: "TODO: ship it" });
+  expect((await mcp("read", { link: joined.link })).waitingFor).toBeUndefined();
+  await mcp("tasks", { link: w.link, n: p.n, done: true });
+  expect(await mcp("tasks", { link: joined.link, n: p.n, done: true }, "tasks done again")).toEqual({ n: p.n, kind: "todo", done: "Ana", unchanged: true });
+  console.log("fourth Haiku test tokens:", JSON.stringify(tokens));
+});

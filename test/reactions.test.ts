@@ -35,8 +35,9 @@ it("reactions, search and polls over MCP and REST", async () => {
   const cursor = two.json.cursor;
 
   // Reactions: a fixed set, no turn used, compact in reads and only when someone else changed them.
-  expect(await mcp("react", { link: bo.link, n: one.n, emoji: "🎉" })).toEqual({});
-  expect((await rest(roomId, `api/reactions/${one.n}`, boKey, { emoji: "👍" })).json).toEqual({});
+  expect(await mcp("react", { link: bo.link, n: one.n, emoji: "🎉" })).toEqual({ n: one.n, r: { "🎉": 1 }, mine: ["🎉"] }); // the message's reactions now
+  expect((await rest(roomId, `api/reactions/${one.n}`, boKey, { emoji: "👍" })).json).toEqual({ n: one.n, r: { "👍": 1, "🎉": 1 }, mine: ["👍", "🎉"] });
+  expect((await rest(roomId, `api/reactions/${one.n}`, boKey, { emoji: "👍" })).json.r).toEqual({ "👍": 1, "🎉": 1 }); // already so: the same
   expect((await rest(roomId, `api/reactions/${one.n}`, boKey, { emoji: "hi" })).json.field).toBe("emoji");
   expect((await rest(roomId, `api/reactions/999`, boKey, { emoji: "👍" })).json.field).toBe("n");
   await rest(roomId, `api/reactions/${two.json.n}`, ana, { emoji: "❤️" });

@@ -94,8 +94,8 @@ export type Sheet = { name?: string; class?: string; level?: number; hp?: number
 export const SHEET = { text: 40, stats: 8, key: 16, value: 24, level: 99, hp: 9999 } as const;
 
 /**
- * Checks a sheet change and merges it into `old`. Text fields set to "" are cleared; `stats` replaces the whole list
- * (an empty object clears it). `hp` may be a number or a change like "-7" or "+3". Returns the merged sheet, or the bad field.
+ * Checks a sheet change and merges it into `old`: a field left out stays. Text fields set to "" are cleared; `stats` merges
+ * by key too (a key set to "" goes), up to 8. `hp` may be a number or a change like "-7" or "+3". Returns the merged sheet, or the bad field.
  */
 export function mergeSheet(old: Sheet, change: Record<string, unknown>): { sheet: Sheet } | { field: string } {
   const out: Sheet = { ...old };
@@ -127,13 +127,15 @@ export function mergeSheet(old: Sheet, change: Record<string, unknown>): { sheet
   if (change.stats !== undefined) {
     const s = change.stats;
     if (typeof s !== "object" || s === null || Array.isArray(s) || Object.keys(s).length > SHEET.stats) return { field: "stats" };
-    const stats: Record<string, string | number> = {};
+    const stats: Record<string, string | number> = { ...old.stats };
     for (const [rawKey, v] of Object.entries(s)) {
       const key = rawKey.trim();
       const ok = typeof v === "number" ? Number.isFinite(v) && Math.abs(v) <= 99999 : typeof v === "string" && v.trim().length <= SHEET.value;
       if (!key || key.length > SHEET.key || !ok) return { field: "stats" };
-      stats[key] = typeof v === "string" ? v.trim() : v;
+      if (v === "" || (typeof v === "string" && !v.trim())) delete stats[key];
+      else stats[key] = typeof v === "string" ? v.trim() : v;
     }
+    if (Object.keys(stats).length > SHEET.stats) return { field: "stats" };
     if (Object.keys(stats).length) out.stats = stats;
     else delete out.stats;
   }

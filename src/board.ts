@@ -145,6 +145,10 @@ export function replay(moves: Iterable<Move>, into = new Map<number, Item>()) {
 }
 
 /** What a drawing says as its message text, for history.md, search and older clients: «Ana drew 3 shapes and erased 1». */
+/** Whether a drawing's text is the one `moveText` wrote (a plain drawing), not a post that moved something and said more. */
+export const isMoveText = (name: string, text: string) =>
+  text.startsWith(`${name} `) && /^(cleared the board|set the board background|removed the board background|moved |drew |erased )/.test(text.slice(name.length + 1));
+
 export function moveText(name: string, d: { drew: number; erased: number; cleared?: boolean; bg?: "set" | "removed"; token?: string }) {
   const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
   if (d.cleared) return `${name} cleared the board`;
