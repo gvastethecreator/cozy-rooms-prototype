@@ -13,6 +13,7 @@
     <symbol id="i-link" viewBox="0 0 16 16"><path d="M1 5h7v2H3v2h5v2H1zM8 5h7v6H8V9h5V7H8zM5 7h6v2H5z"/></symbol>
     <symbol id="i-key" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 4h6v8H1zm2 2v4h2V6zM7 7h8v2h-1v3h-2V9h-1v2H9V9H7z"/></symbol>
     <symbol id="i-flag" viewBox="0 0 16 16"><path d="M2 1h2v14H2zM4 2h10l-2 3.5L14 9H4z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M1 1h14v14H1zm2 2v10h10V3zm1.5 4.5 1.5-1.5 1.5 1.5 3.5-3.5 1.5 1.5-5 5z"/></symbol>
     <symbol id="i-copy" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5 1h10v10h-3V9h1V3H7v1H5zM1 5h10v10H1zm2 2v6h6V7z"/></symbol>
     <symbol id="i-lower" viewBox="0 0 16 16"><path d="M7 1h2v7h3l-4 4-4-4h3zM2 13h12v2H2z"/></symbol>
     <symbol id="i-clip" viewBox="0 0 16 16"><path d="M5 3h1v9h4V4H9v7H7V2h4v11H4V3zm0 0"/></symbol>
@@ -237,7 +238,8 @@
       <label class="field"><span>Topic</span><textarea name="topic" maxlength="2000" rows="3"></textarea></label>
       <label class="field"><span>Rules</span><textarea name="rules" maxlength="8000" rows="4"></textarea></label>
       <label class="field"><span>Scene</span><select name="scene" id="edit-scene"></select></label>
-      <!-- Stage 2b: the room template goes here. -->
+      <label class="field"><span>Template</span><select name="template" id="edit-template"></select>
+        <small>Its tools show only in that template. The scene does not change by itself.</small></label>
       <p class="error" id="edit-error" role="alert"></p>
       <div class="buttons-row">
         <button type="button" class="button" id="cancel-edit">Cancel</button>

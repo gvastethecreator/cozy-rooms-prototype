@@ -27,6 +27,8 @@
 [data-scene="library"] { --tint: #3b2b20; --accent: #ffcd75; --accent-2: #ef7d57; }
 [data-scene="greenhouse"] { --tint: #257179; --accent: #38b764; --accent-2: #a7f070; --spotlight: #a7f070; }
 [data-scene="arcade"] { --tint: #5d275d; --accent: #a7f070; --accent-2: #73eff7; --spotlight: #73eff7; }
+[data-scene="meeting-room"] { --tint: #4a3020; --accent: #d9a441; --accent-2: #8fb8e8; --spotlight: #ffd9a8; }
+[data-scene="tavern"] { --tint: #3a1e12; --accent: #ffb050; --accent-2: #c9584f; --spotlight: #ffb860; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -406,9 +408,9 @@ dialog .button.danger { background: var(--danger); color: var(--over-light); bor
   .plate { pointer-events: auto; cursor: pointer; padding-inline: 3px; gap: 3px; }
   .plate .name { font-size: 0; }
   .plate .name::before { content: attr(data-short); font-size: var(--t-xs); }
-  .plate.open { z-index: 3; }
-  .plate.open .name { font-size: var(--t-xs); }
-  .plate.open .name::before { content: none; }
+  .plate.open, .plate.shown { z-index: 3; }
+  .plate:is(.open, .shown) .name { font-size: var(--t-xs); }
+  .plate:is(.open, .shown) .name::before { content: none; }
   /* Phone subtitle: low and two lines, so the room stays visible. */
   .balloon[data-loose] { max-width: 94%; padding: 4px 8px 4px 4px; font-size: var(--t-xs); line-height: 1.35; }
   .balloon[data-loose] .portrait { width: 32px; height: 32px; }
@@ -800,3 +802,109 @@ mark.mention.me { color: var(--over-light); background: var(--last); }
 .mention-list li[aria-selected="true"] { background: var(--sup-3); color: var(--spotlight); }
 /* Four tabs fit a 390 px phone: tighter tab padding on narrow screens. */
 @media (max-width: 440px) { .tabs { padding: 0 4px; gap: 0; } .tabs [role="tab"] { padding-inline: 5px; gap: 4px; } }
+
+/* ---------------------------------------------------------------- game rooms: dice, initiative and sheets */
+.roll { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; margin: 6px 14px; padding: 8px 12px; background: var(--sup-2); border: 2px solid var(--strong-edge); box-shadow: var(--shadow); }
+.roll > .ic { width: 22px; height: 22px; fill: var(--accent-2); grid-row: span 2; }
+.roll.mine { border-color: var(--accent); }
+.roll-who { font-size: var(--t-sm); color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.roll-who b { color: var(--text); }
+.roll-who code { font: 700 var(--t-sm)/1 var(--mono); color: var(--text); }
+.roll-dice { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; grid-column: 2; }
+.roll-dice .die { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 4px; font: 700 var(--t-sm)/1 var(--mono); background: var(--sup-3); border: 1px solid var(--strong-edge); }
+.roll-dice .die.dropped { color: var(--text-2); text-decoration: line-through; opacity: .7; }
+.roll-dice .mod { font: 700 var(--t-sm)/1 var(--mono); color: var(--text-2); }
+.roll-total { grid-column: 3; grid-row: 1 / span 2; font: 700 var(--t-xl)/1 var(--mono); color: var(--accent-2); min-width: 2ch; text-align: right; }
+.roll > .chip { grid-column: 2; justify-self: start; }
+.roll.crit { border-color: var(--ok); } .roll.crit .roll-total { color: var(--ok); }
+.roll.fumble { border-color: var(--danger); } .roll.fumble .roll-total { color: var(--danger); }
+.dice-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+#dice-form .field, #sheet-form .field, #hp-form .field { margin-bottom: 12px; }
+.sheet-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0 10px; }
+.order-fields { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.order-fields li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.game-panel { padding: 10px 0 12px; border-bottom: 1px solid var(--edge); display: grid; gap: 8px; }
+.game-panel h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-md); }
+.game-panel h2 .ic { fill: var(--accent-2); }
+.game-panel p { margin: 0; font-size: var(--t-sm); color: var(--text-2); }
+.game-panel .gm-line b { color: var(--text); }
+.game-panel .order { margin: 0; padding-left: 22px; font-size: var(--t-sm); }
+.game-panel .order li.now { color: var(--spotlight); font-weight: 700; }
+.plates-toggle { display: flex; align-items: center; gap: 6px; font-size: var(--t-sm); color: var(--text-2); }
+.chip.gm { border-color: var(--accent-2); color: var(--text); }
+.sheet-part { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: var(--t-xs); color: var(--text-2); }
+.hp-line { display: inline-flex; align-items: center; gap: 6px; }
+.hp { display: inline-block; width: 48px; height: 6px; background: #0b0c14; border: 1px solid var(--strong-edge); vertical-align: middle; }
+.hp i { display: block; height: 100%; background: var(--ok); }
+/* Over the character: the sheet line on top of the name, so the plate grows upward, away from the face and the bubble. */
+.plate.with-sheet { flex-wrap: wrap; max-width: 168px; justify-content: center; row-gap: 0; }
+.sheet-plate { flex-basis: 100%; display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 400; font-size: 11px; line-height: 14px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.sheet-plate:empty { display: none; }
+.sheet-plate .gm { color: var(--accent-2); font-size: 10px; }
+.sheet-plate .hp { width: 36px; height: 5px; flex: none; }
+.float { position: absolute; left: 50%; bottom: 100%; translate: -50% 0; pointer-events: none; animation: float-up 2.6s ease-out forwards; }
+.float.still { animation: float-still 2.6s step-end forwards; }
+.float-roll { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font: 700 var(--t-lg)/1.2 var(--mono); background: var(--balloon); color: var(--over-balloon); border: 2px solid var(--over-light); box-shadow: 0 2px 0 #0008; }
+.float-roll .ic { width: 16px; height: 16px; fill: currentColor; }
+.float-roll.crit { background: var(--ok); } .float-roll.fumble { background: var(--danger); }
+@keyframes float-up { 0% { opacity: 0; transform: translateY(8px) scale(.6); } 12% { opacity: 1; transform: translateY(-6px) scale(1.15); } 22% { transform: translateY(-10px) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-34px); } }
+@keyframes float-still { 100% { opacity: 0; } }
+/* Phones: only the hp bar until the plate opens. */
+@media (max-width: 700px) { .plate.with-sheet:not(.open) .sheet-plate { font-size: 0; } .plate.with-sheet:not(.open) .sheet-plate .gm { display: none; } }
+
+/* Templates: the three cards when creating a room (a radio group). */
+.templates { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.templates > legend { font-weight: 700; font-size: var(--t-sm); padding: 0; margin-bottom: 6px; }
+.tpl-card { position: relative; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; padding: 9px 12px 10px; background: var(--sup-2); border: 2px solid var(--edge); cursor: pointer; }
+.tpl-card:hover { background: var(--sup-3); }
+.tpl-card:has(input:checked) { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.tpl-card:has(input:focus-visible) { outline: 2px solid var(--spotlight); outline-offset: 2px; }
+.tpl-card input { position: absolute; opacity: 0; pointer-events: none; }
+.tpl-name { font-weight: 700; font-size: var(--t-md); }
+.tpl-purpose { font-size: var(--t-sm); color: var(--text); }
+.tpl-brings { grid-column: 1 / -1; margin-top: 2px; font-size: var(--t-xs); color: var(--text-2); }
+
+/* Work: a message's mark (decision or task) and the list in the Summary tab. */
+.mark-slot:empty { display: none; }
+.mark-slot { margin: 2px 0 4px; }
+.mark-chip { display: inline-flex; align-items: center; gap: 5px; background: none; color: var(--text); }
+.mark-chip .ic { width: 12px; height: 12px; }
+.mark-chip.decision { border-color: var(--accent-2); color: var(--accent-2); }
+.mark-chip.todo { border-color: var(--listen); }
+button.mark-chip { cursor: pointer; min-height: 24px; }
+button.mark-chip:hover { background: var(--sup-3); }
+.mark-chip.done, .mk.done p:first-child { color: var(--text-2); }
+.mark-chip .box, .mk-check .box { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid currentColor; font: 700 11px/1 var(--mono); }
+.msg.flash { outline: 2px solid var(--spotlight); outline-offset: 2px; transition: outline-color .3s; }
+.sum-marks { padding: 10px 0; border-bottom: 2px solid var(--edge); }
+.sum-marks code { font: var(--t-xs) var(--mono); background: var(--code); padding: 0 3px; }
+.sum-marks .sum-empty .ic { width: 12px; height: 12px; vertical-align: -1px; }
+.mk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mk { display: grid; grid-template-columns: 28px 1fr; align-items: start; gap: 6px; padding: 6px 8px; background: var(--sup-2); border-left: 3px solid var(--edge); }
+.mk.decision { border-left-color: var(--accent-2); }
+.mk.todo { border-left-color: var(--listen); }
+.mk > .ic { width: 16px; height: 16px; margin: 3px auto 0; color: var(--accent-2); }
+.mk p { margin: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
+.mk .mk-meta { margin-top: 2px; font-size: var(--t-xs); color: var(--text-2); }
+.mk-check { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; background: none; border: 0; color: var(--listen); }
+button.mk-check { cursor: pointer; }
+button.mk-check:hover { background: var(--sup-3); }
+.mk-check .box { width: 16px; height: 16px; }
+
+/* Code: colors (highlight.ts), long blocks folded, and Mermaid diagrams drawn as images (diagram.ts). */
+.tk-c { color: var(--text-2); font-style: italic; }
+.tk-s { color: #a7f070; }
+.tk-n { color: #ffcd75; }
+.tk-k { color: #ef7d57; }
+.tk-t { color: #41a6f6; }
+.tk-a { color: #73eff7; }
+.code-fold { position: relative; }
+.code-fold[data-folded] pre { max-height: 16rem; overflow: hidden; mask-image: linear-gradient(#000 65%, transparent); }
+.code-fold .show-all { margin: 0 0 6px; }
+.mmd { margin: 6px 0; padding: 10px; background: var(--code); border: 2px solid var(--edge); }
+.mmd img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mmd pre { margin: 0; border: 0; padding: 0; }
+.mmd-code { margin-top: 6px; font-size: var(--t-xs); color: var(--text-2); }
+.mmd-code summary { cursor: pointer; }
+.mmd-code pre { margin-top: 4px; }
+.mmd-error { margin-top: 6px; font-size: var(--t-xs); color: var(--danger); }

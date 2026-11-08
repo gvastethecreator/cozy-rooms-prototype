@@ -8,13 +8,14 @@ import { INITIAL_CRT, type CrtSettings } from './crt-settings';
 import { PALETTE_GLSL, paletteUniforms, applyPalette } from './postprocess';
 import { warm, createCharacter3D, pinOutline, Routines, type Character3D } from './characters3d';
 import { FILL } from './characters3d/builder';
-import { Director, lidWall, type ShotType } from './cinema-camera';
+import { Director, lidWall, type ShotType, type Tone } from './cinema-camera';
 import { moment } from './rooms/common';
 import { localHour } from './rooms/hour';
 import { AttachmentScreen, type Shown } from './attachment-screen';
 
 export type Mark = 'last' | 'listening' | 'away' | null;
-export type Figure = { id: string; name: string; agent: string | null; sheet: Sheet; mark: Mark; status: Status; me: boolean };
+/** `game`: in Game rooms, the sheet line over the plate (name, class and level, an hp bar) and the GM badge. */
+export type Figure = { id: string; name: string; agent: string | null; sheet: Sheet; mark: Mark; status: Status; me: boolean; game?: { line: string; hp?: number; max?: number; gm?: boolean } };
 /** `board`: the last attachment, for the room's display (see `attachment-screen.ts`). */
 export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string } | null; ended: boolean; board?: Shown | null };
 export interface Stage { update(e: SceneStatus): void; destroy(): void }
@@ -67,8 +68,11 @@ void main() {
   gl_FragColor = vec4(reducePalette(col, gl_FragCoord.xy), 1.0);
 }`;
 
-/** `short`: what the plate shows on a phone. `width` and `height`: plate size (0 = measure). `run`: how far it rises to avoid another one. */
-type Character = { figure: Figure; place: Place | null; plate: HTMLElement; model: Character3D | null; short: string; width: number; height: number; open: boolean; run: number };
+/**
+ * `short`: what the plate shows on a phone. `width` and `height`: plate size (0 = measure). `run`: how far it rises to avoid another one.
+ * `head`: where the head is on screen (overlay px), for a tap. `shown`: on a phone, until when (ms) a tap keeps this plate visible.
+ */
+type Character = { figure: Figure; place: Place | null; plate: HTMLElement; model: Character3D | null; short: string; width: number; height: number; open: boolean; run: number; head: [number, number] | null; shown: number };
 
 // One renderer per canvas: on dispose() three.js does not free its 4 empty textures, 3 working framebuffers
 // or the shadow program variants, and the canvas context stays alive when the scene is rebuilt.
@@ -129,6 +133,8 @@ export class Scene3D implements Stage {
   /** Camera for the cinematic and free views. */
   private persp = new THREE.PerspectiveCamera(40, 1, 0.1, 40);
   private director = new Director();
+  /** The cinematic camera's tone: the room template (Work holds shots longer, Game is more dramatic). */
+  set tone(t: Tone) { this.director.tone = t; }
   /** Free view: orbit around `look`. */
   private free = { az: Math.PI / 4, el: THREE.MathUtils.degToRad(31), dist: 12.5, look: lookFree(Math.PI / 4) };
   /** Free view distance on entry (100 %): the one that frames the whole room in the canvas (see `measure`). */
@@ -305,6 +311,19 @@ export class Scene3D implements Stage {
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
       this.zoomIn(Math.exp(-THREE.MathUtils.clamp(e.deltaY * unit, -500, 500) * 0.0014), { x: e.clientX, y: e.clientY });
     }, { passive: false, signal });
+    // Phone: only some plates show (see `locateLayer`); a tap on a character shows its plate, with the full name, for a few seconds.
+    canvas.addEventListener('click', e => {
+      if (!PHONE.matches) return;
+      const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      let best: Character | null = null, near = Infinity;
+      for (const p of this.characters.values()) {
+        if (!p.head) continue;
+        // From just over the head to about a seated body below it.
+        const dx = Math.abs(x - p.head[0]), dy = y - p.head[1], d = dx + Math.abs(dy - 18);
+        if (dx < 26 && dy > -12 && dy < 60 && d < near) { best = p; near = d; }
+      }
+      if (best) best.shown = performance.now() + SHOWN_MS;
+    }, { signal });
     canvas.addEventListener('contextmenu', e => { if (this.mode === 'free') e.preventDefault(); }, { signal });
     canvas.addEventListener('pointerdown', e => {
       // Free: the left button orbits and the right one (or Shift) pans. Isometric: dragging pans.
@@ -392,7 +411,7 @@ export class Scene3D implements Stage {
       }
       p.figure = f;
       p.short = brief[i];
-      p.place = this.placeFor(i);
+      p.place = this.placeFor(i, e.figures);
       p.model?.sit(p.place);
       this.paintPlate(p);
     });
@@ -458,9 +477,12 @@ export class Scene3D implements Stage {
     });
   }
 
-  private placeFor(i: number): Place | null {
-    const s = this.room!;
-    return s.seats[i] ?? null;
+  /** Seat of figure `i`. A room with a head seat (the tavern's master chair) gives it to the game master; the rest keep their order. */
+  private placeFor(i: number, figures: Figure[]): Place | null {
+    const s = this.room!, gm = s.head ? figures.findIndex(f => f.game?.gm) : -1;
+    if (gm < 0) return s.seats[i] ?? null;
+    if (i === gm) return s.head!;
+    return s.seats.filter(l => l !== s.head)[i < gm ? i : i - 1] ?? null;
   }
 
   private putRoom(scene: Scene) {
@@ -482,7 +504,7 @@ export class Scene3D implements Stage {
     plate.className = 'plate no-body';
     this.layer.append(plate);
     const seed = [...f.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
-    const p: Character = { figure: f, place: null, plate, model: null, short: '', width: 0, height: 0, open: false, run: 0 };
+    const p: Character = { figure: f, place: null, plate, model: null, short: '', width: 0, height: 0, open: false, run: 0, head: null, shown: 0 };
     createCharacter3D(f.sheet.id, seed).then(m => {
       if (this.destroyed || this.characters.get(f.id) !== p) { m.release(); return; }
       p.model = m;
@@ -498,7 +520,7 @@ export class Scene3D implements Stage {
   }
 
   private paintPlate(p: Character) {
-    const f = p.figure, key = `${f.name}|${p.short}|${f.mark}|${f.agent}|${f.me}`;
+    const f = p.figure, key = `${f.name}|${p.short}|${f.mark}|${f.agent}|${f.me}|${JSON.stringify(f.game ?? '')}`;
     if (p.plate.dataset.key === key) return;
     p.plate.dataset.key = key;
     p.width = 0;
@@ -514,6 +536,29 @@ export class Scene3D implements Stage {
     n.dataset.short = p.short;
     p.plate.append(n);
     if (f.mark) p.plate.insertAdjacentHTML('beforeend', `<svg class="ic" aria-hidden="true"><use href="#i-${f.mark}"/></svg>`);
+    // Game rooms: a small sheet line above the name (the plate grows upward, away from the face and the bubble).
+    const g = f.game;
+    p.plate.classList.toggle('with-sheet', !!g);
+    if (g) {
+      const line = document.createElement('span');
+      line.className = 'sheet-plate';
+      line.textContent = g.line;
+      if (g.gm) line.insertAdjacentHTML('afterbegin', '<b class="gm">GM</b>');
+      if (g.max) line.insertAdjacentHTML('beforeend', `<span class="hp" title="HP ${g.hp} of ${g.max}"><i style="width:${Math.max(0, Math.min(100, Math.round((g.hp! * 100) / g.max)))}%"></i></span>`);
+      p.plate.prepend(line);
+    }
+  }
+
+  /** A short HTML burst over a character (a roll's total): it rides on their plate and removes itself. No draw call. */
+  float(id: string, html: string) {
+    const p = this.characters.get(id);
+    if (!p) return;
+    const el = document.createElement('span');
+    el.className = `float${this.movement() ? '' : ' still'}`;
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = html;
+    p.plate.append(el);
+    setTimeout(() => el.remove(), 2600);
   }
 
   private measure() {
@@ -718,6 +763,8 @@ export class Scene3D implements Stage {
     this.balloon.hidden = true;
     this.layer.classList.toggle('with-balloon', !!talk);
     const plates: { p: Character; x: number; y: number; down: number }[] = [];
+    // Phone with a full room: only the plates of who talks, who wrote last and mine; the others show on a tap (see `connectCamera`).
+    const phone = PHONE.matches, now = performance.now();
     for (const p of this.characters.values()) {
       if (!p.place) { p.plate.hidden = true; continue; }
       p.plate.classList.toggle('no-body', !p.model && !('failure' in p.plate.dataset));
@@ -725,7 +772,11 @@ export class Scene3D implements Stage {
       else q.set(0, 0.72, 0).add(p.place.pos); // still being built: over the seat
       const s = inScreen(q);
       const out = !s || s[0] < 0 || s[0] > W || s[1] < 0 || s[1] > H;
-      p.plate.hidden = out || (inShot !== null && !inShot.includes(p.model!));
+      const f = p.figure, shown = phone && now < p.shown;
+      const few = phone && !shown && !p.plate.classList.contains('open') && f.status !== 'talk' && f.id !== talk && f.mark !== 'last' && !f.me;
+      p.plate.classList.toggle('shown', shown);
+      p.head = out ? null : s;
+      p.plate.hidden = out || few || (inShot !== null && !inShot.includes(p.model!));
       p.plate.classList.toggle('quiet', p.figure.id === talk);
       if (s) plates.push({ p, x: s[0], y: s[1] - 4, down: s[1] - 4 });
       if (p.figure.id !== talk) continue;
@@ -755,7 +806,7 @@ export class Scene3D implements Stage {
     // Plates that touch (a group by the foosball table): the one higher on screen rises until it clears the other.
     const visible = plates.filter(({ p }) => !p.plate.hidden && p.figure.id !== talk && !p.plate.classList.contains('no-body')).sort((a, b) => b.y - a.y);
     for (let i = 0; i < visible.length; i++) {
-      const a = visible[i], open = a.p.plate.classList.contains('open');
+      const a = visible[i], open = a.p.plate.matches('.open, .shown');
       if (open !== a.p.open) { a.p.open = open; a.p.width = 0; }
       if (!a.p.width) { a.p.width = a.p.plate.offsetWidth; a.p.height = a.p.plate.offsetHeight; }
       const { width: wa, height: ha } = a.p;
@@ -812,6 +863,11 @@ function freeEncuadre(appearance: number) {
 }
 
 const short = (n: string) => n.length > 14 ? n.slice(0, 13) + '…' : n;
+
+/** The phone width (the same as in `style.css` and `room-view.ts`). */
+const PHONE = matchMedia('(max-width: 700px)');
+/** How long a tap on a character keeps its plate visible on a phone (ms). */
+const SHOWN_MS = 4000;
 
 /** Canvas width (px) below which the bubble always goes below, as a subtitle: on a phone it would cover half the scene. */
 const WIDTH_SUBTITULO = 560;

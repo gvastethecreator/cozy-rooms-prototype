@@ -135,18 +135,21 @@ export function livingRoom(): Room {
     const c = k.cyl(k.group, radio, radio, length, '#5c1f2b', 0, 0, 0, 10);
     c.rotation[axis === 'x' ? 'z' : 'x'] = Math.PI / 2; c.position.set(x, y, z);
   };
-  for (const side of [-1, 1]) {
+  // Two on each side, facing each other in pairs across the rug, with a lane between them: on the west one, to the fire
+  // (the backs leave no way around it).
+  const ARMCHAIRS = [-1.0, 1.0];
+  for (const side of [-1, 1]) for (const zc of ARMCHAIRS) {
     const x = side * 3.2;
-    k.box(k.group, 1.05, 0.38, 1.05, WINE, x, 0.1, 0);
-    k.box(k.group, 0.2, 0.52, 1.05, '#5c1f2b', x + side * 0.45, 0.28, 0);
-    roll(1.05, 0.1, x + side * 0.45, 0.8, 0, 'z');
+    k.box(k.group, 1.05, 0.38, 1.05, WINE, x, 0.1, zc);
+    k.box(k.group, 0.2, 0.52, 1.05, '#5c1f2b', x + side * 0.45, 0.28, zc);
+    roll(1.05, 0.1, x + side * 0.45, 0.8, zc, 'z');
     for (const z of [-0.55, 0.55]) {
-      k.box(k.group, 1.05, 0.48, 0.22, '#5c1f2b', x, 0.1, z);
-      roll(1.05, 0.11, x, 0.58, z, 'x');
+      k.box(k.group, 1.05, 0.48, 0.22, '#5c1f2b', x, 0.1, zc + z);
+      roll(1.05, 0.11, x, 0.58, zc + z, 'x');
     }
-    for (const z of [-0.45, 0.45]) for (const dx of [-0.42, 0.42]) k.box(k.group, 0.08, 0.1, 0.08, NIGHT, x + dx, 0, z);
-    k.box(k.group, 0.8, 0.12, 0.86, RED, x, 0.48, 0);
-    thin(k.box(k.group, 0.12, 0.3, 0.32, side < 0 ? MUSTARD : CREAM, x + side * 0.3, 0.6, side * 0.26, 0.2)).rotation.z = side * 0.25;
+    for (const z of [-0.45, 0.45]) for (const dx of [-0.42, 0.42]) k.box(k.group, 0.08, 0.1, 0.08, NIGHT, x + dx, 0, zc + z);
+    k.box(k.group, 0.8, 0.12, 0.86, RED, x, 0.48, zc);
+    thin(k.box(k.group, 0.12, 0.3, 0.32, (side < 0) === (zc < 0) ? MUSTARD : CREAM, x + side * 0.3, 0.6, zc + side * 0.26, 0.2)).rotation.z = side * 0.25;
   }
   // Tufted poufs to the south: a woven fabric body, piping on both edges, a domed top and sunken buttons
   // (plain ones looked like bins).
@@ -158,7 +161,8 @@ export function livingRoom(): Room {
   const poufFabric = fabric(MUSTARD, '#cf9a38'), poufLid = fabric('#e0aa40', '#e6b44e');
   const cord = k.mat('#9a6a22'), button = k.mat('#7a4e18');
   const dome = new THREE.SphereGeometry(0.4, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-  for (const x of [-2.3, 0, 2.3]) {
+  const POUFS = [-2.6, -1.3, 0, 1.3, 2.6];
+  for (const x of POUFS) {
     k.cyl(k.group, 0.4, 0.42, 0.37, poufFabric, x, 0.02, 3.2, 16);
     for (const [r, y] of [[0.42, 0.05], [0.402, 0.39]] as const) {
       const c = new THREE.Mesh(new THREE.TorusGeometry(r, 0.022, 5, 20), cord);
@@ -555,13 +559,15 @@ export function livingRoom(): Room {
   halo(k, k.group, 0.55, 0.62, -0.25, 0.14, '#ffb050', 0.6, () => candle.f);
   for (const [x, z] of [[-1.05, -4.5], [-0.8, -4.5], [0.95, -4.5]] as const) halo(k, o, x, 1.86, z, 0.1, '#ffb050', 0.5, () => candle.f);
 
-  const seats = [
-    place(-2.3, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43), place(0, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43), place(2.3, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43),
-    place(-3.2, 0.6, 0, new THREE.Vector2(1, 0), 0.4), place(3.2, 0.6, 0, new THREE.Vector2(-1, 0), 0.4),
-    place(-2.3, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36), place(0, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36), place(2.3, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36),
-  ];
+  // Twelve: three on the sofa, four armchairs and five poufs. In seat order: the sofa, the north armchairs, the middle poufs,
+  // the south armchairs and the outer poufs.
+  const sofa = (x: number) => place(x, 0.6, -3.2, new THREE.Vector2(0, 1), 0.43);
+  const armchair = (side: number, z: number) => place(side * 3.2, 0.6, z, new THREE.Vector2(-side, 0), 0.4);
+  const pouf = (x: number) => place(x, 0.48, 3.2, new THREE.Vector2(0, -1), 0.36);
+  const armchairs = [armchair(-1, ARMCHAIRS[0]), armchair(1, ARMCHAIRS[0]), armchair(-1, ARMCHAIRS[1]), armchair(1, ARMCHAIRS[1])];
+  const seats = [sofa(-2.3), sofa(0), sofa(2.3), armchairs[0], armchairs[1], pouf(-1.3), pouf(0), pouf(1.3), armchairs[2], armchairs[3], pouf(-2.6), pouf(2.6)];
   // Empty seats with a detail (a book, a coat, a cup): hidden when someone has that seat.
   // On the sofa and the poufs, on the seat; on the armchairs, also hanging from the backrest.
-  detailsInSeats(k, 'living-room', seats.map((l, i) => ({ l, backrest: i === 3 || i === 4 ? [0.45, 0.3] as [number, number] : undefined })));
+  detailsInSeats(k, 'living-room', seats.map(l => ({ l, backrest: armchairs.includes(l) ? [0.45, 0.3] as [number, number] : undefined })));
   return k.room('living-room', '#170f17', seats);
 }

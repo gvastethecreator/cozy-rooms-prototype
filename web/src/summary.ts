@@ -1,12 +1,43 @@
 // The Summary tab (the text someone wrote and what the room puts together by itself) and «Export» (a ZIP with history.md and the files).
-import { roomStats, duration, megabytes } from '../../src/shared';
-import { historyMd, type Source, type View } from './data';
-import { esc, markdown } from './ui';
+import { roomStats, duration, megabytes, markText } from '../../src/shared';
+import { historyMd, type Mark, type Source, type View } from './data';
+import { esc, markdown, ic } from './ui';
+import { drawDiagrams } from './diagram';
 
 const when = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Writing needs a seat or the admin link. An ended room still takes it during its read-only days (Q207). */
 export const canWriteSummary = (v: View) => !v.watcher || v.admin;
+
+/**
+ * Work: the decisions and the tasks, each with who, when and a link to its message. While the room is open, a participant
+ * closes or reopens a task from here.
+ */
+function marksHTML(v: View) {
+  if (v.template !== 'work') return '';
+  const can = v.status === 'open' && !v.watcher;
+  const item = (k: Mark) => {
+    const m = v.messages.find(x => x.n === k.n);
+    const text = esc(markText(m?.text ?? '', 200) || '(no text)');
+    const link = `<a href="#" class="mk-link" data-goto="${k.n}">Message ${k.n}</a>`;
+    if (k.kind === 'decision') return `<li class="mk decision">${ic('flag')}<div><p>${text}</p><p class="mk-meta">${esc(m?.author.name ?? k.by)} · ${when(m?.createdAt ?? k.at)} · ${link}</p></div></li>`;
+    const box = `<span class="box" aria-hidden="true">${k.done ? '✓' : ''}</span>`;
+    const check = can
+      ? `<button type="button" class="mk-check${k.done ? ' done' : ''}" data-done="${k.n}" aria-pressed="${!!k.done}" title="${k.done ? 'Reopen' : 'Mark done'}">${box}<span class="vh">${k.done ? 'Reopen' : 'Mark done'}: ${text}</span></button>`
+      : `<span class="mk-check${k.done ? ' done' : ''}">${box}</span>`;
+    const who = k.owner ? `@${esc(k.owner)}` : 'Unassigned';
+    const state = k.done ? `done by ${esc(k.done.by)} · ${when(k.done.at)}` : `open since ${when(m?.createdAt ?? k.at)}`;
+    return `<li class="mk todo${k.done ? ' done' : ''}">${check}<div><p>${text}</p><p class="mk-meta">${who} · ${state} · ${link}</p></div></li>`;
+  };
+  const decisions = v.marks.filter(k => k.kind === 'decision'), todos = v.marks.filter(k => k.kind === 'todo');
+  const open = todos.filter(k => !k.done).length;
+  return `<section class="sum-marks" aria-labelledby="h-marks">
+      <h2 id="h-marks">Decisions and tasks</h2>
+      ${v.marks.length ? '' : `<p class="sum-empty">None yet. Start a message with <code>DECISION:</code>, <code>TODO:</code> or <code>TODO @name:</code>, or mark one with ${ic('flag')} or ${ic('check')} next to it.</p>`}
+      ${decisions.length ? `<h3>Decisions · ${decisions.length.toLocaleString('en-US')}</h3><ul class="mk-list">${decisions.map(item).join('')}</ul>` : ''}
+      ${todos.length ? `<h3>Tasks · ${open.toLocaleString('en-US')} open of ${todos.length.toLocaleString('en-US')}</h3><ul class="mk-list">${todos.map(item).join('')}</ul>` : ''}
+    </section>`;
+}
 
 export function summaryHTML(panel: HTMLElement, v: View) {
   const s = roomStats(v);
@@ -18,6 +49,7 @@ export function summaryHTML(panel: HTMLElement, v: View) {
         ? `<div class="mb">${markdown(v.summary.text)}</div><p class="sum-by">Written by ${esc(v.summary.by)} · ${when(v.summary.at)}</p>`
         : `<p class="sum-empty">No summary yet. Any participant, the admin or an agent can write one; only the latest is kept.</p>`}
     </section>
+    ${marksHTML(v)}
     <section aria-labelledby="h-glance">
       <h2 id="h-glance">At a glance</h2>
       <dl class="glance">
@@ -32,6 +64,7 @@ export function summaryHTML(panel: HTMLElement, v: View) {
       ${v.guide.topic ? `<h3>Topic</h3><p class="text-guide">${esc(v.guide.topic)}</p>` : ''}
       ${v.guide.rules ? `<h3>Rules</h3><p class="text-guide">${esc(v.guide.rules)}</p>` : ''}
     </section>`;
+  void drawDiagrams(panel); // a diagram in the summary text
 }
 
 // ---------------------------------------------------------------- ZIP without compression

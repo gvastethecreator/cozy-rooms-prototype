@@ -50,6 +50,8 @@ export type Room = {
   group: THREE.Group;
   rear: string;
   seats: Place[];
+  /** The head of the table (the tavern's master chair, one of `seats`): the game master sits there. */
+  head?: Place;
   /** Free spots on the sofa or a bench: someone goes to sit a while next to someone else (they are not seats). */
   extras?: Place[];
   walls: Wall[];
@@ -116,8 +118,15 @@ export class Kit {
   hour = moment(localHour());
 
   mat(color: string, emissive = 0): THREE.MeshLambertMaterial {
-    return this.cache(`l|${color}|${emissive}`, () => new THREE.MeshLambertMaterial({ color, emissive: emissive ? color : '#000000', emissiveIntensity: emissive }));
+    return this.cache(`l|${color}|${emissive}`, () => {
+      const m = new THREE.MeshLambertMaterial({ color, emissive: emissive ? color : '#000000', emissiveIntensity: emissive });
+      if (!emissive) this.plain.add(m);
+      return m;
+    });
   }
+  /** The plain colors of `mat`: nobody changes them, so `fuse` paints them per vertex in one material. */
+  private plain = new Set<THREE.Material>();
+  private painted() { return this.cache('painted', () => new THREE.MeshLambertMaterial({ vertexColors: true })); }
   /** Polished surface: the specular shine of nearby lights works as a cheap reflection. */
   polish(color: string, shine = 40, specular = '#5a5048'): THREE.MeshPhongMaterial {
     return this.cache(`p|${color}|${shine}|${specular}`, () => new THREE.MeshPhongMaterial({ color, shininess: shine, specular: specular }));
@@ -226,8 +235,10 @@ export class Kit {
 
   /**
    * Merges the static meshes that share a material into one per container: hundreds of boxes
-   * become tens of draw calls. Each wall is merged separately (and keeps its wall and baseboard first),
-   * so whatever hangs on a wall still goes down and hides with it.
+   * become tens of draw calls. The plain colors of `mat` (no glow, no texture) go together in one mesh whatever
+   * their color, painted per vertex with the same light: one draw call per pass instead of one per color.
+   * Each wall is merged separately (and keeps its wall and baseboard first), so whatever hangs on a wall still goes
+   * down and hides with it.
    */
   fuse(container: THREE.Object3D, fixed = 0) {
     container.updateMatrixWorld(true);
@@ -237,17 +248,26 @@ export class Kit {
     const goVisit = (o: THREE.Object3D) => o.children.forEach((c, i) => {
       if ((o === container && i < fixed) || walls.has(c) || c.userData.live) return;
       if (c instanceof THREE.Mesh && !(c instanceof THREE.InstancedMesh) && !Array.isArray(c.material) && !c.children.length && c.layers.mask === 1) {
-        const key = `${c.material.uuid}|${c.castShadow}|${c.receiveShadow}|${c.geometry.index ? 1 : 0}`;
+        const plain = this.plain.has(c.material), g = c.geometry.clone().applyMatrix4(inverse.clone().multiply(c.matrixWorld));
+        if (plain) {
+          const { r, g: gg, b } = (c.material as THREE.MeshLambertMaterial).color, n = g.attributes.position.count, rgb = new Float32Array(n * 3);
+          for (let j = 0; j < n; j++) rgb.set([r, gg, b], j * 3);
+          g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+        }
+        const key = `${plain ? 'plain' : c.material.uuid}|${c.castShadow}|${c.receiveShadow}|${c.geometry.index ? 1 : 0}|${Object.keys(g.attributes).sort()}`;
         let batch = batches.get(key);
-        if (!batch) batches.set(key, batch = { mat: c.material, shadow: c.castShadow, receive: c.receiveShadow, geos: [], meshes: [] });
-        batch.geos.push(c.geometry.clone().applyMatrix4(inverse.clone().multiply(c.matrixWorld)));
+        if (!batch) batches.set(key, batch = { mat: plain ? this.painted() : c.material, shadow: c.castShadow, receive: c.receiveShadow, geos: [], meshes: [] });
+        batch.geos.push(g);
         batch.meshes.push(c);
       } else goVisit(c);
     });
     goVisit(container);
     for (const { mat, shadow, receive, geos, meshes } of batches.values()) {
       if (meshes.length < 2) { geos[0].dispose(); continue; }
-      const joined = new THREE.Mesh(mergeGeometries(geos), mat);
+      // One group per piece (drawing ignores them with a single material): rays only test the pieces they reach.
+      const joined = new THREE.Mesh(mergeGeometries(geos, true), mat);
+      joined.userData.parts = geos.map(g => { g.computeBoundingSphere(); return g.boundingSphere!; });
+      joined.raycast = raycastParts;
       joined.castShadow = shadow; joined.receiveShadow = receive;
       container.add(joined);
       geos.forEach(g => g.dispose());
@@ -264,6 +284,25 @@ export class Kit {
       end: si => { this.end = si; },
     };
   }
+}
+
+const sphere = new THREE.Sphere(), local = new THREE.Ray(), inverse = new THREE.Matrix4();
+/**
+ * Raycast of a merged mesh (see `Kit.fuse`): the triangles of the pieces whose sphere the ray touches, not those of the whole
+ * room. The cinematic camera casts dozens of rays per cut against the furniture.
+ */
+function raycastParts(this: THREE.Mesh, raycaster: THREE.Raycaster, hits: THREE.Intersection[]) {
+  const g = this.geometry, parts: THREE.Sphere[] = this.userData.parts;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  if (!raycaster.ray.intersectsSphere(sphere.copy(g.boundingSphere!).applyMatrix4(this.matrixWorld))) return;
+  local.copy(raycaster.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert());
+  const { start, count } = g.drawRange;
+  g.groups.forEach((p, i) => {
+    if (!local.intersectsSphere(parts[i])) return;
+    g.setDrawRange(p.start, p.count);
+    THREE.Mesh.prototype.raycast.call(this, raycaster, hits);
+  });
+  g.setDrawRange(start, count);
 }
 
 /** No shadow of its own: thin pieces that only clutter the shadow map. */
@@ -285,10 +324,20 @@ export function texture(w: number, h: number, paint: (g: CanvasRenderingContext2
 export const lookAtCenter = (x: number, z: number, cx = 0, cz = 0) => new THREE.Vector2(cx - x, cz - z).normalize();
 export const place = (x: number, y: number, z: number, look = lookAtCenter(x, z), front = 0.32): Place => ({ pos: new THREE.Vector3(x, y, z), look, front });
 
+/**
+ * Twelve seats (x, z) around the room center at radius `r`: four groups of three, one on each side, in seat order from the
+ * north group, clockwise seen from above. `gap` m apart within a group, and an aisle on each diagonal (about 1.8 m with the
+ * default 1.45): twelve evenly spaced (1.55 m) closed the ring, chairs and knees, and nobody could walk from the middle to
+ * the walls. Closer than 1.45, the middle one of a group cannot get up when a table is in front (library, arcade).
+ */
+export const ring = (r = 2.97, gap = 1.45) => Array.from({ length: 12 }, (_, i) => {
+  const a = Math.floor(i / 3) * (Math.PI / 2) + (i % 3 - 1) * (gap / r);
+  return [Math.sin(a) * r, -Math.cos(a) * r] as [number, number];
+});
+
 // Shared furniture for the three new rooms. Seat positions are the cushion tops.
-export function chairCircle(k: Kit, wood: string, fabric: string) {
-  const positions = [[-1.25, -2.7], [1.25, -2.7], [2.7, -1.25], [2.7, 1.25], [1.25, 2.7], [-1.25, 2.7], [-2.7, 1.25], [-2.7, -1.25]];
-  return positions.map(([x, z]) => {
+export function chairCircle(k: Kit, wood: string, fabric: string, gap?: number) {
+  return ring(undefined, gap).map(([x, z]) => {
     const look = lookAtCenter(x, z), g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = Math.atan2(look.x, look.y); k.group.add(g);
     for (const a of [-0.3, 0.3]) for (const b of [-0.3, 0.3]) k.box(g, 0.09, 0.5, 0.09, wood, a, 0, b);

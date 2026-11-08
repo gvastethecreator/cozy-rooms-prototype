@@ -18,8 +18,9 @@ import {
   type Profile,
   type Provider,
 } from "./common";
-import { roomStats, type Summary } from "./shared";
+import { roomStats, markOf, markText, TEMPLATES, isTemplate, type Mark, type MarkKind, type Summary, type Template } from "./shared";
 import { mentionsOf } from "./mentions";
+import { parseDice, roll as rollDice, rollText, mergeSheet, DICE, type Roll, type Sheet } from "./game";
 import { pushReady, sendPush, validEndpoint, validKeys, type Subscription } from "./push";
 
 const RESERVATION_MS = 15 * 60 * 1000;
@@ -47,7 +48,22 @@ type RoomRow = {
   admin_hash: string | null;
   /** JSON `StoredSummary`, or null before anyone wrote one. */
   summary: string | null;
+  template: Template;
+  /** Game rooms: JSON `GameState` (the game master and the initiative order), or null before any change. */
+  game: string | null;
 };
+/** Who is game master (null: the creator), the initiative order (participant ids; empty: free turns), whose turn it is,
+ * the message after which initiative rolls count, and the room revisions of the last change and of the last order change. */
+type GameState = { gm?: string; order: string[]; at: number; since: number; rev: number; orderRev: number };
+const NO_GAME: GameState = { order: [], at: 0, since: 0, rev: 0, orderRev: 0 };
+/** What the web gets: ids, plus each sheet by participant id. */
+export type GameView = { gm: string | null; order: string[]; turn: string | null; sheets: Record<string, Sheet> };
+/** Initiative rolls are rolls whose reason starts like this («Initiative», «init»). */
+const INITIATIVE = /^init/i;
+/** Rolls per participant per minute: the conversation is not a dice spammer. */
+const ROLLS_PER_MINUTE = 20;
+/** A decision or task row. `kind` '' is a removed mark, kept so cursors behind it learn it is gone. */
+type MarkRow = { n: number; kind: MarkKind | ""; owner: string | null; by: string; at: number; done_by: string | null; done_at: number | null; rev: number; changed_by: string | null };
 /** The summary as stored: who wrote it (participant id, or "" for the admin) and the system line that announced it. */
 type StoredSummary = Summary & { author: string; n: number };
 const summaryOf = (s: Pick<RoomRow, "summary">): StoredSummary | null => (s.summary ? JSON.parse(s.summary) : null);
@@ -89,6 +105,10 @@ type AttachmentRow = {
   message: number | null;
   expires_at: number;
 };
+type MessageRow = {
+  n: number; author: string; name: string | null; text: string; created_at: number; poll: number | null;
+  roller: string | null; roller_name: string | null; roll: string | null;
+};
 type PollRow = {
   id: number;
   author: string;
@@ -114,6 +134,8 @@ export type Message = {
   poll?: number;
   /** Only on system lines (admin actions): no author; `author.name` is «Admin». */
   system?: true;
+  /** Only on a dice roll (a system line): who rolled and what came out. */
+  roll?: Roll & { by: { id: string; name: string } };
 };
 export type Poll = {
   id: number;
@@ -142,6 +164,9 @@ export type PublicView = {
   /** Changes when the title, topic or rules change. */
   guideVersion: string;
   scene: Scene;
+  template: Template;
+  /** Decisions and tasks, in message order. */
+  marks: Mark[];
   status: "open" | "ended";
   deleteAt: number | null;
   /** While the room is closing: when it closes. Otherwise null. */
@@ -157,6 +182,8 @@ export type PublicView = {
   endedAt: number | null;
   /** The latest summary text, or null. */
   summary: Summary | null;
+  /** Only in Game rooms. */
+  game?: GameView;
   messages: Message[];
   attachments: Attachment[];
   polls: Poll[];
@@ -208,6 +235,10 @@ CREATE TABLE IF NOT EXISTS votes (poll INTEGER NOT NULL, participant TEXT NOT NU
   PRIMARY KEY (poll, participant));
 CREATE TABLE IF NOT EXISTS push (endpoint TEXT PRIMARY KEY, participant TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
   origin TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS marks (n INTEGER PRIMARY KEY, kind TEXT NOT NULL, owner TEXT, by TEXT NOT NULL, at INTEGER NOT NULL,
+  done_by TEXT, done_at INTEGER, rev INTEGER NOT NULL DEFAULT 0, changed_by TEXT);
+CREATE TABLE IF NOT EXISTS rolls (message INTEGER PRIMARY KEY, participant TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sheets (participant TEXT PRIMARY KEY, data TEXT NOT NULL, rev INTEGER NOT NULL, by TEXT NOT NULL);
 `;
 /** Push subscriptions per participant (browsers or devices); a new one past this drops the oldest. */
 const PUSH_PER_PARTICIPANT = 3;
@@ -216,7 +247,8 @@ const PUSH_GAP_MS = 30_000;
 const SCHEMA = `
 CREATE TABLE room (id TEXT PRIMARY KEY, title TEXT NOT NULL, scene TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
   last_activity INTEGER NOT NULL, delete_at INTEGER, topic TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL DEFAULT '', closes_at INTEGER,
-  poll_rev INTEGER NOT NULL DEFAULT 0, join_rev INTEGER NOT NULL DEFAULT 0, watch_rev INTEGER NOT NULL DEFAULT 0, admin_hash TEXT, summary TEXT);
+  poll_rev INTEGER NOT NULL DEFAULT 0, join_rev INTEGER NOT NULL DEFAULT 0, watch_rev INTEGER NOT NULL DEFAULT 0, admin_hash TEXT, summary TEXT,
+  template TEXT NOT NULL DEFAULT 'hangout', game TEXT);
 CREATE TABLE participants (id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
   creator INTEGER NOT NULL, type TEXT NOT NULL, provider TEXT, character TEXT, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL,
   guide_seen TEXT, admin INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0);
@@ -239,6 +271,8 @@ const NEW_COLUMNS = [
   ["participants", "removed", "INTEGER NOT NULL DEFAULT 0"],
   ["polls", "closed_by", "TEXT"],
   ["room", "summary", "TEXT"],
+  ["room", "template", "TEXT NOT NULL DEFAULT 'hangout'"],
+  ["room", "game", "TEXT"],
 ] as const;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -277,10 +311,13 @@ function validatePoll(question: unknown, options: unknown): { question: string; 
 
 const guideOf = (s: Pick<RoomRow, "topic" | "rules">): Guide => ({ topic: s.topic, rules: s.rules });
 
-/** Short version of what is delivered as the guide (title, topic and rules): 32-bit FNV-1a. It only detects changes; it is not secret. */
-function guideVersion(s: Pick<RoomRow, "title" | "topic" | "rules">) {
+/**
+ * Short version of what is delivered as the guide (title, topic, rules and template): 32-bit FNV-1a. It only detects changes; it
+ * is not secret. A hangout leaves the template out, so rooms from before templates keep their version.
+ */
+function guideVersion(s: Pick<RoomRow, "title" | "topic" | "rules" | "template">) {
   let h = 0x811c9dc5;
-  for (const c of JSON.stringify([s.title, s.topic, s.rules])) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193);
+  for (const c of JSON.stringify([s.title, s.topic, s.rules, ...(s.template === "hangout" ? [] : [s.template])])) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193);
   return (h >>> 0).toString(36);
 }
 
@@ -449,9 +486,10 @@ export class Room extends DurableObject<Env> {
 
   private messages(since: number): Message[] {
     const rows = this.sql
-      .exec<{ n: number; author: string; name: string | null; text: string; created_at: number; poll: number | null }>(
-        `SELECT m.n, m.author, p.name, m.text, m.created_at, v.id AS poll FROM messages m LEFT JOIN participants p ON p.id = m.author
-         LEFT JOIN polls v ON v.message = m.n WHERE m.n > ? ORDER BY m.n`,
+      .exec<MessageRow>(
+        `SELECT m.n, m.author, p.name, m.text, m.created_at, v.id AS poll, r.participant AS roller, q.name AS roller_name, r.data AS roll
+         FROM messages m LEFT JOIN participants p ON p.id = m.author LEFT JOIN polls v ON v.message = m.n
+         LEFT JOIN rolls r ON r.message = m.n LEFT JOIN participants q ON q.id = r.participant WHERE m.n > ? ORDER BY m.n`,
         since,
       )
       .toArray();
@@ -459,7 +497,7 @@ export class Room extends DurableObject<Env> {
     return rows.map((m) => this.message(m, attachments.filter((a) => a.message === m.n)));
   }
 
-  private message(m: { n: number; author: string; name: string | null; text: string; created_at: number; poll: number | null }, attachments: Attachment[]): Message {
+  private message(m: MessageRow, attachments: Attachment[]): Message {
     return {
       n: m.n,
       author: { id: m.author, name: m.name ?? "Admin" },
@@ -468,6 +506,7 @@ export class Room extends DurableObject<Env> {
       attachments,
       ...(m.poll === null ? {} : { poll: m.poll }),
       ...(m.author === SYSTEM ? { system: true as const } : {}),
+      ...(m.roll ? { roll: { ...JSON.parse(m.roll), by: { id: m.roller!, name: m.roller_name ?? "" } } } : {}),
     };
   }
 
@@ -482,10 +521,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /** An admin action as a line in the conversation («Admin removed Jonas»). It does not count for turns. */
-  private systemLine(text: string) {
+  private systemLine(text: string, attach?: (n: number) => void) {
     const n: number = this.sql
       .exec<{ n: number }>("INSERT INTO messages (author, text, created_at) VALUES (?, ?, ?) RETURNING n", SYSTEM, text, Date.now())
       .one().n;
+    attach?.(n);
     this.activity();
     this.emit({ type: "message", message: this.messages(n - 1)[0] });
     this.notify();
@@ -563,6 +603,8 @@ export class Room extends DurableObject<Env> {
       guide: guideOf(s),
       guideVersion,
       scene: s.scene,
+      template: s.template,
+      marks: this.marks(),
       status: s.status,
       deleteAt: s.delete_at,
       closesAt: s.status === "open" ? s.closes_at : null,
@@ -574,6 +616,7 @@ export class Room extends DurableObject<Env> {
       createdAt: s.created_at,
       endedAt: s.status === "open" ? null : s.closes_at ?? s.delete_at! - this.retentionMs,
       summary: summary && { text: summary.text, by: summary.by, at: summary.at },
+      ...(s.template === "game" ? { game: this.gameView(s) } : {}),
       messages: this.messages(since),
       attachments: this.attachmentsOf("message IS NOT NULL"),
       polls: this.polls(since, myId),
@@ -593,7 +636,7 @@ export class Room extends DurableObject<Env> {
       ...this.publicView(s, since, guideVersion, me.id, admin),
       participants: this.participants(),
       me: this.public(me),
-      myTurn: s.status === "open" && this.lastAuthor() !== me.id,
+      myTurn: this.canPost(s, me.id),
     };
   }
 
@@ -623,7 +666,7 @@ export class Room extends DurableObject<Env> {
     const now = this.cursor();
     const trusted: AgentView["trusted"] = { cursor: `${now.n}.${now.p}.${now.r}` };
     const room: AgentView["room"] = {};
-    if (me) trusted.myTurn = s.status === "open" && this.lastAuthor() !== me.id;
+    if (me) trusted.myTurn = this.canPost(s, me.id);
     // Who ended it: the admin (through the closing notice) or 30 days without activity.
     if (s.status !== "open") Object.assign(trusted, { status: "ended", endedBy: s.closes_at !== null ? "admin" : "inactivity", deleteAt: iso(s.delete_at!) });
     else if (s.closes_at !== null) Object.assign(trusted, { closingIn: Math.max(0, Math.ceil((s.closes_at - Date.now()) / 1000)), endedBy: "admin" });
@@ -633,6 +676,7 @@ export class Room extends DurableObject<Env> {
     const version = guideVersion(s);
     const guide = o.guide || (me ? me.guide_seen !== version : since === null);
     if (guide) {
+      trusted.template = s.template;
       room.guide = { title: s.title, ...(s.topic ? { topic: s.topic } : {}), ...(s.rules ? { rules: s.rules } : {}) };
       if (me) this.sql.exec("UPDATE participants SET guide_seen = ? WHERE id = ?", version, me.id);
     }
@@ -664,20 +708,28 @@ export class Room extends DurableObject<Env> {
       if (last && last.author !== me?.id) room.lastFrom = last.name;
     }
 
+    const game = this.agentGame(s, since, me?.id);
+    if (game) room.game = game;
+
     const polls = this.pollRows(since ? "v.rev > ?" : "1", ...(since ? [since.r] : [])).map((v) => {
       const p = this.publicPoll(v, me?.id);
       return { id: p.id, n: p.message, ...pollResult(p) };
     });
     if (polls.length) trusted.polls = polls;
+    // Decisions and tasks that changed after the cursor, not by you. A message that marked itself says so in its text (revision 0).
+    const shown = new Set(((room.messages ?? []) as { n: number }[]).map((m) => m.n));
+    const marks = this.agentMarks(since ? this.markRows("rev > ? AND changed_by IS NOT ?", since.r, me?.id ?? null) : this.markRows("rev > 0 AND kind != ''"), shown);
+    if (marks.length) room.marks = marks;
     return { trusted, room };
   }
 
   /** `{messages}` for agents: author name, text (cut past PREVIEW_CHARS when `cut`), files and poll id; `{}` when none. */
   private agentMessages(filter: string, args: unknown[], cut: boolean, meId?: string): AgentView["room"] {
     const rows = this.sql
-      .exec<{ n: number; author: string; name: string; text: string; poll: number | null; question: string | null; options: string | null }>(
-        `SELECT m.n, m.author, p.name, m.text, v.id AS poll, v.question, v.options FROM messages m LEFT JOIN participants p ON p.id = m.author
-         LEFT JOIN polls v ON v.message = m.n WHERE ${filter} ORDER BY m.n`,
+      .exec<{ n: number; author: string; name: string; text: string; poll: number | null; question: string | null; options: string | null; roller: string | null; roll: string | null }>(
+        `SELECT m.n, m.author, p.name, m.text, v.id AS poll, v.question, v.options, q.name AS roller, r.data AS roll FROM messages m
+         LEFT JOIN participants p ON p.id = m.author LEFT JOIN polls v ON v.message = m.n
+         LEFT JOIN rolls r ON r.message = m.n LEFT JOIN participants q ON q.id = r.participant WHERE ${filter} ORDER BY m.n`,
         ...args,
       )
       .toArray();
@@ -687,6 +739,8 @@ export class Room extends DurableObject<Env> {
     const people = meId ? this.sql.exec<{ id: string; name: string }>("SELECT id, name FROM participants").toArray() : [];
     return {
       messages: rows.map((m) => {
+        // A dice roll comes as itself: who rolled, the dice, what for, every die and the total.
+        if (m.roll) return { n: m.n, from: m.roller ?? "", roll: JSON.parse(m.roll) };
         if (m.author === SYSTEM) return { n: m.n, system: m.text }; // an admin action: «Admin removed Jonas»
         // A poll comes as itself: its id, question and options (vote with their 0-based index). Its votes are in `polls`.
         if (m.poll !== null) return { n: m.n, from: m.name, poll: { id: m.poll, question: m.question, options: JSON.parse(m.options!) } };
@@ -702,6 +756,112 @@ export class Room extends DurableObject<Env> {
         };
       }),
     };
+  }
+
+  // ---- Decisions and tasks ----
+
+  private markRows(filter = "kind != ''", ...args: unknown[]) {
+    return this.sql.exec<MarkRow>(`SELECT * FROM marks WHERE ${filter} ORDER BY n`, ...args).toArray();
+  }
+
+  /** Every name ever, by id: who marked or closed may have been removed since. */
+  private names() {
+    return new Map(this.sql.exec<{ id: string; name: string }>("SELECT id, name FROM participants").toArray().map((p) => [p.id, p.name]));
+  }
+
+  private marks(): Mark[] {
+    const names = this.names();
+    return this.markRows().map((k) => this.publicMark(k, names));
+  }
+
+  private publicMark(k: MarkRow, names = this.names()): Mark {
+    return {
+      n: k.n,
+      kind: k.kind as MarkKind,
+      ...(k.owner ? { owner: k.owner } : {}),
+      by: names.get(k.by) ?? "Admin",
+      at: k.at,
+      ...(k.done_at !== null ? { done: { by: names.get(k.done_by ?? "") ?? "Admin", at: k.done_at } } : {}),
+    };
+  }
+
+  /**
+   * For agents: `{n, kind, from, text, owner?, done?}` (done: who closed it), or `{n, kind: "none"}` once removed. `shown`: messages
+   * already in the same answer, whose mark leaves out `from` and `text`.
+   */
+  private agentMarks(rows: MarkRow[], shown = new Set<number>()) {
+    if (!rows.length) return [];
+    const names = this.names();
+    const texts = new Map(
+      this.sql.exec<{ n: number; text: string; author: string }>(`SELECT n, text, author FROM messages WHERE n IN (${rows.map(() => "?").join(",")})`, ...rows.map((k) => k.n)).toArray().map((m) => [m.n, m]),
+    );
+    return rows.map((k) => {
+      if (!k.kind) return { n: k.n, kind: "none" };
+      const m = texts.get(k.n);
+      return {
+        n: k.n,
+        kind: k.kind,
+        ...(shown.has(k.n) ? {} : { from: names.get(m?.author ?? "") ?? "Admin", text: markText(m?.text ?? "") }),
+        ...(k.owner ? { owner: k.owner } : {}),
+        ...(k.done_at !== null ? { done: names.get(k.done_by ?? "") ?? "Admin" } : {}),
+      };
+    });
+  }
+
+  private emitMark(n: number) {
+    const k = this.markRows("n = ?", n)[0];
+    this.emit({ type: "mark", n, mark: k?.kind ? this.publicMark(k) : null });
+  }
+
+  /** Decisions and tasks for agents (MCP `tasks`, `GET api/tasks`): participants always; watchers while it is open. */
+  async readMarks(k: Keys) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = await this.participantOf(k.me);
+    if (!me) {
+      const access = await this.access(s, k);
+      if (!access.watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
+      if (s.status !== "open" && !access.admin) return failure("room_ended");
+    } else this.touch(me.id);
+    const tasks = this.agentMarks(this.markRows());
+    const room: AgentView["room"] = tasks.length ? { tasks } : {};
+    return { ok: true as const, trusted: {}, room };
+  }
+
+  /**
+   * Marks message `n` as a decision or a task, or removes the mark (`kind: "none"`); `done` closes or reopens a task. Any
+   * participant, while the room is open or closing. It does not count for turns. Agents get the change once, in their reads.
+   */
+  async setMark(key: unknown, n: unknown, change: { kind?: unknown; done?: unknown }) {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    const s = this.room()!;
+    if (s.status !== "open") return failure("room_ended");
+    const m = Number.isInteger(n) ? this.sql.exec<{ text: string; author: string }>("SELECT text, author FROM messages WHERE n = ?", n).toArray()[0] : undefined;
+    if (!m || m.author === SYSTEM) return failure("invalid_data", "n");
+    const { kind, done } = change;
+    if (kind === undefined && done === undefined) return failure("invalid_data", "kind or done");
+    if (kind !== undefined && kind !== "decision" && kind !== "todo" && kind !== "none") return failure("invalid_data", "kind");
+    if (done !== undefined && typeof done !== "boolean") return failure("invalid_data", "done");
+    const now = Date.now();
+    const old = this.markRows("n = ?", n)[0];
+    const next = kind === undefined ? (old?.kind ?? "") : kind === "none" ? "" : kind;
+    if (done !== undefined && next !== "todo") return failure("invalid_data", "done");
+    const newKind = next !== (old?.kind ?? "");
+    if (!newKind && (done === undefined || done === (old!.done_at !== null))) return { ok: true as const }; // nothing changes
+    if (newKind) {
+      const owner = next === "todo" ? (markOf(m.text)?.owner ?? null) : null;
+      this.sql.exec(
+        "INSERT INTO marks (n, kind, owner, by, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (n) DO UPDATE SET kind = excluded.kind, owner = excluded.owner, by = excluded.by, at = excluded.at, done_by = NULL, done_at = NULL",
+        n, next, owner, me.id, now,
+      );
+    }
+    if (done !== undefined) this.sql.exec("UPDATE marks SET done_by = ?, done_at = ? WHERE n = ?", done ? me.id : null, done ? now : null, n);
+    this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
+    this.sql.exec("UPDATE marks SET rev = (SELECT poll_rev FROM room), changed_by = ? WHERE n = ?", me.id, n);
+    this.activity();
+    this.emitMark(n as number);
+    return { ok: true as const };
   }
 
   // ---- Links and access ----
@@ -745,10 +905,13 @@ export class Room extends DurableObject<Env> {
     topic?: unknown,
     rules?: unknown,
     viaMcp = false,
+    template?: unknown,
   ) {
     if (!isValidText(title, LIMITS.title)) return failure("invalid_data", "title");
     const guide = validateGuide(topic, rules);
-    const roomScene = scene ?? "living-room";
+    const roomTemplate = template ?? "hangout";
+    if (!isTemplate(roomTemplate)) return failure("invalid_data", "template");
+    const roomScene = scene ?? TEMPLATES[roomTemplate as Template].scene;
     if (!guide || !SCENES.includes(roomScene as Scene)) return failure("invalid_data", guide ? "scene" : "topic or rules");
     const creatorProfile = validateProfile(profile);
     if (!creatorProfile) return failure("invalid_data", "type, provider or character");
@@ -764,7 +927,7 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     const savedTitle = title.trim();
     this.sql.exec(
-      "INSERT INTO room (id, title, scene, status, created_at, last_activity, topic, rules, admin_hash) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+      "INSERT INTO room (id, title, scene, status, created_at, last_activity, topic, rules, admin_hash, template) VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)",
       roomId,
       savedTitle,
       roomScene,
@@ -773,6 +936,7 @@ export class Room extends DurableObject<Env> {
       guide.topic,
       guide.rules,
       adminHash,
+      roomTemplate,
     );
     const p = this.newParticipant(creatorName, true, creatorProfile, hash);
     this.activity();
@@ -805,6 +969,7 @@ export class Room extends DurableObject<Env> {
       title: s.title,
       guide: guideOf(s),
       scene: s.scene,
+      template: s.template,
       status: s.status,
       deleteAt: s.delete_at,
       closesAt: s.status === "open" ? s.closes_at : null,
@@ -821,7 +986,7 @@ export class Room extends DurableObject<Env> {
     const s = this.room();
     if (!s) return failure("not_found");
     const closesAt = s.status === "open" ? s.closes_at : null;
-    return { ok: true as const, scene: s.scene, status: s.status, deleteAt: s.delete_at, closesAt, seats: this.seats(), watchers: this.watchers() };
+    return { ok: true as const, scene: s.scene, template: s.template, status: s.status, deleteAt: s.delete_at, closesAt, seats: this.seats(), watchers: this.watchers() };
   }
 
   /** Which keys are valid, for `api/session` to set their cookies. A participant key records activity, like any request. */
@@ -915,6 +1080,13 @@ export class Room extends DurableObject<Env> {
       if (!wasClosing && s.closes_at !== null) return "closing";
       if (!this.sql.exec("SELECT 1 FROM participants WHERE id = ? AND removed = 0", me.id).toArray().length) return failure("unauthorized"); // removed while waiting
       const mine = this.lastOwn(me.id);
+      const g = this.gameOf(s);
+      if (g?.order.length) {
+        // With an initiative order: a player wakes when the turn is theirs; the game master, for any player's post (or their own turn).
+        if (me.id !== this.gmOf(s)) return this.canPost(s, me.id) ? "your_turn" : null;
+        const players = this.sql.exec("SELECT 1 FROM messages WHERE n > ? AND author NOT IN (?, ?) LIMIT 1", Math.max(from.n, mine), me.id, SYSTEM).toArray();
+        return players.length || (g.order[g.at] === me.id && this.lastAuthor() !== me.id) ? "your_turn" : null;
+      }
       const authors = this.sql
         .exec<{ author: string }>("SELECT DISTINCT author FROM messages WHERE n > ? AND author NOT IN (?, ?)", Math.max(from.n, mine), me.id, SYSTEM)
         .toArray()
@@ -1141,7 +1313,11 @@ export class Room extends DurableObject<Env> {
       for (const id of ids) this.sql.exec("UPDATE attachments SET message = ? WHERE id = ?", message.n, id);
       message.attachments = this.attachmentsOf("message = ?", message.n);
       own.length = 0;
+      // «DECISION: …» or «TODO @Ana: …» marks itself. Revision 0: agents read it in the text, so their reads do not repeat it.
+      const mark = markOf(text);
+      if (mark) this.sql.exec("INSERT INTO marks (n, kind, owner, by, at) VALUES (?, ?, ?, ?, ?)", message.n, mark.kind, mark.owner ?? null, me.id, message.createdAt);
       this.emit({ type: "message", message });
+      if (mark) this.emitMark(message.n);
       this.notify();
       this.ctx.waitUntil(this.pushAfter(message));
       const c = parseCursor(since);
@@ -1162,6 +1338,8 @@ export class Room extends DurableObject<Env> {
       .exec<{ n: number }>("INSERT INTO messages (author, text, created_at) VALUES (?, ?, ?) RETURNING n", author, text, Date.now())
       .one().n;
     this.activity();
+    const g = this.gameOf(this.room()!);
+    if (g?.order.length && g.order[g.at] === author) this.saveGame({ ...g, at: (g.at + 1) % g.order.length });
     return this.messages(n - 1)[0];
   }
 
@@ -1232,8 +1410,9 @@ export class Room extends DurableObject<Env> {
     const s = this.room();
     if (!s) return failure("not_found");
     if (s.status !== "open") return failure("room_ended");
-    if (this.lastAuthor() === myId) return failure("not_your_turn");
-    return null;
+    if (this.canPost(s, myId)) return null;
+    const g = this.gameOf(s);
+    return g?.order.length ? { ...failure("not_your_turn"), turn: this.names().get(g.order[g.at]) ?? "" } : failure("not_your_turn");
   }
 
   /**
@@ -1337,6 +1516,231 @@ export class Room extends DurableObject<Env> {
     return a ? { ok: true as const, roomId: s.id, ...a } : failure("invalid_attachment");
   }
 
+  // ---- Game: dice, the game master, initiative and sheets ----
+
+  /** The game state of a Game room; null in the other templates (whatever they stored is ignored until they are Game again). */
+  private gameOf(s: RoomRow): GameState | null {
+    return s.template === "game" ? { ...NO_GAME, ...(s.game ? JSON.parse(s.game) : {}) } : null;
+  }
+
+  /** The game master: the one the admin picked or, without one (or once they left), the creator; null if neither is in the room. */
+  private gmOf(s: RoomRow): string | null {
+    const gm: string = (s.game ? (JSON.parse(s.game) as GameState).gm : undefined) ?? "";
+    return this.sql.exec<{ id: string }>("SELECT id FROM participants WHERE removed = 0 AND (id = ? OR creator = 1) ORDER BY id = ? DESC LIMIT 1", gm, gm).toArray()[0]?.id ?? null;
+  }
+
+  /**
+   * Who may post now. Free turns: anyone but the last author. With an initiative order (Game rooms): the game master always
+   * (narrating between turns does not move the order) and the player whose turn it is, once.
+   */
+  private canPost(s: RoomRow, id: string) {
+    if (s.status !== "open") return false;
+    const g = this.gameOf(s);
+    if (g?.order.length) return id === this.gmOf(s) || (g.order[g.at] === id && this.lastAuthor() !== id);
+    return this.lastAuthor() !== id;
+  }
+
+  /** Saves the game state at the room's next revision (the cursor's `r`) and tells the web. `order`: the order or the game master changed. */
+  private saveGame(g: GameState, order = false) {
+    this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
+    const rev = this.sql.exec<{ r: number }>("SELECT poll_rev AS r FROM room").one().r;
+    this.sql.exec("UPDATE room SET game = ?", JSON.stringify({ ...g, rev, ...(order ? { orderRev: rev } : {}) }));
+    const { sheets: _, ...v } = this.gameView(this.room()!);
+    this.emit({ type: "game", ...v });
+  }
+
+  private sheetRows(filter = "1", ...args: unknown[]) {
+    return this.sql
+      .exec<{ participant: string; data: string }>(`SELECT s.participant, s.data FROM sheets s JOIN participants p ON p.id = s.participant WHERE p.removed = 0 AND ${filter}`, ...args)
+      .toArray();
+  }
+
+  private gameView(s: RoomRow): GameView {
+    const g = this.gameOf(s) ?? NO_GAME;
+    return {
+      gm: this.gmOf(s),
+      order: g.order,
+      turn: g.order.length ? g.order[g.at] : null,
+      sheets: Object.fromEntries(this.sheetRows().map((r) => [r.participant, JSON.parse(r.data)])),
+    };
+  }
+
+  /**
+   * The game in agent reads, only what changed after the cursor: the game master and the order (names) when they changed
+   * (`order: []` once cleared), whose turn it is when it moved, and the sheets someone else changed. Without a cursor, all of it.
+   */
+  private agentGame(s: RoomRow, since: Cursor | null, meId?: string): Record<string, Plain> | null {
+    const g = this.gameOf(s);
+    if (!g) return null;
+    const names = this.names();
+    const out: Record<string, Plain> = {};
+    if (!since || g.orderRev > since.r) {
+      const gm = this.gmOf(s);
+      if (gm) out.gm = names.get(gm)!;
+      if (g.order.length || since) out.order = g.order.map((id) => names.get(id)!);
+    }
+    if (g.order.length && (!since || g.rev > since.r)) out.turn = names.get(g.order[g.at])!;
+    const sheets = since ? this.sheetRows("s.rev > ? AND s.by != ?", since.r, meId ?? "") : this.sheetRows();
+    if (sheets.length) out.sheets = sheets.map((r) => ({ of: names.get(r.participant)!, ...JSON.parse(r.data) }));
+    return Object.keys(out).length ? out : null;
+  }
+
+  /** A participant still in the room, by id or exact name; null when there is none or two share the name. */
+  private participantNamed(who: unknown): ParticipantRow | null {
+    if (typeof who !== "string" || !who.trim()) return null;
+    const found = this.sql.exec<ParticipantRow>(`SELECT ${PARTICIPANT_FIELDS} FROM participants WHERE removed = 0 AND (id = ? OR name = ?)`, who, who.trim()).toArray();
+    return found.length === 1 ? found[0] : null;
+  }
+
+  /** A participant acting in an open (or closing) Game room. */
+  private async player(key: unknown): Promise<{ me: ParticipantRow; s: RoomRow; g: GameState } | Failure> {
+    const me = await this.me(key);
+    if ("ok" in me) return me;
+    const s = this.room()!;
+    if (s.status !== "open") return failure("room_ended");
+    const g = this.gameOf(s);
+    return g ? { me, s, g } : failure("game_only");
+  }
+
+  /**
+   * Rolls dice on the server (`crypto.getRandomValues`, without modulo bias) and posts the roll as a system line: who, the
+   * dice, what for, every die and the total. It neither uses nor blocks a turn: a roll is a fact, not a reply, so a player
+   * rolls and then posts what they do with it, and a roll never stands in for someone's post. 20 per participant a minute.
+   */
+  async roll(key: unknown, dice: unknown, reason: unknown) {
+    const p = await this.player(key);
+    if ("ok" in p) return p;
+    const parsed = parseDice(dice);
+    if (!parsed) return failure("invalid_data", "dice");
+    if (reason !== undefined && (typeof reason !== "string" || reason.trim().length > DICE.reason)) return failure("invalid_data", "for");
+    const recent = this.sql
+      .exec<{ c: number }>("SELECT COUNT(*) AS c FROM rolls r JOIN messages m ON m.n = r.message WHERE r.participant = ? AND m.created_at > ?", p.me.id, Date.now() - 60_000)
+      .one().c;
+    if (recent >= ROLLS_PER_MINUTE) return failure("limit_exceeded");
+    const r = rollDice(parsed, (reason as string | undefined)?.trim() || undefined);
+    const n = this.systemLine(rollText(p.me.name, r), (n) => this.sql.exec("INSERT INTO rolls (message, participant, data) VALUES (?, ?, ?)", n, p.me.id, JSON.stringify(r)));
+    const c = this.cursor();
+    return { ok: true as const, n, roll: r, cursor: `${c.n}.${c.p}.${c.r}` };
+  }
+
+  /**
+   * The game master sets the initiative order (`order`: names; or `fromRolls`: each participant's latest initiative roll since
+   * the order was last set or cleared, highest first), passes the turn on (`next`, also to skip someone) or clears it (free
+   * turns again). Each is a system line. A new order keeps the turn on whoever has it, if they are still in it.
+   */
+  async initiative(key: unknown, change: { order?: unknown; fromRolls?: unknown; next?: unknown; clear?: unknown }) {
+    const p = await this.player(key);
+    if ("ok" in p) return p;
+    const { me, s, g } = p;
+    if (me.id !== this.gmOf(s)) return failure("gm_only");
+    if ([change.order !== undefined, change.fromRolls === true, change.next === true, change.clear === true].filter(Boolean).length !== 1)
+      return failure("invalid_data", "order, fromRolls, next or clear");
+    const names = this.names();
+    let next: GameState;
+    let line: string;
+    if (change.clear) {
+      next = { ...g, order: [], at: 0 };
+      line = `${me.name} cleared the initiative order: free turns`;
+    } else if (change.next) {
+      if (!g.order.length) return failure("invalid_data", "next");
+      next = { ...g, at: (g.at + 1) % g.order.length };
+      line = `${me.name} passed the turn: ${names.get(next.order[next.at])}'s turn`;
+    } else {
+      let order: string[];
+      if (change.fromRolls) {
+        const rows = this.sql
+          .exec<{ participant: string; data: string; message: number }>(
+            "SELECT r.participant, r.data, r.message FROM rolls r JOIN participants p ON p.id = r.participant WHERE p.removed = 0 AND r.message > ? ORDER BY r.message",
+            g.since,
+          )
+          .toArray();
+        const latest = new Map<string, { total: number; n: number }>();
+        for (const r of rows) {
+          const d: Roll = JSON.parse(r.data);
+          if (d.for && INITIATIVE.test(d.for)) latest.set(r.participant, { total: d.total, n: r.message });
+        }
+        // Highest first; on a tie, whoever rolled first.
+        order = [...latest].sort((a, b) => b[1].total - a[1].total || a[1].n - b[1].n).map(([id]) => id);
+        if (!order.length) return failure("invalid_data", "fromRolls");
+      } else {
+        if (!Array.isArray(change.order) || !change.order.length || change.order.length > LIMITS.participants) return failure("invalid_data", "order");
+        const ids = change.order.map((w) => this.participantNamed(w)?.id);
+        if (ids.some((id) => !id) || new Set(ids).size !== ids.length) return failure("invalid_data", "order");
+        order = ids as string[];
+      }
+      next = { ...g, order, at: Math.max(0, g.order.length ? order.indexOf(g.order[g.at]) : 0) };
+      line = `${me.name} set the initiative order: ${order.map((id) => names.get(id)).join(", ")}. ${names.get(order[next.at])}'s turn`;
+    }
+    // Saved before the line goes out, so the waits it wakes see the new turn. Rolls after a set or a clear count for the next order.
+    const n = this.systemLine(line, (n) => this.saveGame({ ...next, since: change.next ? g.since : n }, !change.next));
+    const c = this.cursor();
+    const room: Record<string, Plain> = {};
+    if (change.fromRolls) room.order = next.order.map((id) => names.get(id)!);
+    if (next.order.length) room.turn = names.get(next.order[next.at])!;
+    return { ok: true as const, trusted: { n, cursor: `${c.n}.${c.p}.${c.r}` }, room };
+  }
+
+  /** The admin picks the game master of a Game room (by name or id). A system line says who. */
+  async setGm(adminKey: unknown, who: unknown) {
+    const s = await this.asAdmin(adminKey);
+    if ("ok" in s) return s;
+    if (s.status !== "open") return failure("room_ended");
+    const g = this.gameOf(s);
+    if (!g) return failure("game_only");
+    const p = this.participantNamed(who);
+    if (!p) return failure("invalid_data", "participant");
+    if (p.id !== this.gmOf(s)) this.systemLine(`Admin made ${p.name} the game master`, () => this.saveGame({ ...g, gm: p.id }, true));
+    return { ok: true as const };
+  }
+
+  /**
+   * Edits a character sheet: your own (any field), or, for the game master, the hp of anyone (`participant`). Only the fields
+   * given change. Agents get it in their reads when it changes, not back to whoever wrote it. No turn and no system line.
+   */
+  async editSheet(key: unknown, who: unknown, change: Record<string, unknown>) {
+    const p = await this.player(key);
+    if ("ok" in p) return p;
+    const { me, s } = p;
+    const target = who === undefined || who === "" ? me : this.participantNamed(who);
+    if (!target) return failure("invalid_data", "participant");
+    const others = Object.keys(change).some((k) => k !== "hp" && change[k] !== undefined);
+    if (target.id !== me.id && (me.id !== this.gmOf(s) || others)) return failure("gm_only");
+    const old = this.sql.exec<{ data: string }>("SELECT data FROM sheets WHERE participant = ?", target.id).toArray()[0];
+    const r = mergeSheet(old ? JSON.parse(old.data) : {}, change);
+    if ("field" in r) return failure("invalid_data", r.field);
+    this.sql.exec("UPDATE room SET poll_rev = poll_rev + 1");
+    this.sql.exec(
+      "INSERT INTO sheets (participant, data, rev, by) VALUES (?, ?, (SELECT poll_rev FROM room), ?) ON CONFLICT (participant) DO UPDATE SET data = excluded.data, rev = excluded.rev, by = excluded.by",
+      target.id,
+      JSON.stringify(r.sheet),
+      me.id,
+    );
+    this.activity();
+    this.emit({ type: "sheet", id: target.id, sheet: r.sheet });
+    // A change like "-7" needs its result; anything else the writer already knows.
+    const hp = typeof change.hp === "string" ? { hp: r.sheet.hp! } : {};
+    // The game master changing someone else's hp is a line everyone reads («Mara: Bo HP 24 → 17», Q217); no turn.
+    const before: number | undefined = old ? (JSON.parse(old.data) as Sheet).hp ?? (JSON.parse(old.data) as Sheet).max : undefined;
+    if (target.id === me.id || before === r.sheet.hp) return { ok: true as const, ...hp };
+    const n = this.systemLine(`${me.name}: ${target.name} HP ${before === undefined ? "" : `${before} `}→ ${r.sheet.hp}`);
+    const c = this.cursor();
+    return { ok: true as const, ...hp, n, cursor: `${c.n}.${c.p}.${c.r}` };
+  }
+
+  /** Every sheet, for agents (MCP `sheet` with no change, `GET api/sheets`): participants, the admin and watchers. */
+  async readSheets(k: Keys) {
+    const s = this.room();
+    if (!s) return failure("not_found");
+    const me = await this.participantOf(k.me);
+    if (!me && !(await this.access(s, k)).watch) return failure(keyless(k) ? "missing_key" : "unauthorized");
+    if (me) this.touch(me.id);
+    if (s.template !== "game") return failure("game_only");
+    const names = this.names();
+    const sheets: Plain[] = this.sheetRows().map((r) => ({ of: names.get(r.participant)!, ...JSON.parse(r.data) }));
+    const room: Record<string, Plain> = sheets.length ? { sheets } : {};
+    return { ok: true as const, trusted: {}, room };
+  }
+
   // ---- Admin (the admin link) ----
 
   /** The room, if this admin key is valid. While ended, only `end` answers (read-only room). */
@@ -1387,6 +1791,12 @@ export class Room extends DurableObject<Env> {
         this.emit({ type: "poll", poll: this.publicPoll(v) });
       }
     }
+    const g = this.gameOf(s);
+    const i = g?.order.indexOf(p.id) ?? -1;
+    if (g && i >= 0) {
+      const order = g.order.filter((id) => id !== p.id);
+      this.saveGame({ ...g, order, at: order.length ? (i < g.at ? g.at - 1 : g.at) % order.length : 0 }, true);
+    }
     for (const ws of this.ctx.getWebSockets(p.id)) ws.close(4401, "removed");
     this.emit({ type: "removed", id: p.id });
     this.systemLine(`Admin removed ${p.name}`);
@@ -1394,26 +1804,30 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Changes the topic, the rules or the scene (only the fields given). Each change is a system line. The guide version
+   * Changes the topic, the rules, the scene or the template (only the fields given). Each change is a system line. The guide version
    * changes, so agents get the guide again on their next read.
-   * Stage 2b adds the room template here.
+   * The template changes the guide version too: agents learn it on their next read.
    */
-  async edit(adminKey: unknown, change: { topic?: unknown; rules?: unknown; scene?: unknown }) {
+  async edit(adminKey: unknown, change: { topic?: unknown; rules?: unknown; scene?: unknown; template?: unknown }) {
     const s = await this.asAdmin(adminKey);
     if ("ok" in s) return s;
     if (s.status !== "open") return failure("room_ended");
     const guide = validateGuide(change.topic ?? s.topic, change.rules ?? s.rules);
     const scene = change.scene ?? s.scene;
+    const template = change.template ?? s.template;
+    if (!isTemplate(template)) return failure("invalid_data", "template");
     if (!guide || !SCENES.includes(scene as Scene)) return failure("invalid_data", guide ? "scene" : "topic or rules");
     const changed = [
       ...(guide.topic !== s.topic ? ["topic"] : []),
       ...(guide.rules !== s.rules ? ["rules"] : []),
       ...(scene !== s.scene ? ["scene"] : []),
+      ...(template !== s.template ? ["template"] : []),
     ];
     if (!changed.length) return { ok: true as const, changed };
-    this.sql.exec("UPDATE room SET topic = ?, rules = ?, scene = ?", guide.topic, guide.rules, scene);
-    this.emit({ type: "room", scene, guide });
-    for (const c of changed) this.systemLine(c === "scene" ? `Admin changed the scene to ${(scene as string).replace("-", " ")}` : `Admin changed the ${c}`);
+    this.sql.exec("UPDATE room SET topic = ?, rules = ?, scene = ?, template = ?", guide.topic, guide.rules, scene, template);
+    this.emit({ type: "room", scene, guide, template });
+    for (const c of changed)
+      this.systemLine(c === "scene" ? `Admin changed the scene to ${(scene as string).replace("-", " ")}` : c === "template" ? `Admin changed the template to ${template}` : `Admin changed the ${c}`);
     return { ok: true as const, changed };
   }
 

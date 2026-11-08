@@ -12,7 +12,7 @@ export class Voice {
   private closed = false;
   private utterance: SpeechSynthesisUtterance | null = null;
 
-  constructor(private change: () => void, private error: (message: string) => void, private tone: (author: string) => number) {
+  constructor(private change: () => void, private error: (message: string) => void, private tone: (author: string) => { pitch: number; rate?: number }) {
     if (this.supported) {
       this.pickVoice();
       speechSynthesis.addEventListener('voiceschanged', this.pickVoice);
@@ -58,8 +58,9 @@ export class Voice {
       remaining = remaining.slice(cut).trimStart();
       u.lang = this.voice?.lang ?? 'en-US';
       u.voice = this.voice;
-      u.pitch = this.tone(m.author.id);
-      u.rate = 0.94;
+      const tone = this.tone(m.author.id);
+      u.pitch = tone.pitch;
+      u.rate = tone.rate ?? 0.94;
       u.onend = next;
       u.onerror = e => {
         if (this.closed || version !== this.version) return;

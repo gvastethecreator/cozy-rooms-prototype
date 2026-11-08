@@ -199,7 +199,8 @@ export function greenhouse(): Room {
   const m = k.outerWalls('#8c4b3b', '#6e705e');
   const sides = { n: frameOf(m.n, ROTATIONS.n), e: frameOf(m.e, ROTATIONS.e), s: frameOf(m.s, ROTATIONS.s), o: frameOf(m.o, ROTATIONS.o) };
   const ground = { n: frameOf(k.group, ROTATIONS.n), e: frameOf(k.group, ROTATIONS.e), s: frameOf(k.group, ROTATIONS.s), o: frameOf(k.group, ROTATIONS.o) };
-  const seats = chairCircle(k, IRON, '#e9a86a');
+  // Closer groups: with the fountain in the middle (no table), wider aisles keep the bocce court and the plants reachable.
+  const seats = chairCircle(k, IRON, '#e9a86a', 1.35);
 
   // Eave and door glass: it takes the color of the sky of the hour.
   const glass = new THREE.MeshLambertMaterial({ color: '#b1d6cf', emissive: '#b1d6cf', emissiveIntensity: 0.3 });

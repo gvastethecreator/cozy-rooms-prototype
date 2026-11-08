@@ -4,9 +4,13 @@ import * as THREE from 'three';
 import type { Display } from './rooms';
 import { size } from './ui';
 import { previewKind } from '../../src/shared';
+import { diagramImage } from './diagram';
 
-/** The attachment on show. `url` is empty for watchers: they do not download, so they only see the card. */
-export type Shown = { id: string; name: string; type: string; size: number; by: string; url: string };
+/**
+ * The attachment on show. `url` is empty for watchers: they do not download, so they only see the card. `diagram`: a Mermaid
+ * diagram from the conversation (not a file), drawn from its code; until it is ready, or if it has an error, the card stays.
+ */
+export type Shown = { id: string; name: string; type: string; size: number; by: string; url: string; diagram?: string };
 
 /** Texture pixels on the long side: the CRT shows 240 rows, so more would only spend video memory. */
 const LONG = 192;
@@ -58,7 +62,8 @@ export class AttachmentScreen {
     if (!s) return true;
     this.card(s, null);
     const k = kind(s);
-    if (s.url && k === 'image') void this.image(s);
+    if (s.diagram) diagramImage(s.diagram).then(d => this.image(s, d.url), () => {});
+    else if (s.url && k === 'image') void this.image(s, s.url);
     else if (s.url && k === 'text') void this.lines(s);
     return true;
   }
@@ -119,10 +124,10 @@ export class AttachmentScreen {
   }
 
   /** The image, whole and in proportion (contain), downscaled to the texture. If it does not load, the card stays. */
-  private async image(s: Shown) {
+  private async image(s: Shown, src: string) {
     const img = new Image();
     img.decoding = 'async';
-    img.src = s.url;
+    img.src = src;
     try { await img.decode(); } catch { return; }
     if (this.shown !== s || !img.naturalWidth) return;
     const { g, canvas: { width: W, height: H } } = this;

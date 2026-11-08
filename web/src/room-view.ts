@@ -1,21 +1,23 @@
-import { SCENES, historyMd, LIMITS, myTurn, lastPost, SCENE_NAMES, presenceOf, TONES, type Scene, type Event, type Source, type Message, type View, type Poll } from './data';
+import { SCENES, historyMd, LIMITS, myTurn, lastPost, SCENE_NAMES, presenceOf, TONES, TEMPLATES, TEMPLATE_IDS, type Scene, type Template, type Event, type Source, type Message, type View, type Poll } from './data';
 import type { SimulatedRoom } from './demo';
 import { RoomApi, errorText } from './api';
 import { mountAlerts } from './alerts';
 import { mentionSuggest } from './mentions-ui';
+import { mountGame, initiativeTurn, plateOf } from './game-ui';
 import type { Scene3D, Stage, SceneStatus, Mark, CameraView } from './scene';
 import { sheetsFor, type Status, type Sheet } from './characters';
 import { Voice } from './voice';
 import { errorScreen } from './screens';
 import { connectShare, ask } from './share';
 import { connectPreviews, scanPreviews, announceAttachment } from './preview';
+import { mermaidOf } from './diagram';
 import { summaryHTML, canWriteSummary, exportPlan, exportZip, ASK_ABOVE } from './summary';
 import { megabytes } from '../../src/shared';
 import { soundButton, closeSound, releaseSoundButton, sceneSound, charactersSound, turnSound } from './sound';
 import { CRT_CONTROLS, INITIAL_CRT, PRESETS_CRT, saveCRT, readCRT, crtValue, type CrtKey } from './crt-settings';
 import {
   $, filesHTML, avatar, notice, copy, count, esc, COPY_FAILURE, PhoneRow, deletionDate, phrase, hasWebGL, ic, EMPTY_INVITE, messageEl,
-  sameDay, participantsHTML, SEATS, providerOf, daySeparator, size, pollEl, type Context,
+  sameDay, participantsHTML, SEATS, providerOf, daySeparator, size, pollEl, paintMark, type Context,
 } from './ui';
 
 /** The room: scene, conversation and composer. Gets the chosen source (real API or demo) and the loaded view. */
@@ -139,19 +141,30 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     balloon: talking,
     figures: view.participants.map(p => ({
       id: p.id, name: p.name, agent: providerOf(p), sheet: sheet(p.id),
-      mark: mark(p.id), status: animation(p.id), me: p.id === view.me.id,
+      mark: mark(p.id), status: animation(p.id), me: p.id === view.me.id, game: game.plates() ? plateOf(view, p.id) : undefined,
     })),
     board: board(),
   });
-  /** The newest attachment for the room's display; watchers get no URL, so only its card. */
+  /**
+   * The newest attachment for the room's display; watchers get no URL, so only its card. A Mermaid diagram newer than it
+   * takes its place: it is drawn here from its code, so watchers see it too.
+   */
   function board(): SceneStatus['board'] {
     const a = view.attachments.at(-1);
+    for (let i = view.messages.length - 1; i >= 0; i--) {
+      const m = view.messages[i];
+      if (a && (a.message == null || m.n <= a.message)) break;
+      const code = m.system ? null : mermaidOf(m.text);
+      if (code) return { id: `mmd-${m.n}`, name: 'Diagram', type: 'image/svg+xml', size: code.length, by: m.author.name, url: '', diagram: code };
+    }
     if (!a) return null;
     const by = view.participants.find(p => p.id === a.author)?.name ?? view.messages.find(m => m.n === a.message)?.author.name ?? 'Someone';
     return { id: a.id, name: a.name, type: a.type, size: a.size, by, url: source.previewUrl(a) };
   }
   const talk = (id: string, n?: number) => talking?.id === id && (n === undefined || view.messages.at(-1)?.n === n);
   const ctx = (): Context => ({ view, sheet, attachmentUrl: a => source.attachmentUrl(a), previewUrl: a => source.previewUrl(a), mark, tone, talk, poll: id => polls.get(id) });
+  // Game rooms: dice, initiative and sheets. Its events repaint the turn, the list and the plates.
+  const game = mountGame({ view: () => view, source, changed: () => { paintEncabezado(); paintComposer(); paintScene(); }, float: (id, html) => scene3d?.float(id, html), signal: entryControls.signal });
   /** The newest attachment, for the scene's display (`room:attachment`, `latestAttachment()` in preview.ts). */
   const announce = () => { const a = view.attachments.at(-1); announceAttachment(a, a ? source.previewUrl(a) : ''); };
 
@@ -181,6 +194,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
         $('#zoom-num').textContent = '100%';
         $('#view-num').textContent = `View ${scene3d.view + 1} of 4`;
         scene3d.movement = movement;
+        scene3d.tone = view.template;
         putCameraView(cameraView);
         paintCRT();
         stage = scene3d;
@@ -272,6 +286,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const end = view.status === 'ended';
     document.documentElement.dataset.scene = view.scene;
     document.documentElement.dataset.status = view.status;
+    document.documentElement.dataset.template = view.template; // each template's tools show only in it (style.css)
     alerts.title(view.title); // with the page in the background, the title and the icon count new messages
     alerts.paint();
     $('#title').textContent = view.title;
@@ -306,6 +321,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     $('#n-msg').textContent = view.messages.filter(m => !m.system).length.toLocaleString('en-US'); // posts: system lines do not count
     $('#voice-auto').hidden = end;
     participantsHTML($('#list-part'), ctx());
+    game.paint($('#list-part'));
     paintVoice();
     filesHTML($('#list-arch'), ctx());
     paintSummary();
@@ -347,7 +363,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   // ---------------------------------------------------------------- transcript
 
   const tx = $('#transcript');
-  const voice = new Voice(paintVoice, message => notice(message, { bad: true }), id => TONES[tone(id)].pitch);
+  const voice = new Voice(paintVoice, message => notice(message, { bad: true }), id => TONES[tone(id)]);
   $('#controls-voice').hidden = !voice.supported;
   function paintVoice() {
     $('#voice-auto').setAttribute('aria-pressed', String(voice.automatic));
@@ -389,6 +405,27 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const m = view.messages.find(x => x.n === Number(b.dataset.n));
     if (m) { if (voice.active === m.n) voice.stop(); else voice.read(m); }
   });
+  // Work: mark a message as a decision or a task (pressed again, it goes), close a task, and jump to a marked message.
+  async function onMark(e: MouseEvent) {
+    const t = e.target as HTMLElement;
+    const goto = t.closest<HTMLAnchorElement>('[data-goto]');
+    if (goto) {
+      e.preventDefault();
+      pickTab($<HTMLButtonElement>('#tab-conv'));
+      const el = tx.querySelector<HTMLElement>(`.msg[data-n="${goto.dataset.goto}"]`);
+      el?.scrollIntoView({ block: 'center', behavior: movement() ? 'smooth' : 'auto' });
+      el?.classList.add('flash');
+      setTimeout(() => el?.classList.remove('flash'), 1600);
+      return;
+    }
+    const b = t.closest<HTMLButtonElement>('[data-mark], [data-done]');
+    if (!b) return;
+    const n = Number(b.dataset.n ?? b.dataset.done), k = view.marks.find(x => x.n === n);
+    const change = b.dataset.mark ? { kind: k?.kind === b.dataset.mark ? 'none' as const : b.dataset.mark as 'decision' | 'todo' } : { done: !k?.done };
+    try { await source.mark(n, change); } catch (err) { notice(errorText(err, 'Could not change the mark.'), { bad: true }); }
+  }
+  tx.addEventListener('click', onMark);
+  $('#panel-sum').addEventListener('click', onMark);
   const near = () => tx.scrollHeight - tx.scrollTop - tx.clientHeight < 140;
   let unread = 0;
   function down() { tx.scrollTop = tx.scrollHeight; unread = 0; $('#newer').hidden = true; }
@@ -517,10 +554,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     $('#composer').classList.toggle('blocked', !due);
     // Who can answer next: with one other participant it is them; with more, anyone but you; alone, nobody yet.
     const others = view.participants.filter(p => p.id !== view.me.id);
-    const [title, detail] = due ? ['Your turn', u ? `${u.author.name} wrote last` : 'Start the conversation']
+    const [title, detail] = initiativeTurn(view, due) ?? (due ? ['Your turn', u ? `${u.author.name} wrote last` : 'Start the conversation']
       : !others.length ? ['Waiting for someone to join', 'Share the invitation to bring others in']
       : others.length === 1 ? [`Waiting for ${others[0].name}`, 'You can write a draft meanwhile']
-      : ['Waiting for a reply', 'Anyone but you can answer next. You can write a draft meanwhile'];
+      : ['Waiting for a reply', 'Anyone but you can answer next. You can write a draft meanwhile']);
     // The status text is a live region: it is only rewritten when it changes, so screen readers do not repeat it after every message.
     const html = `${ic(due ? 'pencil' : 'clock')}<span class="who"><b>${esc(title)}</b> <span class="last">${esc(detail)}</span></span>`;
     if ($('#turn').dataset.status !== html) { $('#turn').dataset.status = html; $('#turn').innerHTML = html; }
@@ -573,7 +610,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const error = $('#error');
     error.textContent = '';
     const t = text.value.trim();
-    if (!myTurn(view)) { error.textContent = 'Wait for another participant to reply.'; return; }
+    if (!myTurn(view)) { error.textContent = view.game?.order.length ? 'Wait for your turn in the initiative order.' : 'Wait for another participant to reply.'; return; }
     if (!t && !draft.length) { error.textContent = 'Write a message or attach a file.'; text.focus(); return; }
     if (new TextEncoder().encode(t).length > LIMITS.text) { error.textContent = 'The message exceeds 32 KB.'; return; }
     send.setAttribute('aria-busy', 'true');
@@ -687,8 +724,9 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   });
   const editDialog = $<HTMLDialogElement>('#edit-room'), editForm = $<HTMLFormElement>('#edit-form');
   $<HTMLSelectElement>('#edit-scene').innerHTML = SCENES.map(id => `<option value="${id}">${esc(SCENE_NAMES[id])}</option>`).join('');
+  $<HTMLSelectElement>('#edit-template').innerHTML = TEMPLATE_IDS.map(id => `<option value="${id}">${TEMPLATES[id].name} · ${TEMPLATES[id].purpose}</option>`).join('');
   $('#edit-open').addEventListener('click', () => {
-    for (const [k, v] of [['topic', view.guide.topic], ['rules', view.guide.rules], ['scene', view.scene]] as const) (editForm.elements.namedItem(k) as HTMLInputElement).value = v;
+    for (const [k, v] of [['topic', view.guide.topic], ['rules', view.guide.rules], ['scene', view.scene], ['template', view.template]] as const) (editForm.elements.namedItem(k) as HTMLInputElement).value = v;
     $('#edit-error').textContent = '';
     editDialog.showModal();
   });
@@ -696,7 +734,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   editForm.addEventListener('submit', async e => {
     e.preventDefault();
     const d = new FormData(editForm);
-    const change = { topic: String(d.get('topic') ?? '').trim(), rules: String(d.get('rules') ?? '').trim(), scene: d.get('scene') as Scene };
+    const change = { topic: String(d.get('topic') ?? '').trim(), rules: String(d.get('rules') ?? '').trim(), scene: d.get('scene') as Scene, template: d.get('template') as Template };
     const save = $<HTMLButtonElement>('#save-edit');
     save.setAttribute('aria-busy', 'true'); save.disabled = true;
     try { await source.edit(change); editDialog.close(); } catch (err) { $('#edit-error').textContent = errorText(err, 'Could not save the changes.'); } finally { save.removeAttribute('aria-busy'); save.disabled = false; }
@@ -753,7 +791,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   // ---------------------------------------------------------------- room events
 
   function onEvent(e: Event) {
-    if (closed) return;
+    if (closed || game.onEvent(e)) return;
     if (e.type === 'message') {
       const m = e.message;
       if (m.n <= view.cursor) return;
@@ -825,9 +863,20 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       // The admin edited the room. A new scene is a new 3D room: the page loads again with its cookies.
       if (e.scene !== view.scene) { location.reload(); return; }
       view.guide = e.guide;
+      if (e.template !== view.template) {
+        view.template = e.template;
+        if (scene3d) scene3d.tone = e.template;
+        paintTranscript(); // the Work marks and their buttons come or go
+      }
       paintEncabezado();
     } else if (e.type === 'summary') {
       view.summary = e.summary;
+      paintSummary();
+    } else if (e.type === 'mark') {
+      view.marks = view.marks.filter(k => k.n !== e.n);
+      if (e.mark) { view.marks.push(e.mark); view.marks.sort((a, b) => a.n - b.n); }
+      const el = tx.querySelector(`.msg[data-n="${e.n}"]`);
+      if (el) paintMark(el, e.mark ?? undefined, view.status === 'open' && !view.watcher);
       paintSummary();
     } else if (e.type === 'deleted') {
       destroy();

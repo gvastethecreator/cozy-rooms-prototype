@@ -3,6 +3,8 @@
 import { previewKind, type PreviewKind } from '../../src/shared';
 import type { Attachment } from './data';
 import { esc, markdown } from './ui';
+import { highlight } from './highlight';
+import { drawDiagrams } from './diagram';
 
 /** The start of a text attachment: one ranged request, never the whole file. */
 const HEAD = 4096;
@@ -11,7 +13,8 @@ const FULL_INLINE = 512 * 1024;
 /** Starts already fetched, by URL: a repaint (reconnecting, a new message) does not fetch them again. 4 KB each. */
 const heads = new Map<string, string>();
 
-const textHTML = (text: string, kind: string) => kind === 'markdown' ? `<div class="mb">${markdown(text)}</div>` : `<pre><code>${esc(text)}</code></pre>`;
+/** Markdown renders like a message; code gets colors by its file name (highlight.ts); the rest is plain monospace. */
+const textHTML = (text: string, kind: string, name: string) => kind === 'markdown' ? `<div class="mb">${markdown(text)}</div>` : `<pre><code>${highlight(text, name)}</code></pre>`;
 
 async function fillText(box: HTMLElement) {
   const url = box.dataset.text!, kind = box.dataset.kind!, total = Number(box.dataset.size);
@@ -28,11 +31,12 @@ async function fillText(box: HTMLElement) {
       return;
     }
   }
-  box.innerHTML = textHTML(text, kind) + (total > HEAD
+  box.innerHTML = textHTML(text, kind, box.dataset.name ?? '') + (total > HEAD
     ? (total <= FULL_INLINE
       ? '<button type="button" class="button small pv-all" data-all>Show all</button>'
       : `<a class="button small pv-all" href="${esc(url)}" target="_blank" rel="noopener">Open the whole file</a>`)
     : '');
+  void drawDiagrams(box);
 }
 
 const seen = new IntersectionObserver(entries => {
@@ -147,7 +151,8 @@ export function connectPreviews(root: HTMLElement) {
       try {
         const r = await fetch(box.dataset.text!);
         if (!r.ok) throw new Error(String(r.status));
-        box.innerHTML = textHTML(await r.text(), box.dataset.kind!);
+        box.innerHTML = textHTML(await r.text(), box.dataset.kind!, box.dataset.name ?? '');
+        void drawDiagrams(box);
         box.classList.add('whole');
         box.focus();
       } catch { all.removeAttribute('aria-busy'); all.textContent = 'Could not load it. Try again'; }

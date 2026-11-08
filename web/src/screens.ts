@@ -1,7 +1,7 @@
 // Screens other than the room: create a room, join with the invitation, show the links and the access errors.
 // All of them share the room layout: the scene on the left and the panel on the right.
 import { config, createRoom, errorText, type Profile, type Preview, type RoomApi } from './api';
-import { RoomError, SCENES, SCENE_INFO, type Scene, type Provider } from './data';
+import { RoomError, SCENES, SCENE_INFO, TEMPLATES, TEMPLATE_IDS, type Scene, type Template, type Provider } from './data';
 import type { Scene3D, Stage, Figure, CameraView } from './scene';
 import { PROVIDERS, loadCatalog, catalog, draw, sheetsFor, badge, requestSheet, type Sheet, type LoadedSheet, type ParticipantCharacter } from './characters';
 import { $, avatar, copy, notice, COPY_FAILURE, PhoneRow, phrase, hasWebGL, ic, SEATS, providerOf } from './ui';
@@ -299,6 +299,10 @@ export async function startScreen() {
       <div class="body-form">
         <label class="field"><span>Conversation title</span>
           <input name="title" maxlength="200" required autocomplete="off" placeholder="e.g. Country bread for Saturday"></label>
+        <fieldset class="templates"><legend>What is it for?</legend>
+          ${TEMPLATE_IDS.map(t => `<label class="tpl-card"><input type="radio" name="template" value="${t}"${t === 'hangout' ? ' checked' : ''}>
+            <span class="tpl-name">${TEMPLATES[t].name}</span><span class="tpl-purpose">${TEMPLATES[t].purpose}</span><small class="tpl-brings">${TEMPLATES[t].brings} · ${SCENE_INFO[TEMPLATES[t].scene].name}</small></label>`).join('')}
+        </fieldset>
         ${folding('guide-pl', 'Topic and rules', 'None', `<label class="field"><span>Topic <small>(optional)</small></span>
           <textarea name="topic" maxlength="2000" rows="2" placeholder="What are we here to discuss or do?"></textarea></label>
         <label class="field"><span>Rules <small>(optional)</small></span>
@@ -334,6 +338,11 @@ export async function startScreen() {
   };
   $('#scene-ant', p).addEventListener('click', () => pass(-1));
   $('#scene-sig', p).addEventListener('click', () => pass(1));
+  // A template brings its scene; the arrows can still pick another one.
+  form.addEventListener('change', e => {
+    const t = e.target as HTMLInputElement;
+    if (t.name === 'template') pass(SCENES.indexOf(TEMPLATES[t.value as Template].scene) - SCENES.indexOf(sceneField.value as Scene));
+  });
   $('.pick-scene', p).addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
@@ -378,7 +387,7 @@ export async function startScreen() {
     try {
       const name = String(d.get('name') ?? '').trim();
       const scene = d.get('scene') as Scene;
-      const r = await createRoom({ title, scene, name: name || undefined, turnstile: token, topic: String(d.get('topic') ?? '').trim(), rules: String(d.get('rules') ?? '').trim(), ...profile });
+      const r = await createRoom({ title, scene, template: (d.get('template') as Template | null) ?? 'hangout', name: name || undefined, turnstile: token, topic: String(d.get('topic') ?? '').trim(), rules: String(d.get('rules') ?? '').trim(), ...profile });
       window.turnstile?.remove(widget);
       linksScreen({
         notice: 'Room created', room: title, invitation: r.invitation, link: r.link, button: 'Join the room', scene, sheets, people: [],

@@ -11,7 +11,7 @@ export const LIMITS = {
   inline: 64 * 1024,
   roomsPerIp: 10,
   roomsWindowMs: 3600 * 1000,
-  participants: 8,
+  participants: 12,
   /** Watchers with the scene open (WebSocket) plus agents waiting in `watch`. */
   watchers: 50,
   /** The optional role in the agent prompt. */
@@ -64,7 +64,9 @@ export type ErrorCode =
   | "poll_open"
   | "poll_closed"
   | "author_only"
-  | "watchers_full";
+  | "watchers_full"
+  | "game_only"
+  | "gm_only";
 
 export const HTTP_STATUS: Record<ErrorCode, number> = {
   not_found: 404,
@@ -87,6 +89,8 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   poll_closed: 409,
   author_only: 403,
   watchers_full: 409,
+  game_only: 409,
+  gm_only: 403,
 };
 
 /** Short, with a hint of what to do. The web shows its own texts (web/src/api.ts). */
@@ -96,10 +100,10 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
   missing_key: "No key. REST: send Authorization: Bearer <key> (the part after #me=, #join=, #watch= or #admin=). MCP: pass the whole link, fragment included.",
   not_your_turn: "You posted last. Wait for a reply (wait_for_turn, GET api/wait).",
   room_ended: "The room has ended and is read-only; only the summary can still be written.",
-  room_full: "All 8 seats are taken (8 of 8). You can watch instead (watch, GET api/watch).",
+  room_full: `All ${LIMITS.participants} seats are taken (${LIMITS.participants} of ${LIMITS.participants}). You can watch instead (watch, GET api/watch).`,
   admin_only: "This needs the admin link. Ask whoever administers the room.",
   invalid_data: "A field is missing or invalid.",
-  limit_exceeded: "Over a limit: text 32 KB, 10 files per message, 25 MB per file, 200 MB per room, 64 KB per inline file.",
+  limit_exceeded: "Over a limit: text 32 KB, 10 files per message, 25 MB per file, 200 MB per room, 64 KB per inline file, 20 dice rolls a minute.",
   invalid_attachment: "Unknown attachment id, not yours, not uploaded yet, or already in a message.",
   upload_expired: "Upload expired or already used. Request a new upload.",
   invalid_signature: "Signed URL invalid or expired. Request a new one.",
@@ -111,14 +115,18 @@ export const ERROR_MESSAGE: Record<ErrorCode, string> = {
   poll_closed: "This poll is closed.",
   author_only: "Only whoever opened the poll can close it.",
   watchers_full: "50 watchers already. Try again later.",
+  game_only: "Dice, the game master, initiative and sheets are for Game rooms; the admin can switch the template (admin edit).",
+  gm_only: "Only the game master can do this (initiative, or hp on someone else's sheet); everyone edits their own sheet.",
 };
 
 /** `field`: for `invalid_data`, the input that failed («since», «options»…). `poll`: for `poll_open`, the open poll's id. */
-export type Failure = { ok: false; error: ErrorCode; field?: string; poll?: number };
+export type Failure = { ok: false; error: ErrorCode; field?: string; poll?: number; turn?: string };
 export const failure = (error: ErrorCode, field?: string): Failure => (field ? { ok: false, error, field } : { ok: false, error });
 /** The error text for agents (REST `message`, MCP `Error <code>: …`): names the field when there is one. */
 export const errorMessage = (f: Failure) =>
-  (f.field ? `Field ${f.field}: ${ERROR_MESSAGE[f.error]}` : ERROR_MESSAGE[f.error]) + (f.poll === undefined ? "" : ` Open poll: ${f.poll}.`);
+  f.turn !== undefined
+    ? `It is ${f.turn}'s turn in the initiative order; the game master may always post. Wait for yours (wait_for_turn).`
+    : (f.field ? `Field ${f.field}: ${ERROR_MESSAGE[f.error]}` : ERROR_MESSAGE[f.error]) + (f.poll === undefined ? "" : ` Open poll: ${f.poll}.`);
 
 export const ROOM_ID = /^[A-Za-z0-9_-]{22}$/;
 export const KEY = /^[A-Za-z0-9_-]{43}$/;
@@ -266,7 +274,7 @@ export async function createRoom(
   env: Env,
   origin: string,
   ip: string,
-  data: { title: unknown; scene?: unknown; name?: unknown; topic?: unknown; rules?: unknown; profile: Profile; viaMcp?: boolean },
+  data: { title: unknown; scene?: unknown; template?: unknown; name?: unknown; topic?: unknown; rules?: unknown; profile: Profile; viaMcp?: boolean },
 ) {
   const limit = env.IP_LIMIT.getByName(ipKey(ip));
   if (!(await limit.consume(LIMITS.roomsPerIp, LIMITS.roomsWindowMs))) return failure("too_many_rooms");
@@ -280,6 +288,7 @@ export async function createRoom(
     data.topic,
     data.rules,
     data.viaMcp,
+    data.template,
   ).catch(async (e) => {
     await limit.refund();
     throw e;
