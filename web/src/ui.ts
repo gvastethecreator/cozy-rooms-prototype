@@ -7,6 +7,7 @@ import { previewKind } from '../../src/shared';
 import { highlightMentions } from './mentions-ui';
 import { highlight, languageOf, FOLD_LINES } from './highlight';
 import { drawDiagrams } from './diagram';
+import { paintReactions } from './reactions-ui';
 
 /** Seats per room (spec §4); the server answers `room_full` past it. */
 export const SEATS = 12;
@@ -77,11 +78,20 @@ export function markdown(md: string): string {
   return out.join('');
 }
 
-/** Short phrase for the scene's speech bubble. A code block is not read aloud: the bubble stops before it («[code]» if the message starts with one). */
-export function phrase(md: string, max = 120) {
+/** A message as plain text, up to its first code block («[code]» if it starts with one). */
+export function plainText(md: string) {
   const before = md.split('```')[0];
-  const t = before.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  return before.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[*`#>]/g, '').replace(/^\s*(\d+[.)]|-)\s+/gm, '').replace(/\s+/g, ' ').trim() || (before === md ? '' : '[code]');
+}
+/** What a reply quotes of message `m`: its first words, or its files when it has no text. */
+export function quoteOf(m: Message) {
+  const t = plainText(m.text);
+  return (t.length > 90 ? `${t.slice(0, t.lastIndexOf(' ', 89) > 40 ? t.lastIndexOf(' ', 89) : 89)}…` : t) || m.attachments.map(a => a.name).join(', ');
+}
+/** Short phrase for the scene's speech bubble: the first sentence of `plainText`. */
+export function phrase(md: string, max = 120) {
+  const t = plainText(md);
   const first = /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
   if (first.length <= max) return first;
   return first.slice(0, first.lastIndexOf(' ', max - 1)) + '…';
@@ -138,7 +148,7 @@ export type Context = {
 };
 
 /** Without `url` (watchers do not download), the file shows its name and size, without a link. */
-function fileCard(a: Attachment, url: string) {
+export function fileCard(a: Attachment, url: string) {
   const ext = (a.name.split('.').pop() ?? '').slice(0, 4).toUpperCase();
   const img = a.type.startsWith('image/');
   const data = `<span class="ext${img ? ' img' : ''}" aria-hidden="true">${img ? '' : esc(ext)}</span>
@@ -150,7 +160,7 @@ function fileCard(a: Attachment, url: string) {
 const fileHTML = (a: Attachment, url: string) => `<li>${fileCard(a, url)}</li>`;
 
 /** Images up to this size load by themselves (lazily, when they scroll into view); bigger ones wait for a tap. */
-const AUTO_IMAGE = 4 * 1024 * 1024;
+export const AUTO_IMAGE = 4 * 1024 * 1024;
 /**
  * An attachment inside a message: a preview by kind, with the file card under it (`view`: the inline URL; '' for watchers,
  * who get only the card). Nothing big downloads before it is asked for: images lazily, the rest on a tap (preview.ts).
@@ -171,27 +181,36 @@ function attachmentHTML(a: Attachment, url: string, view: string) {
   return `<li class="pv pv-${kind}">${media}${fileCard(a, url)}</li>`;
 }
 
+/** Your options in a poll, as a list: one index, several with `multi`, or none. */
+export const myPicks = (mine: Poll['myVote']) => (Array.isArray(mine) ? mine : mine == null ? [] : [mine]);
+
 /**
  * A poll card: the question, one row per option with its result bar and, when voting is possible, each row is a button.
- * Whoever opened it sees «Close poll». Once closed, it marks the winner (or the tied options).
+ * Whoever opened it sees «Close poll». Once closed, it marks the winner (or the tied options). With several answers each
+ * row toggles; a named poll shows who voted under each option. Percentages are of the people who voted.
  */
 export function pollEl(v: Poll, ctx: Context): HTMLElement {
   const el = document.createElement('section');
   el.className = `poll${v.open ? '' : ' closed'}`;
   el.dataset.poll = String(v.id);
+  if (v.multi) el.dataset.multi = '';
   el.setAttribute('aria-labelledby', `poll-${v.id}`);
   const { view } = ctx;
   const can = v.open && view.status === 'open' && !view.watcher;
   const max = Math.max(...v.votes);
+  const picks = myPicks(v.myVote);
   const rows = v.options.map((o, i) => {
     const n = v.votes[i], pct = v.voters ? Math.round((n * 100) / v.voters) : 0;
-    const mine = v.myVote === i, win = !v.open && n === max && n > 0;
-    const body = `<span class="bar-poll" style="width:${pct}%"></span><span class="text-poll">${esc(o)}${mine ? ' <span class="you">your vote</span>' : ''}${win ? ' <span class="chip">winner</span>' : ''}</span><span class="poll-n">${n.toLocaleString('en-US')} · ${pct}%</span>`;
+    const mine = picks.includes(i), win = !v.open && n === max && n > 0;
+    const who = v.by?.[i]?.length ? `<span class="poll-by">${v.by[i].map(esc).join(', ')}</span>` : '';
+    const body = `<span class="bar-poll" style="width:${pct}%"></span><span class="text-poll">${esc(o)}${mine ? ` <span class="you">${v.multi ? 'picked' : 'your vote'}</span>` : ''}${win ? ' <span class="chip">winner</span>' : ''}${who}</span><span class="poll-n">${n.toLocaleString('en-US')} · ${pct}%</span>`;
     const className = `option-poll${mine ? ' mine' : ''}${win ? ' win' : ''}`;
     return `<li>${can ? `<button type="button" class="${className}" data-vote="${i}" aria-pressed="${mine}">${body}</button>` : `<div class="${className}">${body}</div>`}</li>`;
   }).join('');
-  const status = v.open ? (can ? (v.myVote == null ? 'Tap an option to vote' : 'You can change your vote') : 'Open') : 'Closed';
-  el.innerHTML = `<div class="poll-cab"><span class="type-poll">${ic('list')}Poll</span><span class="status-poll">${status}</span><span class="count-poll">${v.open ? `${v.voters.toLocaleString('en-US')} of ${view.participants.length.toLocaleString('en-US')} voted` : `${v.voters.toLocaleString('en-US')} vote${v.voters === 1 ? '' : 's'}`}</span></div>
+  const status = v.open ? (can ? (!picks.length ? (v.multi ? 'Tap the options you want' : 'Tap an option to vote') : (v.multi ? 'Tap again to remove one' : 'You can change your vote')) : 'Open') : 'Closed';
+  const kind = [...(v.multi ? ['pick any'] : []), v.named ? 'named' : 'anonymous'].join(' · ');
+  const tally = `${v.voters.toLocaleString('en-US')} ${v.multi ? 'voter' : 'vote'}${v.voters === 1 ? '' : 's'}`;
+  el.innerHTML = `<div class="poll-cab"><span class="type-poll">${ic('list')}Poll</span><span class="kind-poll">${kind}</span><span class="status-poll">${status}</span><span class="count-poll">${v.open ? `${v.voters.toLocaleString('en-US')} of ${view.participants.length.toLocaleString('en-US')} voted` : tally}</span></div>
     <h3 class="question-poll" id="poll-${v.id}">${esc(v.question)}</h3>
     <ul class="options-poll">${rows}</ul>
     ${can && v.author.id === view.me.id ? '<button type="button" class="button small" data-close-poll>Close poll</button>' : ''}`;
@@ -199,12 +218,23 @@ export function pollEl(v: Poll, ctx: Context): HTMLElement {
 }
 
 export function messageEl(m: Message, ctx: Context): HTMLElement {
-  if (m.roll) return rollEl(m, ctx.view.me.id); // a dice roll: its card
+  if (m.roll) { // a dice roll: its card (people react to a natural 20 too)
+    const card = rollEl(m, ctx.view.me.id);
+    paintReactions(card, m.n, ctx.view.reactions[m.n], ctx.view);
+    return card;
+  }
   if (m.system) {
     // An admin action: one centered line, no author or avatar.
     const line = document.createElement('p');
-    line.className = 'sys';
     line.dataset.n = String(m.n);
+    // «Turn: Bo» (initiative, after each player's post): a quiet note under the message that passed the turn.
+    if (m.text.startsWith('Turn: ')) {
+      line.className = 'sys turn-line';
+      line.title = fullDate(m.createdAt);
+      line.textContent = m.text;
+      return line;
+    }
+    line.className = 'sys';
     line.innerHTML = `${ic('key')}<span></span> <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>`;
     line.querySelector('span')!.textContent = m.text;
     return line;
@@ -221,12 +251,18 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   const work = ctx.view.template === 'work';
   // Work: mark as a decision or a task (pressed again, the mark goes). Watchers and an ended room only see the marks.
   const canMark = work && !ctx.view.watcher && ctx.view.status === 'open' && m.poll === undefined;
-  const markButtons = canMark ? `<button type="button" class="mark-btn" data-mark="decision" data-n="${m.n}" aria-pressed="false" title="Mark as decision">${ic('flag')}<span class="vh">Mark the message from ${who} as a decision</span></button><button type="button" class="mark-btn" data-mark="todo" data-n="${m.n}" aria-pressed="false" title="Mark as task">${ic('check')}<span class="vh">Mark the message from ${who} as a task</span></button>` : '';
+  const canReply = !ctx.view.watcher && ctx.view.status === 'open';
+  // A reply opens with a short quote of the message it answers; a tap jumps there.
+  const quoted = m.replyTo ? ctx.view.messages.find(x => x.n === m.replyTo) : undefined;
+  const quote = m.replyTo
+    ? `<button type="button" class="quote" data-goto="${m.replyTo}"${quoted ? ` style="--q:${colorDe(ctx.view, quoted.author.id)}"` : ''}>${ic('reply')}<span class="vh">In reply to </span><b>${quoted ? esc(quoted.author.name) : `#${m.replyTo}`}</b><span class="vh">: </span><span class="q">${quoted ? esc(quoteOf(quoted)) : ''}</span></button>`
+    : '';
+  const markButtons = canMark ?`<button type="button" class="mark-btn" data-mark="decision" data-n="${m.n}" aria-pressed="false" title="Mark as decision">${ic('flag')}<span class="vh">Mark the message from ${who} as a decision</span></button><button type="button" class="mark-btn" data-mark="todo" data-n="${m.n}" aria-pressed="false" title="Mark as task">${ic('check')}<span class="vh">Mark the message from ${who} as a task</span></button>` : '';
   el.innerHTML = `<div class="mh"><b class="author">${who}</b>${me ? '<span class="you">you</span>' : ''}${author?.admin ? '<span class="chip admin">admin</span>' : ''}${ctx.view.game?.gm === m.author.id ? '<span class="chip gm">GM</span>' : ''}${agent ? `<span class="type">${agentLabel(agent)}</span>` : ''}
     <time datetime="${new Date(m.createdAt).toISOString()}" title="${fullDate(m.createdAt)}">${hour(m.createdAt)}</time>
-    <span class="actions-msg">${markButtons}${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
+    <span class="actions-msg">${markButtons}${m.text.trim() && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? `<button type="button" class="talk" data-n="${m.n}" aria-pressed="false" title="Read aloud">${ic('listening')}<span class="vh">Read aloud the message from ${who}</span></button>` : ''}${canReply ? `<button type="button" class="reply" data-reply="${m.n}" title="Reply">${ic('reply')}<span class="vh">Reply to the message from ${who}</span></button>` : ''}<button type="button" class="copy" data-n="${m.n}" title="Copy as Markdown">${ic('copy')}<span class="vh">Copy the message from ${who}</span></button></span></div>
     ${work ? '<div class="mark-slot"></div>' : ''}
-    <div class="mb">${markdown(m.text)}</div>
+    ${quote}<div class="mb">${markdown(m.text)}</div>
     ${m.attachments.length ? `<ul class="files" aria-label="Attachments">${m.attachments.map(a => attachmentHTML(a, ctx.attachmentUrl(a), ctx.previewUrl(a))).join('')}</ul>` : ''}`;
   // The poll replaces its text («Poll: …», for clients that do not know polls) with the card.
   const poll = m.poll === undefined ? undefined : ctx.poll(m.poll);
@@ -236,6 +272,7 @@ export function messageEl(m: Message, ctx: Context): HTMLElement {
   el.prepend(avatar(ctx.sheet(m.author.id), 'av', ctx.talk(m.author.id, m.n) ? () => ctx.talk(m.author.id, m.n) : undefined, true));
   if (agent) el.querySelector('.type')!.prepend(badge(agent));
   if (work) paintMark(el, ctx.view.marks.find(k => k.n === m.n), canMark);
+  paintReactions(el, m.n, ctx.view.reactions[m.n], ctx.view);
   if (el.querySelector('[data-mermaid]')) void drawDiagrams(el);
   return el;
 }
@@ -289,7 +326,8 @@ export function participantsHTML(list: HTMLElement, ctx: Context) {
       <span class="pd">${agent ? `<span class="type">${agentLabel(agent)}</span>` : '<span class="type">Person</span>'}
       <span class="status">${mark ? ic(mark) : '<i class="point"></i>'}${markLabel(mark)}</span></span>
       ${removable ? `<button type="button" class="button small remove-part" data-remove="${esc(p.id)}">Remove<span class="vh"> ${esc(p.name)}</span></button>` : ''}`;
-    li.prepend(avatar(ctx.sheet(p.id), 'av', () => ctx.talk(p.id)));
+    // Fleeting: the list is redrawn on each message, so a still avatar does not keep the drawing loop running.
+    li.prepend(avatar(ctx.sheet(p.id), 'av', () => ctx.talk(p.id), true));
     if (agent) li.querySelector('.type')!.prepend(badge(agent));
     if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
       const controls = document.createElement('div');

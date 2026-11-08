@@ -7,6 +7,7 @@ import { animateCRT, applyCRT, createCrtMaterial } from './crt';
 import { INITIAL_CRT, type CrtSettings } from './crt-settings';
 import { PALETTE_GLSL, paletteUniforms, applyPalette } from './postprocess';
 import { warm, createCharacter3D, pinOutline, Routines, type Character3D } from './characters3d';
+import type { Face } from './characters3d/routines';
 import { FILL } from './characters3d/builder';
 import { Director, lidWall, type ShotType, type Tone } from './cinema-camera';
 import { moment } from './rooms/common';
@@ -14,10 +15,14 @@ import { localHour } from './rooms/hour';
 import { AttachmentScreen, type Shown } from './attachment-screen';
 
 export type Mark = 'last' | 'listening' | 'away' | null;
-/** `game`: in Game rooms, the sheet line over the plate (name, class and level, an hp bar) and the GM badge. */
-export type Figure = { id: string; name: string; agent: string | null; sheet: Sheet; mark: Mark; status: Status; me: boolean; game?: { line: string; hp?: number; max?: number; gm?: boolean } };
+/**
+ * `game`: in Game rooms, the sheet line over the plate (name, class and level, an hp bar) and the GM badge.
+ * `typing`: a person writing or an agent thinking: a bubble with three dots over the plate.
+ */
+export type Figure = { id: string; name: string; agent: string | null; sheet: Sheet; mark: Mark; status: Status; me: boolean; game?: { line: string; hp?: number; max?: number; gm?: boolean }; typing?: 'writing' | 'thinking' };
 /** `board`: the last attachment, for the room's display (see `attachment-screen.ts`). */
-export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string } | null; ended: boolean; board?: Shown | null };
+/** `balloon.to`: when the speaker replies to someone's message, who that is (it talks to them). */
+export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: string; text: string; to?: string } | null; ended: boolean; board?: Shown | null };
 export interface Stage { update(e: SceneStatus): void; destroy(): void }
 /** Isometric (the default), cinematic (directs itself) or free (a perspective the user orbits). */
 export type CameraView = 'isometric' | 'cinematic' | 'free';
@@ -88,6 +93,11 @@ function rendererOf(canvas: HTMLCanvasElement) {
   r.shadowMap.autoUpdate = false;
   return r;
 }
+
+/** The gesture (and face) of each reaction emoji: 👍 nods, ❤️ nods smiling, 😂 laughs, 😮 is surprised, 🎉 claps, 🤔 thinks. */
+const REACTION_GESTURES: Record<string, ['nod' | 'clap' | 'laugh' | 'surprise' | 'contemplate', Face?]> = {
+  '👍': ['nod'], '❤️': ['nod', 'cheerful'], '😂': ['laugh'], '😮': ['surprise'], '🎉': ['clap'], '🤔': ['contemplate'],
+};
 
 export class Scene3D implements Stage {
   private renderer: THREE.WebGLRenderer;
@@ -520,7 +530,7 @@ export class Scene3D implements Stage {
   }
 
   private paintPlate(p: Character) {
-    const f = p.figure, key = `${f.name}|${p.short}|${f.mark}|${f.agent}|${f.me}|${JSON.stringify(f.game ?? '')}`;
+    const f = p.figure, key = `${f.name}|${p.short}|${f.mark}|${f.agent}|${f.me}|${f.typing ?? ''}|${JSON.stringify(f.game ?? '')}`;
     if (p.plate.dataset.key === key) return;
     p.plate.dataset.key = key;
     p.width = 0;
@@ -536,6 +546,8 @@ export class Scene3D implements Stage {
     n.dataset.short = p.short;
     p.plate.append(n);
     if (f.mark) p.plate.insertAdjacentHTML('beforeend', `<svg class="ic" aria-hidden="true"><use href="#i-${f.mark}"/></svg>`);
+    // Writing or thinking: three dots in a small bubble above the plate (the composer says it in words).
+    if (f.typing) p.plate.insertAdjacentHTML('beforeend', `<span class="typing-bubble ${f.typing}" aria-hidden="true"><i></i><i></i><i></i></span>`);
     // Game rooms: a small sheet line above the name (the plate grows upward, away from the face and the bubble).
     const g = f.game;
     p.plate.classList.toggle('with-sheet', !!g);
@@ -547,6 +559,17 @@ export class Scene3D implements Stage {
       if (g.max) line.insertAdjacentHTML('beforeend', `<span class="hp" title="HP ${g.hp} of ${g.max}"><i style="width:${Math.max(0, Math.min(100, Math.round((g.hp! * 100) / g.max)))}%"></i></span>`);
       p.plate.prepend(line);
     }
+  }
+
+  /**
+   * Someone reacted to a message: the emoji floats over their head and, seated and with motion, they make the gesture that
+   * goes with it (the routines' reactions, with their face). HTML over the canvas: no draw call stays.
+   */
+  react(id: string, emoji: string) {
+    const gesture = REACTION_GESTURES[emoji];
+    const model = this.characters.get(id)?.model;
+    if (gesture && model && this.movement()) this.routines?.reactNow(model, gesture[0], gesture[1]);
+    this.float(id, `<span class="float-emoji">${emoji}</span>`);
   }
 
   /** A short HTML burst over a character (a roll's total): it rides on their plate and removes itself. No draw call. */
@@ -688,7 +711,8 @@ export class Scene3D implements Stage {
     const end = !!this.status?.ended;
     const talkWho = [...this.characters.values()].find(p => p.figure.status === 'talk' && p.place);
     const talkWhere = talkWho && (talkWho.model?.group.position ?? talkWho.place!.pos);
-    this.routines?.frame([...this.characters.values()].flatMap(p => (p.model && p.place ? [{ model: p.model, status: p.figure.status }] : [])), t, moving, this.quality.low, end);
+    const to = this.status?.balloon?.to; // a reply: the speaker talks to the author of the quoted message
+    this.routines?.frame([...this.characters.values()].flatMap(p => (p.model && p.place ? [{ model: p.model, status: p.figure.status, ...(p.figure.id === to ? { to: true } : {}) }] : [])), t, moving, this.quality.low, end);
     for (const p of this.characters.values()) {
       if (p.place && p.model) p.model.animate(p.figure.status, t, dt, moving, end, talkWho && talkWho !== p ? talkWhere! : null);
     }
@@ -773,7 +797,7 @@ export class Scene3D implements Stage {
       const s = inScreen(q);
       const out = !s || s[0] < 0 || s[0] > W || s[1] < 0 || s[1] > H;
       const f = p.figure, shown = phone && now < p.shown;
-      const few = phone && !shown && !p.plate.classList.contains('open') && f.status !== 'talk' && f.id !== talk && f.mark !== 'last' && !f.me;
+      const few = phone && !shown && !p.plate.classList.contains('open') && f.status !== 'talk' && f.id !== talk && f.mark !== 'last' && !f.me && !f.typing;
       p.plate.classList.toggle('shown', shown);
       p.head = out ? null : s;
       p.plate.hidden = out || few || (inShot !== null && !inShot.includes(p.model!));

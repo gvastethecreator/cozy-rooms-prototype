@@ -1,7 +1,10 @@
 // Game rooms: dice the server rolls, and the character sheet's shape. Shared by the Worker and the web (no Worker APIs here).
 
-/** A roll as stored and shown: the notation, what for, every die in order, the ones a keep rule dropped, and the total. */
-export type Roll = { dice: string; for?: string; rolls: number[]; dropped?: number[]; total: number };
+/**
+ * A roll as stored and shown: the notation, what for, every die in order, the ones a keep rule dropped, the sum of the flat
+ * numbers (`mod`, only when not 0: `1d20+5` is `rolls [7], mod 5, total 12`), and the total.
+ */
+export type Roll = { dice: string; for?: string; rolls: number[]; dropped?: number[]; mod?: number; total: number };
 
 export const DICE = { notation: 60, reason: 60, terms: 10, dice: 100, sides: 1000, modifier: 1000 } as const;
 
@@ -60,9 +63,10 @@ export function roll(parsed: NonNullable<ReturnType<typeof parseDice>>, reason?:
   const rolls: number[] = [];
   const dropped: number[] = [];
   let total = 0;
+  let mod = 0;
   for (const t of parsed.terms) {
     if ("flat" in t) {
-      total += t.sign * t.flat;
+      mod += t.sign * t.flat;
       continue;
     }
     const got = Array.from({ length: t.count }, () => rng(t.sides));
@@ -77,7 +81,7 @@ export function roll(parsed: NonNullable<ReturnType<typeof parseDice>>, reason?:
     }
     total += t.sign * kept.reduce((a, b) => a + b, 0);
   }
-  return { dice: parsed.notation, ...(reason ? { for: reason } : {}), rolls, ...(dropped.length ? { dropped } : {}), total };
+  return { dice: parsed.notation, ...(reason ? { for: reason } : {}), rolls, ...(dropped.length ? { dropped } : {}), ...(mod ? { mod } : {}), total: total + mod };
 }
 
 /** «Ana rolled 2d6+3 for Stealth: 4, 5 → 12», the text the conversation and older clients read. */

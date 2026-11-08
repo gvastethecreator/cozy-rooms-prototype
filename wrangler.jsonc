@@ -48,6 +48,8 @@
     "TURN_WAIT": "40",
     // Notice before closing: seconds between «End conversation» and the close.
     "CLOSE_DELAY": "60",
+    // Turns: after this many seconds without a reply, the last author may post once more.
+    "QUIET_AFTER": "120",
     // Production Turnstile site key. Local development overrides it in .dev.vars.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFxSKHf_-DaBe816",
     // Web Push: the public half of the VAPID pair (its private half is the VAPID_PRIVATE_KEY secret). Empty: push is off.

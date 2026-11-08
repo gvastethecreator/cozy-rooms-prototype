@@ -285,9 +285,10 @@ function perWeight<T extends string>(options: T[], weight: (o: T) => number, x: 
   return options[options.length - 1];
 }
 
-export type Actor = { model: Character3D; status: Status };
+/** `to`: the one the speaker answers (it replied to their message): it talks to them, wherever they are. */
+export type Actor = { model: Character3D; status: Status; to?: boolean };
 /** Faces from the characters thread: `model.expression(name, seconds)`. While it does not exist, it does nothing. */
-type Face = 'cheerful' | 'surprise' | 'sad';
+export type Face = 'cheerful' | 'surprise' | 'sad';
 const express = (m: Character3D, e: Face, s: number) => (m as Character3D & { expression?: (e: Face, s: number) => void }).expression?.(e, s);
 const FACE: Partial<Record<Reaction | 'nod', Face>> = { clap: 'cheerful', laugh: 'cheerful', surprise: 'surprise' };
 /** The usual short gestures also enter the draw, with their weight and whether they count while listening. */
@@ -338,7 +339,7 @@ export class Routines {
   private turnStart = 0;
   /** Who the turn holder talks to: the same one for the whole phrase (the camera shoots over their shoulder). */
   private turnListener: { from: Character3D; since: number; a: Character3D } | null = null;
-  private reactions: { m: Character3D; a: Reaction | 'nod'; on: number }[] = [];
+  private reactions: { m: Character3D; a: Reaction | 'nod' | 'contemplate'; on: number; face?: Face }[] = [];
   private waves = new Map<string, number>();
   /** Since when each blocked character has been waiting (to unstick two who wait for each other in a corridor). */
   private braking = new Map<Character3D, number>();
@@ -387,6 +388,15 @@ export class Routines {
     this.T = base;
     // For checking from outside (bench scripts): the grid, the points and where each one is.
     if (FAST) (globalThis as { __routines?: Routines }).__routines = this;
+  }
+
+  /**
+   * Someone reacted to a message with an emoji: the gesture now (on the next frame), with its face. Only seated and not talking,
+   * like the end-of-turn reactions; a reaction pending for the same character is replaced, so a burst of taps is one gesture.
+   */
+  reactNow(m: Character3D, a: Reaction | 'nod' | 'contemplate', face?: Face) {
+    this.reactions = this.reactions.filter(r => r.m !== m);
+    this.reactions.push({ m, a, on: Date.now() / 1000, face });
   }
 
   /** Readable state for checking: free cells (row by row, z downward), points of interest and characters. */
@@ -768,9 +778,10 @@ export class Routines {
     };
     const hear = actors.filter(a => a.model !== h && a.status !== 'away').map(a => a.model).sort((a, b) => front(a) - front(b));
     const view = hear.filter(m => front(m) < 1.1);
-    const list = view.length ? view : hear.slice(0, 1);
+    const to = actors.find(a => a.to && hear.includes(a.model))?.model;
+    const list = to ? [to] : view.length ? view : hear.slice(0, 1);
     const t = this.turnListener;
-    if (!t || t.from !== h || t.since !== this.turnStart || !hear.includes(t.a)) this.turnListener = list.length ? { from: h, since: this.turnStart, a: list[0] } : null;
+    if (!t || t.from !== h || t.since !== this.turnStart || !hear.includes(t.a) || (to && t.a !== to)) this.turnListener = list.length ? { from: h, since: this.turnStart, a: list[0] } : null;
     h.listener = this.turnListener?.a ?? null;
   }
 
@@ -887,7 +898,7 @@ export class Routines {
       const actor = actors.find(x => x.model === r.m);
       if (actor && actor.status !== 'talk' && r.m.seated && this.visit?.host !== r.m) {
         r.m.act(r.a, t, null, this.room.drink);
-        const face = FACE[r.a];
+        const face = r.face ?? FACE[r.a as Reaction];
         if (face) express(r.m, face, ACTIONS[r.a as Reaction]?.dur ?? 2);
       }
       return false;

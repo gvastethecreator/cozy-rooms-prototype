@@ -1,4 +1,4 @@
-import { SCENES, historyMd, LIMITS, myTurn, lastPost, SCENE_NAMES, presenceOf, TONES, TEMPLATES, TEMPLATE_IDS, type Scene, type Template, type Event, type Source, type Message, type View, type Poll } from './data';
+import { SCENES, historyMd, LIMITS, myTurn, quietAt, lastPost, SCENE_NAMES, presenceOf, TONES, TEMPLATES, TEMPLATE_IDS, type Scene, type Template, type Event, type Source, type Message, type View, type Poll } from './data';
 import type { SimulatedRoom } from './demo';
 import { RoomApi, errorText } from './api';
 import { mountAlerts } from './alerts';
@@ -16,9 +16,13 @@ import { megabytes } from '../../src/shared';
 import { soundButton, closeSound, releaseSoundButton, sceneSound, charactersSound, turnSound } from './sound';
 import { CRT_CONTROLS, INITIAL_CRT, PRESETS_CRT, saveCRT, readCRT, crtValue, type CrtKey } from './crt-settings';
 import {
-  $, filesHTML, avatar, notice, copy, count, esc, COPY_FAILURE, PhoneRow, deletionDate, phrase, hasWebGL, ic, EMPTY_INVITE, messageEl,
+  $, filesHTML, avatar, notice, copy, count, esc, COPY_FAILURE, deletionDate, phrase, quoteOf, hasWebGL, ic, EMPTY_INVITE, messageEl,
   sameDay, participantsHTML, SEATS, providerOf, daySeparator, size, pollEl, paintMark, type Context,
 } from './ui';
+import { LightView } from './light-view';
+import { connectReactions, paintReactions } from './reactions-ui';
+import { mountSearch } from './search-ui';
+import { myPicks } from './ui';
 
 /** The room: scene, conversation and composer. Gets the chosen source (real API or demo) and the loaded view. */
 export async function mountRoom(source: Source, initial: View, sheets: Map<string, Sheet>, demo: SimulatedRoom | null) {
@@ -28,8 +32,12 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   const movement = () => !reduce.matches;
 
   let view: View = initial;
-  let talking: { id: string; text: string } | null = null;
+  /** `to`: whom the speaker answers (the author of the message it replies to): it looks at them. */
+  let talking: { id: string; text: string; to?: string } | null = null;
   let talkTimer = 0;
+  /** Who writes (people) or thinks (agents) now, and until when (ms). From the WebSocket; each one expires by itself. */
+  const typists = new Map<string, { kind: 'writing' | 'thinking'; until: number }>();
+  const typingOf = (id: string) => { const t = typists.get(id); return t && t.until > Date.now() ? t.kind : undefined; };
   let stage: Stage | null = null;
   let scene3d: Scene3D | null = null;
   let sceneGeneration = 0;
@@ -142,6 +150,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     figures: view.participants.map(p => ({
       id: p.id, name: p.name, agent: providerOf(p), sheet: sheet(p.id),
       mark: mark(p.id), status: animation(p.id), me: p.id === view.me.id, game: game.plates() ? plateOf(view, p.id) : undefined,
+      typing: talking?.id === p.id ? undefined : typingOf(p.id),
     })),
     board: board(),
   });
@@ -175,13 +184,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     stage?.destroy();
     stage = null;
     scene3d = null;
-    document.documentElement.classList.toggle('light-view', light);
-    $('#light-view').setAttribute('aria-pressed', String(light));
+    paintLight();
     if (light) {
       panelCRT.hidePopover();
-      const f = new PhoneRow($('#row'), $('#row-balloon'));
-      f.movement = movement;
-      stage = f;
+      stage = new LightView($('#light'), { ctx });
     } else {
       try {
         if (!hasWebGL()) throw new Error('WebGL is not available');
@@ -202,16 +208,24 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
         if (generation !== sceneGeneration || closed) return;
         console.info('3D view unavailable; using the participant row', e);
         light = true;
-        document.documentElement.classList.add('light-view');
-        $('#light-view').setAttribute('aria-pressed', 'true');
-        const f = new PhoneRow($('#row'), $('#row-balloon'));
-        f.movement = movement;
-        stage = f;
+        paintLight();
+        stage = new LightView($('#light'), { ctx });
         notice('The 3D view could not load. Light view is ready.', { bad: true });
       }
     }
     stage.update(sceneStatus());
   }
+  function paintLight() {
+    document.documentElement.classList.toggle('light-view', light);
+    $('#light-view').setAttribute('aria-pressed', String(light));
+    $('#title-scene').textContent = light ? 'Room at a glance' : `Scene: ${SCENE_NAMES[view.scene]}`;
+  }
+  // Light view: its links go to the message, close a task or open the Summary tab.
+  $('#light').addEventListener('click', e => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-open-tab]');
+    if (tab) pickTab($<HTMLButtonElement>(`#${tab.dataset.openTab}`), true);
+    else void onMark(e);
+  });
   // Phone only (CSS shows the button there): fold the scene to a strip so there is room to read.
   const fold = $('#fold-scene');
   const paintFolded = (folded: boolean) => {
@@ -297,7 +311,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const watching = view.watchers ? ` · ${view.watchers.toLocaleString('en-US')} watching` : '';
     $('#summary').textContent = `${view.participants.length} of ${SEATS} seats taken${watching}${creator ? ` · created by ${creator.name}` : ''} · ${SCENE_NAMES[view.scene]}`;
     paintClosing();
-    $('#title-scene').textContent = `Scene: ${SCENE_NAMES[view.scene]}`;
+    $('#title-scene').textContent = light ? 'Room at a glance' : `Scene: ${SCENE_NAMES[view.scene]}`;
     $('#text-topic').textContent = view.guide.topic;
     $('#text-rules').textContent = view.guide.rules;
     $('#topic-guide').hidden = !view.guide.topic;
@@ -412,8 +426,9 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     if (goto) {
       e.preventDefault();
       pickTab($<HTMLButtonElement>('#tab-conv'));
-      const el = tx.querySelector<HTMLElement>(`.msg[data-n="${goto.dataset.goto}"]`);
+      const el = tx.querySelector<HTMLElement>(`:is(.msg, .roll)[data-n="${goto.dataset.goto}"]`);
       el?.scrollIntoView({ block: 'center', behavior: movement() ? 'smooth' : 'auto' });
+      if (el) { el.tabIndex = -1; el.focus({ preventScroll: true }); } // keyboard and screen readers land on it too
       el?.classList.add('flash');
       setTimeout(() => el?.classList.remove('flash'), 1600);
       return;
@@ -467,6 +482,8 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
   }
   tx.addEventListener('scroll', () => { if (near()) { unread = 0; $('#newer').hidden = true; } });
   connectPreviews(tx);
+  connectReactions(tx, () => view, source);
+  mountSearch(tx, () => { if ($('#panel-conv').hidden) pickTab($<HTMLButtonElement>('#tab-conv')); }, entryControls.signal);
   $('#newer').addEventListener('click', down);
 
   const asMarkdown = (m: Message) => historyMd({ title: view.title, guide: { topic: '', rules: '' }, messages: [m] }).replace(/^# .*\n\n/, '');
@@ -523,6 +540,52 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
 
   const text = $<HTMLTextAreaElement>('#text');
   const send = $<HTMLButtonElement>('#send');
+  let quietTimer = 0;
+  const quietText = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`);
+
+  // «Ana is writing…» under the composer. Not a live region: it changes too often to be read aloud; the turn banner is.
+  let typingTimer = 0;
+  function paintTyping() {
+    const now = Date.now();
+    for (const [id, t] of typists) if (t.until <= now || !view.participants.some(p => p.id === id)) typists.delete(id);
+    // With an initiative order, whoever holds the turn goes first and says so.
+    const turn = view.game?.order.length ? view.game.turn : null;
+    const name = (id: string) => `${view.participants.find(p => p.id === id)?.name ?? ''}${id === turn ? ' (their turn)' : ''}`;
+    const who = (kind: 'writing' | 'thinking') => [...typists].filter(([id, t]) => t.kind === kind && id !== view.me.id).sort(([a], [b]) => Number(b === turn) - Number(a === turn)).map(([id]) => name(id));
+    const say = (names: string[], verb: string) => names.length ? `${names.length > 2 ? `${names.length} people are` : `${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'}`} ${verb}…` : '';
+    const line = [say(who('writing'), 'writing'), say(who('thinking'), 'thinking')].filter(Boolean).join(' · ');
+    const el = $('#typing');
+    if (el.textContent !== line) { el.textContent = line; el.title = line; }
+    clearTimeout(typingTimer);
+    if (typists.size) typingTimer = window.setTimeout(() => { paintTyping(); paintScene(); }, Math.min(...[...typists.values()].map(t => t.until)) - now + 50);
+  }
+  // Your own typing: one frame when you start and one every 3 s while you keep typing; it lapses by itself when you stop.
+  let typedAt = 0;
+  text.addEventListener('input', () => {
+    if (view.watcher || view.status !== 'open' || !source.typing) return;
+    if (!text.value.trim()) { if (typedAt) { typedAt = 0; source.typing(false); } return; }
+    if (Date.now() - typedAt >= 3000) { typedAt = Date.now(); source.typing(true); }
+  }, { signal: entryControls.signal });
+
+  // «Reply»: the composer shows what you answer until you send or cancel it.
+  let replyTo: number | null = null;
+  function paintReply() {
+    const m = replyTo === null ? undefined : view.messages.find(x => x.n === replyTo);
+    if (!m) replyTo = null;
+    $('#replying').hidden = !m;
+    if (!m) return;
+    $('#replying .who').textContent = m.author.name;
+    $('#replying .q').textContent = quoteOf(m);
+  }
+  tx.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-reply]');
+    if (!b) return;
+    replyTo = Number(b.dataset.reply);
+    paintReply();
+    text.focus();
+  });
+  $('#reply-cancel').addEventListener('click', () => { replyTo = null; paintReply(); text.focus(); });
+  text.addEventListener('keydown', e => { if (e.key === 'Escape' && replyTo !== null) { e.preventDefault(); replyTo = null; paintReply(); } });
   mentionSuggest(text, () => view.participants.filter(p => p.id !== view.me.id), entryControls.signal);
 
   function paintComposer() {
@@ -554,10 +617,15 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     $('#composer').classList.toggle('blocked', !due);
     // Who can answer next: with one other participant it is them; with more, anyone but you; alone, nobody yet.
     const others = view.participants.filter(p => p.id !== view.me.id);
-    const [title, detail] = initiativeTurn(view, due) ?? (due ? ['Your turn', u ? `${u.author.name} wrote last` : 'Start the conversation']
-      : !others.length ? ['Waiting for someone to join', 'Share the invitation to bring others in']
-      : others.length === 1 ? [`Waiting for ${others[0].name}`, 'You can write a draft meanwhile']
-      : ['Waiting for a reply', 'Anyone but you can answer next. You can write a draft meanwhile']);
+    // Free turns: after a silence you may post once more (spec §3). The banner says so once; a timer repaints at that moment.
+    const quiet = view.game?.order.length ? null : quietAt(view), silence = quietText(view.quietAfter);
+    clearTimeout(quietTimer);
+    if (!due && quiet !== null) quietTimer = window.setTimeout(paintComposer, quiet - Date.now() + 100);
+    const draftNote = quiet === null ? 'You can write a draft meanwhile' : `With no reply in ${silence} you can post once more`;
+    const [title, detail] = initiativeTurn(view, due) ?? (due ? ['Your turn', u?.author.id === view.me.id ? `No reply in ${silence}: you can post once more` : u ? `${u.author.name} wrote last` : 'Start the conversation']
+      : !others.length ? ['Waiting for someone to join', quiet === null ? 'Share the invitation to bring others in' : draftNote]
+      : others.length === 1 ? [`Waiting for ${others[0].name}`, draftNote]
+      : ['Waiting for a reply', `Anyone but you can answer next. ${draftNote}`]);
     // The status text is a live region: it is only rewritten when it changes, so screen readers do not repeat it after every message.
     const html = `${ic(due ? 'pencil' : 'clock')}<span class="who"><b>${esc(title)}</b> <span class="last">${esc(detail)}</span></span>`;
     if ($('#turn').dataset.status !== html) { $('#turn').dataset.status = html; $('#turn').innerHTML = html; }
@@ -615,10 +683,13 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     if (new TextEncoder().encode(t).length > LIMITS.text) { error.textContent = 'The message exceeds 32 KB.'; return; }
     send.setAttribute('aria-busy', 'true');
     try {
-      await source.post(t, [...draft]);
+      await source.post(t, [...draft], replyTo ?? undefined);
       text.value = '';
+      typedAt = 0; // the post itself ends «Writing…» for everyone
       draft.length = 0;
       paintDraft();
+      replyTo = null;
+      paintReply();
     } catch (err) {
       error.textContent = errorText(err, 'Could not send. Check your connection and try again.');
     } finally {
@@ -662,10 +733,11 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     if (!question) { error.textContent = 'Write the question.'; $<HTMLInputElement>('input[name=question]', pollForm).focus(); return; }
     if (options.length < LIMITS.optionsMin) { error.textContent = `Write at least ${LIMITS.optionsMin} options.`; return; }
     if (new Set(options.map(o => o.toLowerCase())).size !== options.length) { error.textContent = 'Each option must be different.'; return; }
-    const button = $<HTMLButtonElement>('#open-poll');
+    const button = $<HTMLButtonElement>('#submit-poll');
     button.setAttribute('aria-busy', 'true'); button.disabled = true;
     try {
-      await source.openPoll(question, options);
+      const mode = (name: string) => (pollForm.elements.namedItem(name) as HTMLInputElement).checked;
+      await source.openPoll(question, options, { multi: mode('multi'), named: mode('named') });
       pollDialog.close();
     } catch (err) {
       error.textContent = errorText(err, 'Could not open the poll. Check your connection and try again.');
@@ -680,10 +752,13 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     const id = Number(card.dataset.poll);
     const option = target.closest<HTMLButtonElement>('[data-vote]');
     try {
-      const r = option ? await source.vote(id, Number(option.dataset.vote)) : target.closest('[data-close-poll]') ? await source.closePoll(id) : null;
+      const known = polls.get(id), i = Number(option?.dataset.vote);
+      // Several answers: a tap adds or removes that option from yours, and the whole list goes.
+      const picks = known?.multi ? (myPicks(known.myVote).includes(i) ? myPicks(known.myVote).filter(x => x !== i) : [...myPicks(known.myVote), i]) : i;
+      const r = option ? await source.vote(id, picks) : target.closest('[data-close-poll]') ? await source.closePoll(id) : null;
       // `poll` events do not carry your vote: apply it from the answer, as a poll event with the counts it brings.
-      const known = polls.get(id);
-      if (r && known) onEvent({ type: 'poll', poll: { ...known, votes: r.votes, voters: r.votes.reduce((a, b) => a + b, 0), open: known.open && !r.closed, myVote: r.mine ?? null } });
+      const voters = known && r ? known.voters + (myPicks(r.mine).length ? 1 : 0) - (myPicks(known.myVote).length ? 1 : 0) : 0;
+      if (r && known) onEvent({ type: 'poll', poll: { ...known, votes: r.votes, voters, by: r.by ?? known.by, open: known.open && !r.closed, myVote: r.mine ?? (known.multi ? [] : null) } });
     } catch (err) { notice(errorText(err, 'Could not save your vote.'), { bad: true }); }
   });
   /** Repaints the card in place, without losing keyboard focus. */
@@ -801,11 +876,15 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       view.cursor = m.n;
       view.myTurn = myTurn(view);
       alerts.message(m);
+      if (typists.delete(m.author.id)) paintTyping(); // their message ends their «Writing…»
       // A system line («Admin removed Jonas») has nobody to speak it: straight to the transcript.
       if (m.system) { addMessage(m); paintComposer(); return; }
       voice.new(m, view.me.id);
       // Choreography: the speaker animates and the bubble appears; right after, it reaches the transcript.
-      talking = { id: m.author.id, text: phrase(m.text) || (m.attachments.length ? `Attached ${m.attachments.map(a => a.name).join(', ')}` : '…') };
+      // A reply looks at whoever wrote the quoted message (or rolled the quoted dice).
+      const quoted = m.replyTo ? view.messages.find(x => x.n === m.replyTo) : undefined;
+      const to = quoted?.roll?.by.id ?? (quoted && !quoted.system ? quoted.author.id : undefined);
+      talking = { id: m.author.id, text: phrase(m.text) || (m.attachments.length ? `Attached ${m.attachments.map(a => a.name).join(', ')}` : '…'), ...(to && to !== m.author.id ? { to } : {}) };
       clearTimeout(talkTimer);
       talkTimer = window.setTimeout(() => { talking = null; paintScene(); }, Math.min(7000, 2600 + talking.text.length * 35));
       paintScene();
@@ -833,6 +912,13 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       const p = view.participants.find(x => x.id === e.id);
       if (p) { p.presence = e.presence; p.seenAt = e.seenAt; }
       paintEncabezado(); paintScene();
+    } else if (e.type === 'reaction') {
+      if (Object.keys(e.reactions).length) view.reactions[e.n] = e.reactions; else delete view.reactions[e.n];
+      const el = tx.querySelector<HTMLElement>(`.msg[data-n="${e.n}"], .roll[data-n="${e.n}"]`);
+      if (el) paintReactions(el, e.n, e.reactions, view);
+      if (light) paintScene(); // the Light view shows the reactions to the last message
+      // Whoever reacted makes the gesture in the scene, with the emoji over their head for a moment.
+      if (e.on) scene3d?.react(e.by, e.emoji);
     } else if (e.type === 'poll') {
       const preview = savePoll(e.poll);
       paintPoll(e.poll);
@@ -844,6 +930,10 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
     } else if (e.type === 'watchers') {
       view.watchers = e.n;
       paintEncabezado();
+    } else if (e.type === 'typing') {
+      if (e.kind) typists.set(e.id, { kind: e.kind, until: Date.now() + (e.ttl ?? 6) * 1000 });
+      else typists.delete(e.id);
+      paintTyping(); paintScene();
     } else if (e.type === 'view') {
       view = { ...e.view, watcher: view.watcher, canJoin: view.canJoin };
       polls.clear();
@@ -851,7 +941,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       assigned = sheetsFor(sheets, view.participants);
       talking = null;
       announce();
-      paintEncabezado(); paintTranscript(); paintComposer(); paintScene();
+      paintEncabezado(); paintTranscript(); paintComposer(); paintReply(); paintTyping(); paintScene();
     } else if (e.type === 'status') {
       view.status = 'ended';
       view.deleteAt = e.deleteAt;
@@ -867,6 +957,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
         view.template = e.template;
         if (scene3d) scene3d.tone = e.template;
         paintTranscript(); // the Work marks and their buttons come or go
+        paintScene(); // and the Light view's cards
       }
       paintEncabezado();
     } else if (e.type === 'summary') {
@@ -878,6 +969,7 @@ export async function mountRoom(source: Source, initial: View, sheets: Map<strin
       const el = tx.querySelector(`.msg[data-n="${e.n}"]`);
       if (el) paintMark(el, e.mark ?? undefined, view.status === 'open' && !view.watcher);
       paintSummary();
+      if (light) paintScene(); // Light view lists the open tasks and decisions
     } else if (e.type === 'deleted') {
       destroy();
       errorScreen('This room was deleted', 'Its messages and files are gone. You can start a new room.');

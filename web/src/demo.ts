@@ -1,9 +1,12 @@
 // Simulated room: only for ?demo=1. Speaks `Source` with the same fields as the real API.
-import { RoomError, historyMd, myTurn, markOf, TEMPLATE_IDS, type Attachment, type Scene, type Template, type MarkKind, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind } from './data';
+import { RoomError, historyMd, myTurn, markOf, TEMPLATE_IDS, REACTIONS, type Reaction, type Attachment, type Scene, type Template, type MarkKind, type Event, type Source, type Message, type Participant, type View, type Poll, type PollResult, type ShareData, type LinkKind } from './data';
 
 const MIN = 60_000;
 /** The same answer as the real API to a vote or a close. */
-const result = (v: Poll): PollResult => ({ votes: [...v.votes], ...(v.myVote == null ? {} : { mine: v.myVote }), ...(v.open ? {} : { closed: v.closedBy ?? 'author' }) });
+const result = (v: Poll): PollResult => ({ votes: [...v.votes], ...(v.by ? { by: structuredClone(v.by) } : {}), ...(v.myVote == null ? {} : { mine: structuredClone(v.myVote) }), ...(v.open ? {} : { closed: v.closedBy ?? 'author' }) });
+/** Lines for `?messages=N`, the long room to check the search. */
+const FILLER = ['Proofing takes longer in a cold kitchen.', 'Café crème or plain water for the steam tray?', 'The starter doubled in six hours today.',
+  'Scoring at 45 degrees gives a better ear.', 'Rye flour makes the crumb darker and denser.', 'Bake at 250 °C for 20 minutes, then lower it.'];
 const now = Date.now();
 // The last seven only appear with ?participants=6..12 (up to 12, the room maximum).
 const P: Participant[] = [
@@ -21,11 +24,11 @@ const P: Participant[] = [
   { id: 'bruno', name: 'Bruno', creator: false, type: 'person', provider: null, character: null, presence: 'active', seenAt: now },
 ];
 
-type Script = { from: string; text: string; attachments?: [string, string, number][] };
+type Script = { from: string; text: string; attachments?: [string, string, number][]; replyTo?: number };
 const START: Script[] = [
   { from: 'lucia', text: 'I want to bake country bread for Saturday. Here is my recipe: it always turns out **very dense**.', attachments: [['bread-recipe.md', 'text/markdown', 2140]] },
   { from: 'claude', text: 'I read the recipe. Hydration is at 62%. For a more open crumb, I would try:\n\n- increasing the water to **72%**\n- a 40-minute autolyse\n- bread flour with 10% whole wheat' },
-  { from: 'martin', text: 'I use a rye sourdough starter, and it changed everything. Do you have an active starter, Lucía?' },
+  { from: 'martin', text: 'I use a rye sourdough starter, and it changed everything. Do you have an active starter, Lucía?', replyTo: 1 },
   { from: 'codex', text: 'I made a fermentation chart based on kitchen temperature:\n\n```\ntemp    bulk    folds\n20 °C   6 h     5\n22 °C   5 h     4\n24 °C   4 h     4\n```', attachments: [['fermentation-times.csv', 'text/csv', 4096]] },
 ];
 const FOLLOW: Script[] = [
@@ -45,6 +48,7 @@ export class SimulatedRoom implements Source {
   private step = 0;
   private script: Script[];
   private timer = 0;
+  private typer = 0;
   private blobs = new Map<string, string>();
   private content = new Map<string, Blob>();
 
@@ -67,15 +71,25 @@ export class SimulatedRoom implements Source {
       // `?template=work|game|hangout` (default hangout) to check each template's tools.
       template: TEMPLATE_IDS.find(t => t === url.get('template')) ?? 'hangout',
       guide: { topic: 'Plan a loaf of country bread for Saturday.', rules: 'Share practical steps and explain your assumptions. Let another participant reply before speaking again.' },
-      closesAt: null, seats: { taken: participants.length, total: 12 }, watchers: 2, polls: [],
-      participants, awayTimeout: 10 * MIN, messages: [], attachments: [], cursor: 0, me: participants[0], myTurn: true,
+      closesAt: null, seats: { taken: participants.length, total: 12 }, watchers: 2, polls: [], reactions: {},
+      participants, awayTimeout: 10 * MIN, quietAfter: 2 * MIN, messages: [], attachments: [], cursor: 0, me: participants[0], myTurn: true,
       invitation: `${baseLink}#join=Jq3vN8pL2xR7tY4wK9mB1cF6hD0sA5gE2uI8oZ3nV7`, watch: `${baseLink}#watch=Wt5rE2yU8iO1pA4sD7fG0hJ3kL6zX9cV2bN5mQ8wE1`,
       link: `${baseLink}#me=Zt4b0b3n1rQm8VYw2cA7xH9kD5sF6gJ0lP3uE1iO`,
       admin: true, adminLink: `${baseLink}#admin=Ad7mN2bV5cX8zL1kJ4hG7fD0sA3pO6iU9yT2rE5wQ8`,
       createdAt: now - 25 * MIN, endedAt: null, summary: null,
     };
     participants[0].admin = true;
-    START.forEach((g, i) => this.add(author(g, i), now - (START.length - i) * 3 * MIN));
+    // `?messages=N` (up to 1000): N older messages first, with a file every 25 and a system line every 60, to check the search.
+    const filler = Math.min(1000, Math.max(0, Math.trunc(Number(url.get('messages')) || 0)));
+    for (let i = 0; i < filler; i++) {
+      const at = now - (START.length + filler - i) * 3 * MIN;
+      if (i % 60 === 59) { this.v.messages.push({ n: ++this.v.cursor, author: { id: '', name: 'Admin' }, text: 'Admin renewed the invitation link', createdAt: at, attachments: [], system: true }); continue; }
+      this.add({ from: participants[i % n].id, text: `#${i + 1} · ${FILLER[i % FILLER.length]}`, ...(i % 25 === 0 ? { attachments: [[`proof-log-${i + 1}.txt`, 'text/plain', 320]] } : {}) }, at);
+    }
+    if (filler) this.v.createdAt = this.v.messages[0].createdAt - MIN;
+    const before = this.v.cursor; // the script's replies count from its own first message
+    START.forEach((g, i) => this.add({ ...author(g, i), ...(g.replyTo ? { replyTo: g.replyTo + before } : {}) }, now - (START.length - i) * 3 * MIN));
+    this.v.reactions[this.v.cursor - START.length + 1] = { '👍': ['claude', 'codex'], '🎉': ['martin'] }; // the recipe already got some
     if (options.ended) { this.v.status = 'ended'; this.v.deleteAt = now + 48 * 60 * MIN - 47 * MIN; this.v.endedAt = now - 47 * MIN; this.v.createdAt = now - 95 * MIN; }
     if (options.auto !== false && !options.ended) this.schedule(2600);
   }
@@ -88,7 +102,7 @@ export class SimulatedRoom implements Source {
       this.content.set(id, new Blob([`Sample file from the demo room: ${name}\n`], { type: type }));
       return { id, name, type, size, author: author.id, message: n };
     });
-    const m: Message = { n, author: { id: author.id, name: author.name }, text: g.text, createdAt, attachments };
+    const m: Message = { n, author: { id: author.id, name: author.name }, text: g.text, createdAt, attachments, ...(g.replyTo ? { replyTo: g.replyTo } : {}) };
     this.v.messages.push(m);
     const mark = markOf(g.text);
     if (mark) this.v.marks.push({ n, ...mark, by: author.name, at: createdAt });
@@ -102,7 +116,14 @@ export class SimulatedRoom implements Source {
 
   private schedule(ms: number) {
     clearTimeout(this.timer);
+    clearTimeout(this.typer);
     this.timer = window.setTimeout(() => { this.next(); this.schedule(7000); }, ms);
+    // A few seconds before, whoever posts next shows «Writing…» (a person) or «Thinking…» (an agent), as in a real room.
+    this.typer = window.setTimeout(() => {
+      const last = this.v.messages.at(-1)?.author.id, g = this.script.slice(this.step).find(x => x.from !== last);
+      const p = g && this.v.participants.find(x => x.id === g.from);
+      if (p && this.v.status === 'open') this.emit({ type: 'typing', id: p.id, kind: p.type === 'agent' ? 'thinking' : 'writing', ttl: 6 });
+    }, Math.max(0, ms - 3000));
   }
 
   /** Posts the next scripted message following the turn rule. Used by the captures. */
@@ -117,15 +138,34 @@ export class SimulatedRoom implements Source {
     const g = script[this.step++];
     const m = this.add(g, Date.now());
     this.emit({ type: 'message', message: structuredClone(m) });
+    // Someone else reacts to it a moment later, as people do (and the scene shows the gesture).
+    const fan = this.v.participants.filter(p => p.id !== m.author.id)[m.n % Math.max(1, this.v.participants.length - 1)];
+    if (fan) window.setTimeout(() => this.reactAs(fan.id, m.n, REACTIONS[m.n % REACTIONS.length], true), 2400);
     return true;
+  }
+
+  async react(n: number, emoji: Reaction, on: boolean) {
+    if (this.v.status !== 'open') throw new RoomError('room_ended', 'The room is read-only.');
+    this.reactAs(this.v.me.id, n, emoji, on);
+  }
+
+  private reactAs(id: string, n: number, emoji: Reaction, on: boolean) {
+    const r = this.v.reactions[n] ??= {};
+    const ids = (r[emoji] ?? []).filter(x => x !== id);
+    if (on) ids.push(id);
+    if (ids.length) r[emoji] = ids; else delete r[emoji];
+    const ordered = Object.fromEntries(REACTIONS.flatMap(e => (r[e] ? [[e, r[e]]] : [])));
+    this.v.reactions[n] = ordered;
+    if (!Object.keys(ordered).length) delete this.v.reactions[n];
+    this.emit({ type: 'reaction', n, reactions: structuredClone(ordered), by: id, emoji, on });
   }
 
   async load() { return structuredClone(this.v); }
 
-  async post(text: string, files: File[]) {
+  async post(text: string, files: File[], replyTo?: number) {
     if (this.v.status !== 'open') throw new RoomError('room_ended', 'The room is read-only.');
     if (!myTurn(this.v)) throw new RoomError('not_your_turn', 'Wait for another participant to reply.');
-    const m = this.add({ from: this.v.me.id, text, attachments: files.map(f => [f.name, f.type || 'application/octet-stream', f.size]) }, Date.now());
+    const m = this.add({ from: this.v.me.id, text, replyTo, attachments: files.map(f => [f.name, f.type || 'application/octet-stream', f.size]) }, Date.now());
     files.forEach((f, i) => this.content.set(m.attachments[i].id, f));
     this.emit({ type: 'message', message: structuredClone(m) });
     this.emitMark(m.n);
@@ -177,33 +217,39 @@ export class SimulatedRoom implements Source {
   }
 
   /** Simulated polls: the others vote by themselves a few seconds later. */
-  async openPoll(question: string, options: string[]) {
+  async openPoll(question: string, options: string[], mode: { multi?: boolean; named?: boolean } = {}) {
     if (!myTurn(this.v)) throw new RoomError('not_your_turn', 'Wait for another participant to reply.');
     if (this.v.polls.some(v => v.open)) throw new RoomError('poll_open', 'Another poll is already open.');
     const m = this.add({ from: this.v.me.id, text: `Poll: ${question}\n\n${options.map((o, i) => `${i + 1}. ${o}`).join('\n')}` }, Date.now());
     const v: Poll = {
       id: this.v.polls.length + 1, author: m.author, question, options, votes: options.map(() => 0), voters: 0,
-      open: true, message: m.n, createdAt: m.createdAt, closedAt: null, myVote: null,
+      open: true, message: m.n, createdAt: m.createdAt, closedAt: null, myVote: mode.multi ? [] : null,
+      ...(mode.multi ? { multi: true as const } : {}), ...(mode.named ? { named: true as const, by: options.map(() => []) } : {}),
     };
     m.poll = v.id;
     this.v.polls.push(v);
     this.emit({ type: 'message', message: structuredClone(m) });
     this.emit({ type: 'poll', poll: structuredClone(v) });
-    this.v.participants.filter(p => p.id !== this.v.me.id).forEach((_, i) => window.setTimeout(() => {
+    this.v.participants.filter(p => p.id !== this.v.me.id).forEach((p, i) => window.setTimeout(() => {
       if (!v.open) return;
-      v.votes[(i * 7 + v.id) % options.length]++;
+      // With several answers, every other one picks a second option too.
+      const picks = [...new Set([(i * 7 + v.id) % options.length, ...(v.multi && i % 2 ? [(i * 3 + 1) % options.length] : [])])];
+      for (const k of picks) { v.votes[k]++; v.by?.[k].push(p.name); }
       v.voters++;
       if (v.voters >= this.v.participants.length) this.close(v);
       else this.emit({ type: 'poll', poll: structuredClone({ ...v, myVote: undefined }) });
     }, 1500 + i * 1200));
   }
 
-  async vote(id: number, option: number) {
+  async vote(id: number, option: number | number[]) {
     const v = this.v.polls.find(x => x.id === id);
     if (!v?.open) throw new RoomError('poll_closed', 'This poll is closed.');
-    if (v.myVote != null) v.votes[v.myVote]--; else v.voters++;
-    v.votes[option]++;
-    v.myVote = option;
+    const before = Array.isArray(v.myVote) ? v.myVote : v.myVote == null ? [] : [v.myVote];
+    const after = Array.isArray(option) ? option : [option];
+    for (const k of before) { v.votes[k]--; v.by?.[k].splice(v.by[k].indexOf(this.v.me.name), 1); }
+    for (const k of after) { v.votes[k]++; v.by?.[k].push(this.v.me.name); }
+    v.voters += (after.length ? 1 : 0) - (before.length ? 1 : 0);
+    v.myVote = v.multi ? after : after[0];
     if (v.voters >= this.v.participants.length) this.close(v);
     else this.emit({ type: 'poll', poll: structuredClone(v) });
     return result(v);
