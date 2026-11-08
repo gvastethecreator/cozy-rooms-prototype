@@ -2,8 +2,8 @@
 // and `demo.ts` with a simulated room (only with ?demo=1).
 
 import { SCENES, SCENE_INFO, type Scene } from '../../src/scenes';
-import { summaryMd, markOf, TEMPLATES, TEMPLATE_IDS, type Summary, type Template, type Mark, type MarkKind } from '../../src/shared';
-export { SCENES, SCENE_INFO, type Scene, type Summary, TEMPLATES, TEMPLATE_IDS, markOf, type Template, type Mark, type MarkKind };
+import { summaryMd, markOf, reactionsMd, replyMd, TEMPLATES, TEMPLATE_IDS, REACTIONS, fold, type Summary, type Template, type Mark, type MarkKind, type Reaction, type Reactions } from '../../src/shared';
+export { SCENES, SCENE_INFO, type Scene, type Summary, TEMPLATES, TEMPLATE_IDS, markOf, REACTIONS, fold, type Template, type Mark, type MarkKind, type Reaction, type Reactions };
 import type { Roll, Sheet as GameSheet } from '../../src/game';
 export type { Roll, GameSheet };
 /** Game rooms: the game master, the initiative order (ids; empty: free turns), whose turn it is, and each sheet by participant id. */
@@ -36,12 +36,18 @@ export type Attachment = { id: string; name: string; type: string; size: number;
 /** `poll`: only on the message that opened a poll. `system`: an admin action («Admin removed Jonas»), without an author. */
 export type Message = { n: number; author: { id: string; name: string }; text: string; createdAt: number; attachments: Attachment[]; poll?: number; system?: true;
   /** A dice roll (a system line): who rolled and what came out. */
-  roll?: Roll & { by: { id: string; name: string } } };
-/** Live results. `myVote` only comes in the view and in your own vote; events do not carry it. */
+  roll?: Roll & { by: { id: string; name: string } };
+  /** A reply: the number of the message it answers. */
+  replyTo?: number };
+/**
+ * Live results. `myVote` only comes in the view and in your own vote; events do not carry it. `multi`: each person may pick
+ * several options (`myVote` is then a list); `named`: `by` says who voted for each option. Both are fixed when it opens.
+ */
 export type Poll = {
   id: number; author: { id: string; name: string }; question: string; options: string[];
   votes: number[]; voters: number; open: boolean; message: number; createdAt: number; closedAt: number | null;
-  myVote?: number | null;
+  multi?: true; named?: true; by?: string[][];
+  myVote?: number | number[] | null;
   /** Once closed: why, and the winning option or the tied ones. */
   closedBy?: ClosedBy; winner?: number; tie?: number[];
 };
@@ -63,9 +69,13 @@ export type View = {
   watchers: number;
   participants: Participant[];
   awayTimeout: number;
+  /** Ms without a reply after which the last author may post once more (spec §3). */
+  quietAfter: number;
   messages: Message[];
   attachments: Attachment[];
   polls: Poll[];
+  /** Reactions by message number: each emoji with the ids of who put it. */
+  reactions: Record<number, Reactions>;
   cursor: number;
   createdAt: number;
   /** When it ended; null while open. */
@@ -97,8 +107,11 @@ export type Event =
   | { type: 'deleted' }
   | { type: 'presence'; id: string; presence: Presence; seenAt: number }
   | { type: 'poll'; poll: Poll }
+  | { type: 'reaction'; n: number; reactions: Reactions; by: string; emoji: Reaction; on: boolean } // someone put or took away an emoji
   | { type: 'closing'; closesAt: number }
   | { type: 'watchers'; n: number }
+  /** Someone is writing (a person) or thinking (an agent) for `ttl` seconds unless renewed; without `kind`, they stopped. */
+  | { type: 'typing'; id: string; kind?: 'writing' | 'thinking'; ttl?: number }
   | { type: 'view'; view: View } // the client reconnected and read everything again
   | { type: 'removed'; id: string } // the admin removed a participant
   | { type: 'room'; scene: Scene; guide: Guide; template: Template } // the admin edited the room
@@ -113,7 +126,7 @@ export class RoomError extends Error {
 }
 
 /** Answer to a vote or a close (docs/api.md): the counts, your vote, and `closed` once it closed. */
-export type PollResult = { votes: number[]; mine?: number; closed?: ClosedBy; winner?: number; tie?: number[] };
+export type PollResult = { votes: number[]; by?: string[][]; mine?: number | number[]; closed?: ClosedBy; winner?: number; tie?: number[] };
 /** Why a poll closed: its opener closed it, everyone voted, or the room ended. */
 export type ClosedBy = 'author' | 'all_voted' | 'room_ended';
 
@@ -123,13 +136,17 @@ export type LinkKind = 'join' | 'watch' | 'admin';
 
 export interface Source {
   load(): Promise<View>;
-  /** The message arrives as a `message` event (over the WebSocket in the real room). */
-  post(text: string, files: File[]): Promise<void>;
+  /** The message arrives as a `message` event (over the WebSocket in the real room). `replyTo`: the message it answers. */
+  post(text: string, files: File[], replyTo?: number): Promise<void>;
+  /** You are typing (sent at the start and every few seconds) or stopped. Others see «Writing…». */
+  typing?(on: boolean): void;
   /** Starts the closing notice; the room becomes ended by itself when it runs out. */
   end(): Promise<void>;
-  openPoll(question: string, options: string[]): Promise<void>;
-  /** Your vote comes only in the answer: `poll` events do not carry it. */
-  vote(id: number, option: number): Promise<PollResult>;
+  openPoll(question: string, options: string[], mode?: { multi?: boolean; named?: boolean }): Promise<void>;
+  /** Your vote comes only in the answer: `poll` events do not carry it. A list in polls with several answers. */
+  vote(id: number, option: number | number[]): Promise<PollResult>;
+  /** Puts or takes away your emoji on message `n`. Arrives as a `reaction` event. */
+  react(n: number, emoji: Reaction, on: boolean): Promise<void>;
   closePoll(id: number): Promise<PollResult>;
   listen(fn: (e: Event) => void): void;
   attachmentUrl(a: Attachment): string;
@@ -159,10 +176,22 @@ export const LIMITS = { text: 32 * 1024, attachmentsPerMessage: 10, perFile: 25 
  * Last message is someone else's → my turn. Same rule as the server (spec §3). With an initiative order (Game rooms): the
  * game master always, and the player whose turn it is, once.
  */
-export function myTurn(v: Pick<View, 'status' | 'messages' | 'me' | 'watcher' | 'game'>) {
+export function myTurn(v: Pick<View, 'status' | 'messages' | 'me' | 'watcher' | 'game' | 'quietAfter'>, now = Date.now()) {
   if (v.watcher || v.status !== 'open') return false;
   const g = v.game, mine = lastPost(v.messages)?.author.id === v.me.id;
-  return g?.order.length ? v.me.id === g.gm || (g.turn === v.me.id && !mine) : !mine;
+  if (g?.order.length) return v.me.id === g.gm || (g.turn === v.me.id && !mine);
+  const q = quietAt(v);
+  return !mine || (q !== null && q <= now);
+}
+/**
+ * Free turns: when you, the last author, may post once more because nobody answered (ms), or null (someone else posted
+ * last, or you already did it once). The same rule as the server's (spec §3).
+ */
+export function quietAt(v: Pick<View, 'messages' | 'me' | 'quietAfter'>): number | null {
+  const last: Message[] = [];
+  for (let i = v.messages.length - 1; i >= 0 && last.length < 2; i--) if (!v.messages[i].system) last.push(v.messages[i]);
+  const [a, b] = last;
+  return a?.author.id === v.me.id && b?.author.id !== v.me.id ? a.createdAt + v.quietAfter : null;
 }
 /** The last message someone posted: system lines do not count for turns. */
 export function lastPost(messages: Message[]) {
@@ -174,12 +203,15 @@ export const presenceOf = (p: Participant, awayTimeout: number, now = Date.now()
   p.presence === 'active' && now >= p.seenAt + awayTimeout ? 'away' : p.presence;
 
 /** With `createdAt`, the summary and the automatic data go first, as in the server's `history.md`. */
-export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'> & Partial<Pick<View, 'createdAt' | 'endedAt' | 'summary' | 'polls' | 'attachments' | 'marks'>>): string {
+export function historyMd(v: Pick<View, 'title' | 'messages' | 'guide'> & Partial<Pick<View, 'createdAt' | 'endedAt' | 'summary' | 'polls' | 'attachments' | 'marks' | 'reactions'>>): string {
   const hour = (t: number) => new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
   const parts = v.messages.map(m => {
-    if (m.system) return `_${m.text} · ${hour(m.createdAt)}_`;
+    const reacted = reactionsMd(v.reactions?.[m.n]);
+    const r = reacted ? `\n\n${reacted}` : '';
+    if (m.system) return `_${m.text} · ${hour(m.createdAt)}_${r}`;
     const adj = m.attachments.length ? `\n\nAttachments: ${m.attachments.map(a => a.name).join(', ')}` : '';
-    return `**${m.author.name}** · ${hour(m.createdAt)}\n\n${m.text}${adj}`;
+    const reply = m.replyTo ? `${replyMd(m, v.messages)}\n\n` : ''; // «↪ #12 · Ana: «…»»
+    return `**${m.author.name}** · ${hour(m.createdAt)} · #${m.n}\n\n${reply}${m.text}${adj}${r}`;
   });
   const guide = `${v.guide.topic ? `## Topic\n\n${v.guide.topic}\n\n` : ''}${v.guide.rules ? `## Rules\n\n${v.guide.rules}\n\n` : ''}`;
   const head = v.createdAt ? `${summaryMd({ createdAt: v.createdAt, endedAt: v.endedAt ?? null, summary: v.summary ?? null, marks: v.marks, messages: v.messages, polls: v.polls ?? [], attachments: v.attachments ?? [] }, t => new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}\n` : '';

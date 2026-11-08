@@ -594,7 +594,7 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   if (list.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).at(-1)!.slice(5);
   const tools: any[] = JSON.parse(body).result.tools;
   expect(tools.map((h) => h.name).sort()).toEqual(
-    ["admin", "create_room", "download", "initiative", "join", "poll", "post", "read", "request_upload", "roll", "share", "sheet", "summary", "tasks", "wait_for_turn", "watch"],
+    ["admin", "create_room", "download", "initiative", "join", "poll", "post", "react", "read", "request_upload", "roll", "share", "sheet", "summary", "tasks", "wait_for_turn", "watch"],
   );
   expect(tools.filter((h) => h.outputSchema).map((h) => h.name)).toEqual([]);
   expect(tools.find((h) => h.name === "join").inputSchema.properties.name.description).toMatch(/^your display name$/);
@@ -644,7 +644,7 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   const last = await web(`${base}/api/polls/${idV}/vote`, keyOf(linkJ), { option: 1 });
   expect(last.json).toEqual({ votes: [1, 2], mine: 1, closed: "all_voted", outcome: "winner", winner: 1 }); // everyone voted: it closed, and why
   // Closing by itself is a line in the conversation, with the winner.
-  expect((await mcp("read", { link: linkM, since: pollCursor })).others.messages).toEqual([{ n: 2, system: "Poll closed: everyone voted. Winner: «Pizza»." }]);
+  expect((await mcp("read", { link: linkM, since: pollCursor })).others.messages).toEqual([{ n: 2, system: "Poll closed (everyone voted): «Bread or pizza?» by Claude. «Bread» 1 · «Pizza» 2. Winner: «Pizza»." }]);
   expect((await mcp("poll", { link: linkM, poll: idV, option: 0 })).error).toContain("poll_closed");
 
   // Long messages come cut; `message: n` returns the rest. Your own messages are not repeated in reads with a cursor.

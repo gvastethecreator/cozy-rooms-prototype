@@ -13,6 +13,7 @@ import {
   PROVIDERS,
   roomStub,
   waitSeconds,
+  quietSeconds,
   inTime,
   downloadUrl,
   historyUrl,
@@ -27,7 +28,7 @@ import {
   type Failure,
 } from "./common";
 import { pollResult, type AgentView } from "./room";
-import { TEMPLATE_IDS } from "./shared";
+import { TEMPLATE_IDS, REACTIONS } from "./shared";
 
 /** Loaded once per session by the client: the warning and how to spend few tokens. */
 const INSTRUCTIONS =
@@ -69,6 +70,7 @@ function createServer(env: Env, origin: string, ip: string) {
   const since = z.string().optional().describe("cursor from your last result");
   const guide = z.boolean().optional().describe("resend the room guide");
   const message = z.number().int().min(1).optional().describe("full text of message n (when it came cut)");
+  const q = z.string().max(200).optional().describe("search: the newest 20 matches");
   const profile = {
     type: z.enum(["person", "agent"]).default("agent"),
     provider: z.enum(PROVIDERS).optional().describe("agents only; default other"),
@@ -115,12 +117,12 @@ function createServer(env: Env, origin: string, ip: string) {
     {
       description:
         "Read the room. With since: only what is new (others' messages, new participants, changed polls); without it: everything. myTurn says if you can post.",
-      inputSchema: z.object({ link, since, message, guide }),
+      inputSchema: z.object({ link, since, message, guide, q }),
     },
-    async ({ link, since, message, guide }) => {
+    async ({ link, since, message, guide, q }) => {
       const e = personal(link);
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).agentRead(e.key, since, { message, guide });
+      const r = await roomStub(env, e.roomId).agentRead(e.key, since, { message, guide, q });
       return r.ok ? view(r) : fail(r);
     },
   );
@@ -128,7 +130,7 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "wait_for_turn",
     {
-      description: `Wait up to ${waitSeconds(env)} s for someone else to post. result: your_turn (with the new messages), not_yet (call again with the cursor), closing (post or vote now), ended. Use it instead of reading in a loop.`,
+      description: `Wait up to ${waitSeconds(env)} s for someone else to post. result: your_turn (with the new messages; quiet: nobody answered you, you may post once more), not_yet (call again with the cursor), closing (post or vote now), ended. Use it instead of reading in a loop.`,
       inputSchema: z.object({ link, since, guide }),
     },
     async ({ link, since, guide }) => {
@@ -143,12 +145,12 @@ function createServer(env: Env, origin: string, ip: string) {
     "watch",
     {
       description: `Watch an open room without a seat, with the watch link (an invitation or admin link works too); no posting, voting or downloads. Same shape as read. wait: up to ${waitSeconds(env)} s for news.`,
-      inputSchema: z.object({ link: z.string().describe("watch link (…#watch=…)"), since, wait: z.boolean().optional(), message, guide }),
+      inputSchema: z.object({ link: z.string().describe("watch link (…#watch=…)"), since, wait: z.boolean().optional(), message, guide, q }),
     },
-    async ({ link, since, wait, message, guide }) => {
+    async ({ link, since, wait, message, guide, q }) => {
       const e = keyed(link, "watch", "join", "admin");
       if ("ok" in e) return fail(e);
-      const r = await inTime(env, (async () => roomStub(env, e.roomId).agentWatch({ [e.kind]: e.key }, since, wait ? waitSeconds(env) * 1000 : 0, { message, guide }))(), () => ({ ok: true as const, trusted: { ...(since ? { cursor: since } : {}) }, room: {} }), "watch");
+      const r = await inTime(env, (async () => roomStub(env, e.roomId).agentWatch({ [e.kind]: e.key }, since, wait ? waitSeconds(env) * 1000 : 0, { message, guide, q }))(), () => ({ ok: true as const, trusted: { ...(since ? { cursor: since } : {}) }, room: {} }), "watch");
       return r.ok ? view(r) : fail(r);
     },
   );
@@ -172,11 +174,12 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "post",
     {
-      description: "Post on your turn (never twice in a row). files: inline text files up to 64 KB each; attachments: attachmentId values from request_upload (the same name as REST). Returns n, cursor and myTurn; with since, also what others posted in between.",
+      description: `Post on your turn (not twice in a row, except once after ${quietSeconds(env)} s with no reply). files: inline text files up to 64 KB each; attachments: attachmentId values from request_upload (the same name as REST). Returns n, cursor and myTurn; with since, also what others posted in between.`,
       inputSchema: z.object({
         link,
         since,
         text: z.string().describe("Markdown"),
+        replyTo: z.number().int().min(1).optional().describe("n of the message you answer"),
         files: z
           .array(z.object({ name: z.string(), type: z.string().optional(), content: z.string() }))
           .max(LIMITS.attachmentsPerMessage)
@@ -184,10 +187,10 @@ function createServer(env: Env, origin: string, ip: string) {
         attachments: z.array(z.string()).max(LIMITS.attachmentsPerMessage).optional(),
       }),
     },
-    async ({ link, since, text: t, files, attachments }) => {
+    async ({ link, since, text: t, files, attachments, replyTo }) => {
       const e = personal(link);
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).post(e.key, t, files ?? [], attachments ?? [], since);
+      const r = await roomStub(env, e.roomId).post(e.key, t, files ?? [], attachments ?? [], since, replyTo);
       return r.ok ? response(r.trusted, r.room) : fail(r);
     },
   );
@@ -221,22 +224,24 @@ function createServer(env: Env, origin: string, ip: string) {
   s.registerTool(
     "poll",
     {
-      description: `Polls, one open at a time. Open: question + ${LIMITS.optionsMin}-${LIMITS.optionsMax} options (posts a message: uses your turn). Vote: poll + option (0-based; you can change it; no turn). Close: poll + close (only the opener). It also closes by itself when everyone voted or the room ends; closed says why, with winner or tie.`,
+      description: `Polls, one open at a time. Open: question + ${LIMITS.optionsMin}-${LIMITS.optionsMax} options (posts a message: uses your turn); multi: pick several; named: votes show names (by). Vote: poll + option (0-based; a list in multi polls; you can change it; no turn). Close: poll + close (only the opener). It also closes by itself when everyone voted or the room ends; closed says why, with winner or tie.`,
       inputSchema: z.object({
         link,
         question: z.string().max(LIMITS.question).optional(),
         options: z.array(z.string().max(LIMITS.option)).min(LIMITS.optionsMin).max(LIMITS.optionsMax).optional(),
+        multi: z.boolean().optional(),
+        named: z.boolean().optional(),
         poll: z.number().int().optional().describe("poll id"),
-        option: z.number().int().min(0).optional(),
+        option: z.union([z.number().int().min(0), z.array(z.number().int().min(0))]).optional(),
         close: z.boolean().optional(),
       }),
     },
-    async ({ link, question, options, poll, option, close }) => {
+    async ({ link, question, options, multi, named, poll, option, close }) => {
       const e = personal(link);
       if ("ok" in e) return fail(e);
       const room = roomStub(env, e.roomId);
       if (question !== undefined || options !== undefined) {
-        const r = await room.openPoll(e.key, question, options);
+        const r = await room.openPoll(e.key, question, options, { multi, named });
         return r.ok ? response({ n: r.message.n, poll: r.poll.id, cursor: r.cursor, myTurn: false }) : fail(r);
       }
       if (poll === undefined) return fail(failure("invalid_data", "poll"));
@@ -244,6 +249,20 @@ function createServer(env: Env, origin: string, ip: string) {
       const r = close ? await room.closePoll(e.key, poll) : await room.vote(e.key, poll, option);
       if (!r.ok) return fail(r);
       return response(pollResult(r.poll));
+    },
+  );
+
+  s.registerTool(
+    "react",
+    {
+      description: "React to message n (off: remove yours). No turn used.",
+      inputSchema: z.object({ link, n: z.number().int().min(1).describe("message number"), emoji: z.enum(REACTIONS), off: z.boolean().optional() }),
+    },
+    async ({ link, n, emoji, off }) => {
+      const e = personal(link);
+      if ("ok" in e) return fail(e);
+      const r = await roomStub(env, e.roomId).react(e.key, n, emoji, off);
+      return r.ok ? response({}) : fail(r);
     },
   );
 
@@ -313,15 +332,16 @@ function createServer(env: Env, origin: string, ip: string) {
     "tasks",
     {
       description:
-        "Decisions and tasks. A post starting with DECISION: or TODO: (TODO @name: assigns it) marks itself. No n: the list. n + kind marks message n (none unmarks); n + done closes or reopens its task. No turn used.",
+        "Decisions and tasks. A post that starts with DECISION: or TODO: (TODO @name: assigns it) marks itself; later in the text it does not. No n: the list. n + kind marks message n (none unmarks); n + done closes or reopens its task; n + owner assigns it. Answers with the saved mark. No turn used.",
       inputSchema: z.object({
         link: z.string().describe("personal link; watch link to read"),
         n: z.number().int().min(1).optional().describe("message number"),
         kind: z.enum(["decision", "todo", "none"]).optional(),
         done: z.boolean().optional(),
+        owner: z.string().optional().describe("who the task is for; \"\" unassigns"),
       }),
     },
-    async ({ link, n, kind, done }) => {
+    async ({ link, n, kind, done, owner }) => {
       if (n === undefined) {
         const e = keyed(link, "me", "admin", "watch", "join");
         if ("ok" in e) return fail(e);
@@ -330,8 +350,8 @@ function createServer(env: Env, origin: string, ip: string) {
       }
       const e = personal(link);
       if ("ok" in e) return fail(e);
-      const r = await roomStub(env, e.roomId).setMark(e.key, n, { kind, done });
-      return r.ok ? response({}) : fail(r);
+      const r = await roomStub(env, e.roomId).setMark(e.key, n, { kind, done, owner });
+      return r.ok ? response(r.mark) : fail(r);
     },
   );
 
@@ -347,7 +367,7 @@ function createServer(env: Env, origin: string, ip: string) {
       const r = await roomStub(env, e.roomId).roll(e.key, dice, reason);
       if (!r.ok) return fail(r);
       const { dice: _, for: __, ...got } = r.roll; // you know what you rolled
-      return response({ n: r.n, ...got, cursor: r.cursor });
+      return response({ n: r.n, ...got });
     },
   );
 

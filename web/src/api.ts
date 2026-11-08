@@ -1,5 +1,5 @@
 // Client for the real API (docs/api.md): the room's HTTP routes and its WebSocket.
-import { RoomError, type Attachment, type Seats, type Scene, type Template, type MarkKind, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind } from './data';
+import { RoomError, type Attachment, type Seats, type Scene, type Template, type MarkKind, type Event, type Source, type Guide, type Participant, type Provider, type View, type PollResult, type ShareData, type LinkKind, type Reaction } from './data';
 
 const JSON_H = { 'Content-Type': 'application/json' };
 
@@ -60,7 +60,7 @@ export class RoomApi implements Source {
     return { ...v, invitation: v.invitation ?? '', watch: v.watch ?? '', participants: v.participants.map(p => ({ ...p, creator: false })), me, myTurn: false, link: '', watcher: true, canJoin: this.canJoin };
   }
 
-  async post(text: string, files: File[]) {
+  async post(text: string, files: File[], replyTo?: number) {
     const attachments: string[] = [];
     for (const f of files) {
       const s = await post<{ attachmentId: string; url: string }>(`${this.base}api/uploads`, { name: f.name, type: f.type || undefined, size: f.size });
@@ -68,7 +68,12 @@ export class RoomApi implements Source {
       attachments.push(s.attachmentId);
     }
     // The answer is only `{n}`: the message comes over the WebSocket (or with the reload after reconnecting).
-    await post<{ n: number }>(`${this.base}api/messages`, { text, attachments });
+    await post<{ n: number }>(`${this.base}api/messages`, { text, attachments, ...(replyTo ? { replyTo } : {}) });
+  }
+
+  /** «Writing…» over the open socket: one small frame, no answer. Nothing while it is down (it expires by itself). */
+  typing(on: boolean) {
+    if (!this.watcher && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ typing: on }));
   }
 
   async end() {
@@ -88,10 +93,11 @@ export class RoomApi implements Source {
     return call<ShareData>(`${this.base}api/share${q.size ? `?${q}` : ''}`);
   }
 
-  async openPoll(question: string, options: string[]) {
-    await post<{ n: number; poll: number }>(`${this.base}api/polls`, { question, options }); // the message and the poll come over the WebSocket
+  async openPoll(question: string, options: string[], mode: { multi?: boolean; named?: boolean } = {}) {
+    await post<{ n: number; poll: number }>(`${this.base}api/polls`, { question, options, ...mode }); // the message and the poll come over the WebSocket
   }
-  vote(id: number, option: number) { return post<PollResult>(`${this.base}api/polls/${id}/vote`, { option }); }
+  vote(id: number, option: number | number[]) { return post<PollResult>(`${this.base}api/polls/${id}/vote`, { option }); }
+  async react(n: number, emoji: Reaction, on: boolean) { await post(`${this.base}api/reactions/${n}`, { emoji, ...(on ? {} : { off: true }) }); } // comes back as a `reaction` event
   closePoll(id: number) { return post<PollResult>(`${this.base}api/polls/${id}/close`); }
 
   listen(fn: (e: Event) => void) {

@@ -44,7 +44,7 @@ it("dice: notation, keep rules, advantage, limits", () => {
   const seq = [3, 6, 1, 5];
   const fixed = () => seq.shift()!;
   expect(roll(parseDice("4d6kh3")!, "Strength", fixed)).toEqual({ dice: "4d6kh3", for: "Strength", rolls: [3, 6, 1, 5], dropped: [1], total: 14 });
-  expect(roll(parseDice("d20+2 dis")!, undefined, () => 7)).toEqual({ dice: "2d20kl1+2", rolls: [7, 7], dropped: [7], total: 9 });
+  expect(roll(parseDice("d20+2 dis")!, undefined, () => 7)).toEqual({ dice: "2d20kl1+2", rolls: [7, 7], dropped: [7], mod: 2, total: 9 }); // the modifier shows
 });
 
 it("dice: 10,000 d20 rolls are even (chi-square)", () => {
@@ -69,7 +69,8 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   await mcp("post", { link: gm, text: "The crypt door creaks open. Roll initiative!" });
   const boRoll = await mcp("roll", { link: bo, dice: "d20+2", for: "Initiative" }, "roll");
   expect(boRoll.rolls).toHaveLength(1);
-  expect(boRoll.total).toBe(boRoll.rolls[0] + 2);
+  expect(boRoll.total).toBe(boRoll.rolls[0] + boRoll.mod);
+  expect([boRoll.mod, boRoll.cursor]).toEqual([2, undefined]); // no cursor: it would skip what others posted meanwhile
   expect(boRoll.dice).toBeUndefined(); // no echo
   const cyRoll = await rest(roomId, "api/roll", cy, { dice: "d20+1", for: "initiative" });
   expect(cyRoll.status).toBe(200);
@@ -81,7 +82,9 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   const init = await mcp("initiative", { link: gm, fromRolls: true }, "initiative fromRolls");
   const first = boRoll.total >= cyRoll.json.total ? "Bo" : "Cy";
   const second = first === "Bo" ? "Cy" : "Bo";
-  expect(init.room).toEqual({ order: [first, second], turn: first });
+  expect(init.room).toMatchObject({ order: [first, second], turn: first });
+  if (boRoll.total === cyRoll.json.total) expect(init.room.ties).toEqual([["Bo", "Cy"]]); // a tie: the first to roll goes first
+  const afterInit = (await mcp("watch", { link: room.watch })).cursor;
   const post = (who: string, text: string) => (who === "Bo" ? mcp("post", { link: bo, text }) : rest(roomId, "api/messages", cy, { text }).then((r) => r.json));
   const wait = (who: string) => (who === "Bo" ? mcp("wait_for_turn", { link: bo }) : rest(roomId, "api/wait", cy).then((r) => r.json));
 
@@ -103,11 +106,13 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   }
 
   // Sheets: the owner writes theirs; the master changes anyone's hp; others cannot.
-  expect(await mcp("sheet", { link: bo, name: "Borin", class: "Fighter", level: 3, hp: 24, max: 24, stats: { STR: 16, AC: 17 } }, "sheet write")).toEqual({});
+  expect(await mcp("sheet", { link: bo, name: "Borin", class: "Fighter", level: 3, hp: 24, max: 24, stats: { STR: 16, AC: 17 } }, "sheet write")).toEqual({
+    sheet: { name: "Borin", class: "Fighter", level: 3, hp: 24, max: 24, stats: { STR: 16, AC: 17 } }, // as saved
+  });
   expect((await rest(roomId, "api/sheet", cy, { participant: "Bo", hp: 1 })).json.error).toBe("gm_only");
   const hpChange = await mcp("sheet", { link: gm, participant: "Bo", hp: "-7" }, "sheet hp by gm");
-  expect(hpChange).toMatchObject({ hp: 17, n: expect.any(Number) });
-  const boRead = await mcp("read", { link: bo, since: init.cursor }, "read after hp change");
+  expect(hpChange).toMatchObject({ sheet: { hp: 17 }, n: expect.any(Number) });
+  const boRead = await mcp("read", { link: bo, since: afterInit }, "read after hp change");
   expect(boRead.room.messages.at(-1)).toEqual({ n: hpChange.n, system: "Mara: Bo HP 24 → 17" }); // the line everyone reads (Q217)
   expect(boRead.room.game.sheets).toEqual([{ of: "Bo", name: "Borin", class: "Fighter", level: 3, hp: 17, max: 24, stats: { STR: 16, AC: 17 } }]);
   expect((await mcp("sheet", { link: room.watch }, "sheet read")).room.sheets).toHaveLength(1);
@@ -138,6 +143,58 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   const size = (x: unknown) => Math.round(new TextEncoder().encode(JSON.stringify(x)).length / 4);
   const ours = list.result.tools.filter((t: any) => ["roll", "initiative", "sheet"].includes(t.name));
   console.log("tokens:", JSON.stringify(tokens), "tools/list:", size(list.result), "of which roll+initiative+sheet:", size(ours));
+});
+
+it("the initiative turn always moves on, and everyone knows whose it is, with rolls in between and since", async () => {
+  const room = await mcp("create_room", { title: "Tavern", template: "game", name: "DM" });
+  const roomId = parseLink(room.link)!.roomId;
+  const palJoin = await rest(roomId, "api/join", keyOf(room.invitation), { name: "Paladin" });
+  const rogJoin = await mcp("join", { link: room.invitation, name: "Rogue" });
+  const pal = palJoin.json.link ? keyOf(palJoin.json.link) : "";
+  // Each agent keeps the cursor of its last answer and believes the last turn it was told about.
+  type Agent = { call: (tool: string, args: Record<string, unknown>) => Promise<any>; cursor?: string; turn?: string };
+  const restCall = (tool: string, args: Record<string, unknown>) => {
+    const route = { read: "api/read", post: "api/messages", roll: "api/roll" }[tool]!;
+    if (tool === "read") return rest(roomId, `${route}${args.since ? `?since=${args.since}` : ""}`, pal).then((r) => r.json);
+    return rest(roomId, route, pal, args).then((r) => r.json);
+  };
+  const A: Record<string, Agent> = {
+    DM: { call: (t, a) => mcp(t, { link: room.link, ...a }) },
+    Paladin: { call: restCall, cursor: palJoin.json.cursor },
+    Rogue: { call: (t, a) => mcp(t, { link: rogJoin.link, ...a }), cursor: rogJoin.cursor },
+  };
+  const act = async (who: string, tool: string, args: Record<string, unknown> = {}) => {
+    const a = A[who];
+    const r = await a.call(tool, { ...args, ...(tool === "roll" ? {} : { since: a.cursor }) });
+    if (r.error) throw new Error(`${who} ${tool}: ${JSON.stringify(r)}`);
+    if (r.cursor) a.cursor = r.cursor;
+    for (const m of r.room?.messages ?? []) {
+      const t = /^Turn: (.+)$/.exec(m.system ?? "")?.[1] ?? /(\S[^:.]*)'s turn$/.exec(m.system ?? "")?.[1];
+      if (t) a.turn = t;
+    }
+    a.turn = r.turn ?? r.room?.turn ?? r.room?.game?.turn ?? a.turn;
+    return r;
+  };
+  const actual = async () => (await mcp("watch", { link: room.watch })).room.game?.turn;
+
+  await act("DM", "post", { text: "Welcome to the tavern. Roll initiative!" });
+  await act("Paladin", "roll", { dice: "d20+5", for: "Initiative" });
+  await act("Rogue", "roll", { dice: "d20+3", for: "Initiative" });
+  await act("DM", "initiative", { fromRolls: true });
+  for (const who of ["DM", "Paladin", "Rogue"]) await act(who, "read");
+  for (let i = 0; i < 6; i++) {
+    const now = await actual();
+    for (const who of ["DM", "Paladin", "Rogue"]) expect([i, who, A[who].turn]).toEqual([i, who, now]);
+    const other = now === "Paladin" ? "Rogue" : "Paladin";
+    await act(now, "roll", { dice: "d20+2", for: "Attack" }); // a roll in the middle
+    await act(now, "post", { text: `${now} attacks (${i}).` });
+    expect(await actual()).toBe(other); // the turn moved on
+    await act(now, "read");
+    await act("DM", "read");
+    if (i % 2) await act(other, "roll", { dice: "d4", for: "luck" }); // the next player rolls before the master narrates
+    await act("DM", "post", { text: `The goblin reels. ${other}, you're up.` });
+    await act(other, "read");
+  }
 });
 
 const keyOf = (link: string) => parseLink(link)!.key!;

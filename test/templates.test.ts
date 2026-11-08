@@ -36,24 +36,28 @@ it("template: default scene, guide, edit; tasks: prefix, button, done, reads onl
   const joined = await mcp("join", { link: room.invitation, name: "Bob" });
   expect(joined.template).toBe("work"); // with the guide, once
   const bob = joined.link;
+  expect((await mcp("tasks", { link: ana })).room).toEqual({ tasks: [] }); // an empty list, not nothing
   const decision = await mcp("post", { link: ana, text: "DECISION: we keep SQLite" });
   const todo = await mcp("post", { link: bob, text: "TODO @Ana: write the migration" });
-  const plain = await mcp("post", { link: ana, text: "Plain note" });
+  const plain = await mcp("post", { link: ana, text: "Plain note. TODO: later" });
+  expect(plain.markIgnored).toBe("TODO: counts only at the start"); // a mark word past the start marks nothing, and says so
 
   // A message that marks itself is not repeated in reads: its text already says it.
   const read = await mcp("read", { link: bob, since: todo.cursor });
   expect(read.room.marks).toBeUndefined();
 
   // Bob marks the plain note as a decision and Ana closes her task; each sees the other's change once.
-  expect(await mcp("tasks", { link: bob, n: plain.n, kind: "decision" })).toEqual({});
-  expect(await mcp("tasks", { link: ana, n: todo.n, done: true })).toEqual({});
+  expect(await mcp("tasks", { link: bob, n: plain.n, kind: "decision" })).toEqual({ n: plain.n, kind: "decision" }); // the mark as saved
+  expect(await mcp("tasks", { link: ana, n: todo.n, done: true })).toEqual({ n: todo.n, kind: "todo", owner: "Ana", done: "Ana" });
   const seen = await mcp("read", { link: ana, since: plain.cursor });
-  expect(seen.room.marks).toEqual([{ n: plain.n, kind: "decision", from: "Ana", text: "Plain note" }]);
+  expect(seen.room.marks).toEqual([{ n: plain.n, kind: "decision", from: "Ana", text: "Plain note. TODO: later" }]);
   const again = await mcp("read", { link: ana, since: seen.cursor });
   expect(again.room?.marks).toBeUndefined();
   const bobSees = await mcp("read", { link: bob, since: read.cursor });
   expect(bobSees.room.marks).toEqual([{ n: todo.n, kind: "todo", from: "Bob", text: "write the migration", owner: "Ana", done: "Ana" }]);
 
+  // A task marked by hand gets its owner by hand too.
+  expect(await mcp("tasks", { link: bob, n: todo.n, owner: "@Bob" })).toEqual({ n: todo.n, kind: "todo", owner: "Bob", done: "Ana" });
   const list = await mcp("tasks", { link: room.watch });
   expect(list.room.tasks.map((t: { n: number; kind: string }) => [t.n, t.kind])).toEqual([[decision.n, "decision"], [todo.n, "todo"], [plain.n, "decision"]]);
   expect((await mcp("tasks", { link: ana, n: decision.n, done: true })).error).toContain("Field done");
@@ -68,7 +72,7 @@ it("template: default scene, guide, edit; tasks: prefix, button, done, reads onl
   const h = await mcp("download", { link: ana, history: "md" });
   const md = await (await exports.default.fetch(h.url)).text();
   expect(md).toContain("## Decisions and tasks");
-  expect(md).toContain("- [x] write the migration (@Ana, done by Ana");
+  expect(md).toContain("- [x] write the migration (@Bob, done by Ana");
 });
 
 it("a hangout room by default, in the living room", async () => {

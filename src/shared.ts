@@ -30,6 +30,15 @@ export function markText(text: string, max = 160) {
   return t.length > max ? `${[...t].slice(0, max - 1).join("")}…` : t;
 }
 
+/** The only reactions: a small fixed set, so nobody can put text there. In this order everywhere. */
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "🎉", "🤔"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+/** Per message: each emoji with the ids of who put it, in the order of `REACTIONS`. Only emoji someone put. */
+export type Reactions = Partial<Record<Reaction, string[]>>;
+
+/** For searching: lower case and without accents, so «cafe» finds «Café». Same on the Worker and the web. */
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** How the web shows an attachment inside the conversation. null: the plain file card. */
 export type PreviewKind = "image" | "svg" | "pdf" | "html" | "markdown" | "text" | "audio" | "video";
 
@@ -66,7 +75,7 @@ type StatsInput = {
   createdAt: number;
   endedAt: number | null;
   messages: { n: number; author: { id: string; name: string }; text: string; system?: true }[];
-  polls: { question: string; options: string[]; votes: number[]; open: boolean }[];
+  polls: { question: string; options: string[]; votes: number[]; open: boolean; voters?: number; multi?: true }[];
   attachments: { size: number }[];
 };
 
@@ -90,14 +99,24 @@ export function roomStats(v: StatsInput, now = Date.now()) {
   };
 }
 
-/** «Winner: «Pizza» (3 of 4 votes)», «Tie: «A», «B»», «No votes» or, while open, «Open: 2 votes». */
-export function pollResultText(p: { options: string[]; votes: number[]; open: boolean }) {
-  const voters = p.votes.reduce((a, b) => a + b, 0);
-  if (p.open) return `Open: ${voters} vote${voters === 1 ? "" : "s"}`;
+/**
+ * «Winner: «Pizza» (3 of 4 votes)», «Tie: «A», «B»», «No votes» or, while open, «Open: 2 votes». With several answers, a
+ * person can pick more than one option, so it counts voters: «(3 of 4 voters)».
+ */
+export function pollResultText(p: { options: string[]; votes: number[]; open: boolean; voters?: number; multi?: true }) {
+  const voters = p.voters ?? p.votes.reduce((a, b) => a + b, 0);
+  const unit = p.multi ? "voter" : "vote";
+  if (p.open) return `Open: ${voters} ${unit}${voters === 1 ? "" : "s"}`;
   const max = Math.max(...p.votes);
   const top = p.options.filter((_, i) => p.votes[i] === max && max > 0);
-  return !top.length ? "No votes" : top.length > 1 ? `Tie: ${top.map((o) => `«${o}»`).join(", ")}` : `Winner: «${top[0]}» (${max} of ${voters} votes)`;
+  return !top.length ? "No votes" : top.length > 1 ? `Tie: ${top.map((o) => `«${o}»`).join(", ")}` : `Winner: «${top[0]}» (${max} of ${voters} ${unit}s)`;
 }
+
+/** The reactions line of a message in `history.md`: «Reactions: 👍 2 · 🎉 1». Empty without reactions. */
+export const reactionsMd = (r: Reactions | undefined) => {
+  const parts = REACTIONS.flatMap((e) => (r?.[e]?.length ? [`${e} ${r[e]!.length}`] : []));
+  return parts.length ? `Reactions: ${parts.join(" · ")}` : "";
+};
 
 export const duration = (minutes: number) =>
   minutes < 60 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${Math.floor(minutes / 1440)} days ${Math.floor(minutes / 60) % 24} h`;
@@ -130,4 +149,11 @@ export function summaryMd(v: StatsInput & { summary: Summary | null; marks?: Mar
     "",
     ...marksMd(v, date),
   ].join("\n");
+}
+
+/** The quote line of a reply in `history.md`: «↪ #12 · Ana: «First words…»». Empty when it is not a reply. */
+export function replyMd(m: { replyTo?: number }, messages: { n: number; author: { name: string }; text: string }[]) {
+  if (!m.replyTo) return "";
+  const q = messages.find((x) => x.n === m.replyTo);
+  return q ? `↪ #${q.n} · ${q.author.name}: «${markText(q.text, 80)}»` : `↪ #${m.replyTo}`;
 }

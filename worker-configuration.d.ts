@@ -10,6 +10,7 @@ interface __BaseEnv_Env {
 	AWAY_TIMEOUT: "600";
 	TURN_WAIT: "45";
 	CLOSE_DELAY: "60";
+	QUIET_AFTER: "120";
 	SIGNING_SECRET: string;
 	TURNSTILE_SECRET: string;
 	TURNSTILE_SITE_KEY: string;
@@ -30,7 +31,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "RETENTION_PERIOD" | "INACTIVITY_TIMEOUT" | "AWAY_TIMEOUT" | "TURN_WAIT" | "CLOSE_DELAY" | "SIGNING_SECRET" | "TURNSTILE_SECRET" | "TURNSTILE_SITE_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "RETENTION_PERIOD" | "INACTIVITY_TIMEOUT" | "AWAY_TIMEOUT" | "TURN_WAIT" | "CLOSE_DELAY" | "QUIET_AFTER" | "SIGNING_SECRET" | "TURNSTILE_SECRET" | "TURNSTILE_SITE_KEY">> {}
 }
 declare module "*.txt" {
 	const value: string;

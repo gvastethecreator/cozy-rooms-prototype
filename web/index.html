@@ -18,6 +18,7 @@
     <symbol id="i-lower" viewBox="0 0 16 16"><path d="M7 1h2v7h3l-4 4-4-4h3zM2 13h12v2H2z"/></symbol>
     <symbol id="i-clip" viewBox="0 0 16 16"><path d="M5 3h1v9h4V4H9v7H7V2h4v11H4V3zm0 0"/></symbol>
     <symbol id="i-send" viewBox="0 0 16 16"><path d="M1 2l14 6-14 6V9.5L9 8 1 6.5z"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 16 16"><path d="M6 2L1 6.5 6 11V8h6v6h2V6H6z"/></symbol>
     <symbol id="i-rotate-left" viewBox="0 0 16 16"><path d="M2 2v6h6L5.7 5.7A4 4 0 1 1 5 11.6l-1.5 1.3A6 6 0 1 0 4.3 4.3z"/></symbol>
     <symbol id="i-rotate-right" viewBox="0 0 16 16"><path transform="matrix(-1 0 0 1 16 0)" d="M2 2v6h6L5.7 5.7A4 4 0 1 1 5 11.6l-1.5 1.3A6 6 0 1 0 4.3 4.3z"/></symbol>
     <symbol id="i-last" viewBox="0 0 16 16"><path d="M1 2h14v9H7l-4 3v-3H1z"/></symbol>
@@ -37,6 +38,9 @@
     <symbol id="i-notice" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7 1h2l6 13v1H1v-1zm0 5v4h2V6zm0 5v2h2v-2z"/></symbol>
     <symbol id="i-agent" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7 1h2v2h5v9H2V3h5zM4 5v5h8V5zm1 1h2v2H5zm4 0h2v2H9zM1 6h1v4H1zm13 0h1v4h-1zM5 13h6v2H5z"/></symbol>
     <symbol id="i-down" viewBox="0 0 16 16"><path d="M7 2h2v8h3l-4 4-4-4h3z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M7 14h2V6h3L8 2 4 6h3z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1h5v1h2v2h1v5h-1v2H8v1H3v-1H1V9H0V4h1V2h2zM4 3v1H3v5h1v1h3V9h1V4H7V3z"/><path d="M10 11h2v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1h-1z"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 1h8v1h2v2h1v8h-1v2h-2v1H4v-1H2v-2H1V4h1V2h2zM4 3v1H3v8h1v1h8v-1h1V4h-1V3z"/><path d="M5 5h2v2H5zM9 5h2v2H9zM4 9h2v1h4V9h2v1h-1v1H5v-1H4z"/></symbol>
   </defs>
 </svg>
 
@@ -64,15 +68,12 @@
   <main class="body">
     <section class="scene" id="scene" aria-labelledby="title-scene">
       <h2 class="vh" id="title-scene">Scene</h2>
-      <p class="vh">Room illustration showing each participant in a seat. The same information is available in the Participants tab.</p>
+      <p class="vh scene-note">Room illustration showing each participant in a seat. The same information is available in the Participants tab.</p>
       <div class="frame" id="frame">
         <canvas id="canvas" tabindex="0" aria-label="Interactive room" aria-describedby="camera-help"></canvas>
         <div class="layer" id="layer" aria-hidden="true"></div>
       </div>
-      <div class="phone" aria-hidden="true">
-        <div class="row" id="row"></div>
-        <div class="row-balloon" id="row-balloon"></div>
-      </div>
+      <div class="light" id="light"></div>
       <p class="sign" id="sign" hidden>Conversation ended</p>
       <p class="camera-help" id="camera-help"><span id="view-help">Scroll to zoom · Drag to pan</span><span class="vh" id="keyboard-help">. Keyboard: plus and minus to zoom, arrows to pan, Q and E to rotate, Home to reset, V to change the camera view.</span></p>
       <div class="controls">
@@ -134,8 +135,17 @@
             <button type="button" class="button small" id="stop-voice" hidden><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
             <span class="vh" id="status-voice" role="status"></span>
           </span>
-          <button type="button" class="button small push" id="copy-all" title="Copy the whole conversation as Markdown"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy all</button>
+          <button type="button" class="button small push" id="search-open" aria-expanded="false" aria-controls="search-bar" title="Search the conversation (Ctrl+F)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="lbl">Search</span></button>
+          <button type="button" class="button small" id="copy-all" title="Copy the whole conversation as Markdown"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy all</button>
           <button type="button" class="button small" id="export" title="Download a ZIP with history.md and the files"><svg class="ic" aria-hidden="true"><use href="#i-lower"/></svg><span>Export</span></button>
+        </div>
+        <div class="search-bar" id="search-bar" role="search" hidden>
+          <label class="vh" for="search">Search the conversation</label>
+          <input id="search" type="search" placeholder="Search messages, files and lines" autocomplete="off" enterkeyhint="search" aria-describedby="search-n">
+          <span class="search-n" id="search-n" role="status"></span>
+          <button type="button" class="button small icon" id="search-prev" title="Older match (Enter)"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg><span class="vh">Older match</span></button>
+          <button type="button" class="button small icon" id="search-next" title="Newer match (Shift+Enter)"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg><span class="vh">Newer match</span></button>
+          <button type="button" class="button small icon" id="search-close" title="Close the search (Esc)"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="vh">Close the search</span></button>
         </div>
         <div class="transcript" id="transcript" role="log" aria-label="Messages" tabindex="0"></div>
         <button type="button" class="newer" id="newer" hidden><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg><span id="new-text">New messages</span></button>
@@ -151,12 +161,14 @@
       <form class="composer" id="composer" aria-label="Reply">
         <p class="turn" id="turn" role="status" aria-atomic="true"></p>
         <ul class="draft" id="draft" aria-label="Files to attach"></ul>
+        <div class="replying" id="replying" hidden><svg class="ic" aria-hidden="true"><use href="#i-reply"/></svg><span class="txt">Replying to <b class="who"></b> <span class="q"></span></span><button type="button" class="remove" id="reply-cancel"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="vh">Cancel the reply</span></button></div>
         <label class="vh" for="text">Message</label>
         <textarea id="text" rows="2" placeholder="Write a message…" aria-describedby="turn shortcut"></textarea>
         <div class="herr">
           <input type="file" id="files" multiple hidden>
           <button type="button" class="button small" id="attach"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach</button>
           <button type="button" class="button small" id="open-poll" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Poll</button>
+          <span class="typing" id="typing"></span>
           <span class="shortcut" id="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to send</span>
           <button type="submit" class="button primary" id="send">Send<svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></button>
         </div>
@@ -275,16 +287,20 @@
   <dialog id="poll-dialog" aria-labelledby="title-poll" aria-describedby="poll-intro">
     <form id="poll-form" novalidate>
       <h2 id="title-poll">Open a poll</h2>
-      <p id="poll-intro">Everyone in the room can vote once and change their vote. Opening it uses your turn. It closes when you close it, when everyone has voted, or when the room ends.</p>
+      <p id="poll-intro">Everyone in the room can vote and change their vote. Opening it uses your turn. It closes when you close it, when everyone has voted, or when the room ends.</p>
       <label class="field"><span>Question</span><input name="question" maxlength="300" required autocomplete="off" placeholder="What should we decide?"></label>
       <fieldset class="field"><legend>Options</legend>
         <ol class="fields-poll" id="fields-poll"></ol>
         <button type="button" class="button small" id="add-poll">Add an option</button>
       </fieldset>
+      <fieldset class="field mode-poll"><legend>Voting</legend>
+        <label class="check"><input type="checkbox" name="multi"><span>Allow more than one answer</span></label>
+        <label class="check"><input type="checkbox" name="named"><span>Show who voted for what <small>(otherwise votes are anonymous)</small></span></label>
+      </fieldset>
       <p class="error" id="poll-error" role="alert"></p>
       <div class="buttons-row">
         <button type="button" class="button" id="cancel-poll">Cancel</button>
-        <button type="submit" class="button primary" id="open-poll">Open poll</button>
+        <button type="submit" class="button primary" id="submit-poll">Open poll</button>
       </div>
     </form>
   </dialog>
