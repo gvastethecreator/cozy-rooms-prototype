@@ -16,6 +16,8 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 /** Hits and chimes: kept apart from the ambience layer, so they are not cut when the room changes. */
 let effects: GainNode | null = null;
+/** Voices (Read aloud, the timeline, the movie): straight to the speakers at their own volume, whether the ambience is on or not. */
+let voices: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 let layer: Layer | null = null;
 let scene: Scene | null = null;
@@ -53,7 +55,7 @@ export function closeSound() {
   clearInterval(ear); ear = 0;
   layer?.stop(); layer = null;
   void ctx?.close();
-  ctx = null; master = null; effects = null; noise = null;
+  ctx = null; master = null; effects = null; noise = null; voices = null;
   on = false; turn = null; characters = null; liveScene = null;
 }
 
@@ -65,12 +67,13 @@ export function soundStream(): { stream: MediaStream; stop(): void } | null {
   const was = on;
   if (!on) { on = true; start(); }
   if (!ctx || !master) { on = was; return null; }
-  const boost = ctx.createGain(), tap = ctx.createMediaStreamDestination(), from = master;
+  const boost = ctx.createGain(), tap = ctx.createMediaStreamDestination(), from = master, said = voiceBus()?.out;
   boost.gain.value = 3;
   from.connect(boost).connect(tap);
+  said?.connect(tap); // the generated voices are in the film too
   return {
     stream: tap.stream,
-    stop() { from.disconnect(boost); boost.disconnect(); if (!was && on) { on = false; mute(); } },
+    stop() { from.disconnect(boost); boost.disconnect(); said?.disconnect(tap); if (!was && on) { on = false; mute(); } },
   };
 }
 
@@ -108,7 +111,25 @@ export function soundButton(where: Element | null, sceneOf: () => Scene, from: (
 /** When leaving the home or join screen: stops the ambience but does not turn sound off, so the room keeps playing without another gesture. */
 export function releaseSoundButton() { release(); }
 
-function start() {
+const VOICE_KEY = 'room-voice-volume';
+/** Voice volume, 0–1 (the ambience stays where it is). Kept in localStorage. */
+export function voiceVolume() {
+  try { const v = Number(localStorage.getItem(VOICE_KEY) ?? 0.8); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.8; } catch { return 0.8; }
+}
+export function putVoiceVolume(v: number) {
+  try { localStorage.setItem(VOICE_KEY, String(v)); } catch { /* storage is optional */ }
+  if (ctx && voices) voices.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
+}
+
+/** Where the voices play: the room's AudioContext (created if needed, without turning the ambience on). The first time, from a gesture. */
+export function voiceBus(): { c: AudioContext; out: GainNode } | null {
+  if (!ensure() || !ctx) return null;
+  if (!voices) { voices = ctx.createGain(); voices.gain.value = voiceVolume(); voices.connect(ctx.destination); }
+  void ctx.resume();
+  return { c: ctx, out: voices };
+}
+
+function ensure() {
   if (!ctx) {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
@@ -122,6 +143,11 @@ function start() {
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
+  return true;
+}
+
+function start() {
+  if (!ensure() || !ctx) return;
   void ctx.resume();
   if (!layer && scene) layer = create(scene);
   if (!ear) ear = window.setInterval(listen, 100);
@@ -136,7 +162,7 @@ function mute() {
     if (on || c !== ctx) return;
     layer?.stop(); layer = null;
     clearInterval(ear); ear = 0;
-    void c.suspend();
+    if (!voices) void c.suspend(); // ponytail: once a voice played, the context stays awake until the room closes
   }, 900);
 }
 

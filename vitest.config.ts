@@ -20,5 +20,6 @@ export default defineConfig({
       },
     }),
   ],
-  test: { testTimeout: 60_000 },
+  // One file at a time: the tests share short timeouts and the per-IP limits, and run flaky in parallel.
+  test: { testTimeout: 60_000, fileParallelism: false },
 });

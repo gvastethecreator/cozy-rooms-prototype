@@ -304,6 +304,12 @@ small { font-size: var(--t-xs); }
 }
 
 /* ---------------------------------------------------------------- participants */
+/* Generated voices: their volume and which voices speak (voice.ts, tts.ts). */
+.voice-cab { display: grid; gap: 6px; padding: 4px 0 12px; border-bottom: 1px solid var(--edge); }
+.voice-cab .note { margin: 0; font-size: var(--t-xs); color: var(--text-2); text-wrap: pretty; }
+.voice-cab input[type="range"], #movie-form input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#movie-form .check, #movie-form .field { margin-bottom: 12px; }
+#movie-form .field + .note { margin-top: -6px; }
 .list-part { list-style: none; margin: 0; padding: 0; }
 .list-part li { display: grid; grid-template-columns: 40px 1fr; column-gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--edge); }
 .list-part .av { grid-row: span 2; width: 40px; height: 40px; image-rendering: pixelated; background: var(--sup-3); border: 2px solid var(--edge); }

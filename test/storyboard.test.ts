@@ -34,8 +34,11 @@ it("condenses: reading time per message, cut silences, shots by fixed rules, an 
   const tl = timeline(base);
   expect(tl.takes.map((k) => k.shot)).toEqual(["wide", "close", "screen", "two"]);
   expect(tl.takes[3].to).toBe("a");
+  // Two files in a row: the display once; the second take stays on whoever sends it.
+  const files = timeline({ ...base, messages: base.messages.map((m) => (m.n === 4 ? { ...m, attachments: [{}] } : m)) });
+  expect(files.takes.map((k) => k.shot)).toEqual(["wide", "close", "screen", "two"]);
   // A room where the camera rarely finds those shots proposes the one it films.
-  expect(timeline({ ...base, scene: "office" }).takes.map((k) => k.shot)).toEqual(["wide", "medium", "screen", "medium"]);
+  expect(timeline({ ...base, scene: "office" }).takes.map((k) => k.shot)).toEqual(["wide", "close", "screen", "medium"]);
   expect(tl.takes[1].at - (tl.takes[0].at + tl.takes[0].dur)).toBeCloseTo(0.9);
   expect(tl.total).toBeLessThan(30);
   expect(tl.beats).toEqual([{ at: expect.any(Number), n: 2, kind: "react", who: "a", emoji: "🎉" }]);
@@ -44,9 +47,14 @@ it("condenses: reading time per message, cut silences, shots by fixed rules, an 
   expect(timed.beats[0].n).toBe(3);
   expect(takeAt(tl, 0)).toBe(0);
   expect(takeAt(tl, tl.takes[2].at + 0.1)).toBe(2);
-  const long = timeline({ messages: Array.from({ length: 600 }, (_, i) => msg(i + 1, i % 2 ? a : b, "A fairly long message that takes a few seconds to read aloud.", i * 60_000)), polls: [], reactions: {}, participants: [] });
+  const hour = { messages: Array.from({ length: 600 }, (_, i) => msg(i + 1, i % 2 ? a : b, "A fairly long message that takes a few seconds to read aloud.", i * 60_000)), polls: [], reactions: {}, participants: [] };
+  const long = timeline(hour);
   expect(long.total).toBeLessThan(600 * 1.6); // past LONGEST, each take shrinks down to 1.4 s
   expect(long.takes.every((k) => k.dur >= 1.4)).toBe(true);
+  // The web's generated voices: a spoken take lasts what it takes to say, even in a long room; the others still shrink.
+  const voiced = timeline(hour, new Map([[1, 6.2]]));
+  expect(voiced.takes[0].dur).toBe(6.2);
+  expect(voiced.takes[1].dur).toBe(long.takes[1].dur);
   expect(LONGEST).toBe(720);
 });
 

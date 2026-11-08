@@ -1,20 +1,31 @@
 // «Make a movie» and «Storyboard» (Q176–Q179). The movie plays the condensed timeline at 1× and records the scene's canvas with
-// the CRT, plus the room's sound through WebAudio, with subtitles drawn into the picture (the browser's voices cannot be
-// recorded). A title opens it and short credits close it. The storyboard films each take with its proposed shot and saves one
-// JPEG per take and `storyboard.md` in a ZIP. Files never appear: at most their card on the room's screen.
-import { clock, plain, SUBTITLE, type Take, type Shot } from '../../src/replay';
+// the CRT, plus the room's sound through WebAudio, with subtitles drawn into the picture. With voices (Q235–Q236), each line is
+// said by the generated voice of whoever wrote it (`tts.ts`), mixed in WebAudio, and each take lasts what its line takes to say.
+// The voices are made a few takes ahead; when the next one is not ready, the player waits before that take and the recording
+// pauses with it, so the film has no gap and no voice is cut. A title opens it and short credits close it. The storyboard films
+// each take with its proposed shot and saves one JPEG per take and `storyboard.md` in a ZIP. Files never appear: at most their
+// card on the room's screen.
+import { clock, SUBTITLE, type Take, type Shot } from '../../src/replay';
+import { lineText } from './voice';
 import { pollResultText, duration } from '../../src/shared';
 import { SCENE_NAMES, type View } from './data';
 import type { Scene3D } from './scene';
 import type { Player } from './replay-ui';
 import { authorColor } from './replay-ui';
-import { soundStream } from './sound';
+import { soundStream, voiceBus, voiceVolume, putVoiceVolume } from './sound';
 import { withDuration } from './webm';
 import { PROVIDERS } from './characters';
 import { entry, safe, save, zip } from './summary';
 import { $, notice } from './ui';
 
-export type Studio = { view: () => View; player: Player; scene: () => Scene3D | null };
+/**
+ * `voices(on)`: the replay with the generated voices or without (true when they can speak); `warm(n)` makes the first `n`
+ * takes' voices; `restore()` puts the replay back as the room has it (Read aloud on or off).
+ */
+export type Studio = {
+  view: () => View; player: Player; scene: () => Scene3D | null;
+  voices: (on: boolean) => Promise<boolean>; warm: (n: number) => Promise<void>; restore: () => void;
+};
 
 const SHOT_NAMES: Record<Shot, string> = { wide: 'Wide shot', two: 'Two-shot', close: 'Close-up', medium: 'Medium shot', screen: 'Screen' };
 /** How the cinematic camera's own shot types read in the storyboard. */
@@ -118,7 +129,7 @@ function subtitle(v: View, take: Take, index: number) {
   if (take.kind === 'line' || take.kind === 'roll') return { who: take.kind === 'roll' ? who : '', text: cut(m.text), color: authorColor(v, take.who), italic: take.kind === 'line' };
   const poll = take.kind === 'poll' ? v.polls.find(p => p.message === m.n) : undefined;
   const text = poll ? `Poll: ${poll.question} · ${poll.options.join(' · ')}`
-    : [plain(m.text), ...m.attachments.map(a => `📎 ${a.name}`)].filter(Boolean).join(' ') || (take.kind === 'board' ? 'Drew on the board' : take.kind === 'diagram' ? 'Shared a diagram' : '…');
+    : [lineText(m.text), ...m.attachments.map(a => `📎 ${a.name}`)].filter(Boolean).join(' ') || (take.kind === 'board' ? 'Drew on the board' : take.kind === 'diagram' ? 'Shared a diagram' : '…');
   return { who, text: cut(text), color: authorColor(v, take.who), italic: false };
 }
 
@@ -131,21 +142,45 @@ export async function makeMovie(st: Studio) {
     return;
   }
   const dialog = $<HTMLDialogElement>('#movie-dialog'), form = $<HTMLFormElement>('#movie-form');
-  const seconds = TITLE + player.timeline.total + CREDITS;
+  const voicesBox = $<HTMLInputElement>('#movie-voices'), volume = $<HTMLInputElement>('#movie-volume');
+  volume.value = String(voiceVolume());
   $('#movie-format').innerHTML = kinds.map(f => `<option value="${f.id}">${f.name}</option>`).join('');
   const paintText = () => {
     const size = SIZES[(form.elements.namedItem('size') as HTMLSelectElement).value];
-    $('#movie-text').textContent = `${player.timeline.takes.length} messages condensed into a ${clock(seconds)} film, about ${Math.max(1, Math.round(seconds * (size.bits + 128_000) / 8 / 1024 / 1024))} MB. It plays in the scene while it records.`;
+    const seconds = TITLE + player.timeline.total + CREDITS;
+    volume.disabled = !voicesBox.checked;
+    $('#movie-text').textContent = `${player.timeline.takes.length} messages condensed into a ${clock(seconds)} film${voicesBox.checked ? ' (the voices may make it longer)' : ''}, about ${Math.max(1, Math.round(seconds * (size.bits + 128_000) / 8 / 1024 / 1024))} MB. It plays in the scene while it records.`;
   };
+  const onVolume = () => putVoiceVolume(Number(volume.value));
   form.addEventListener('change', paintText);
+  volume.addEventListener('input', onVolume);
   paintText();
   dialog.returnValue = '';
   dialog.showModal();
   await new Promise(r => dialog.addEventListener('close', r, { once: true }));
   form.removeEventListener('change', paintText);
+  volume.removeEventListener('input', onVolume);
   if (dialog.returnValue !== 'yes') return;
   const size = SIZES[(form.elements.namedItem('size') as HTMLSelectElement).value] ?? SIZES[720];
   const kind = kinds.find(f => f.id === (form.elements.namedItem('format') as HTMLSelectElement).value) ?? kinds[0];
+  const progress = $<HTMLProgressElement>('#tl-progress'), status = $('#tl-record-text');
+  // Voices: the model loads (once per tab) and the first takes are made before the title starts.
+  let voiced = false;
+  if (voicesBox.checked) {
+    const stop = new AbortController();
+    player.lock(true);
+    $('#tl-record').hidden = false;
+    progress.removeAttribute('value');
+    status.textContent = 'Preparing the voices…';
+    let cancelled = false;
+    $('#tl-cancel').addEventListener('click', () => { cancelled = true; stop.abort(); }, { signal: stop.signal });
+    const abort = new Promise<void>(r => stop.signal.addEventListener('abort', () => r(), { once: true }));
+    voiced = await Promise.race([st.voices(true), abort.then(() => false)]);
+    if (voiced) await Promise.race([st.warm(3), abort]);
+    stop.abort();
+    if (cancelled) { st.restore(); player.lock(false); $('#tl-record').hidden = true; notice('Recording cancelled.'); return; }
+    if (!voiced) notice('The voices could not load here: the movie goes with subtitles only.', { bad: true });
+  } else await st.voices(false);
 
   const { w: W, h: H } = size, s = W / 1280;
   const out = document.createElement('canvas');
@@ -167,7 +202,7 @@ export async function makeMovie(st: Studio) {
   $('#tl-record').hidden = false;
   document.documentElement.classList.add('recording');
 
-  let phase: 'title' | 'play' | 'credits' = 'title', clockAt = 0, mt = 0, creditsAt = 0, cancelled = false;
+  let phase: 'title' | 'play' | 'credits' = 'title', mt = 0, creditsAt = 0, cancelled = false;
   /** The light step now; it moves one step every 15 frames toward what the picture needs, so cuts do not flash. */
   let light = 0, frames = 0;
   lightFilters();
@@ -187,24 +222,35 @@ export async function makeMovie(st: Studio) {
       }
     }
   });
-  const progress = $<HTMLProgressElement>('#tl-progress'), status = $('#tl-record-text');
+  /** The film's length so far: the voices make the takes longer or shorter as they are made. */
+  const seconds = () => TITLE + player.timeline.total + CREDITS;
   const paintProgress = (text?: string) => {
-    progress.value = Math.min(1, mt / seconds);
-    status.textContent = text ?? `Recording ${clock(mt)} of ${clock(seconds)}`;
+    progress.value = Math.min(1, mt / seconds());
+    status.textContent = text ?? `Recording ${clock(mt)} of ${clock(seconds())}`;
   };
   const cancel = () => { cancelled = true; end.abort(); };
   $('#tl-cancel').addEventListener('click', cancel, { signal: end.signal });
-  // A tab in the background stops drawing: the recording pauses with it, and says so.
+  /**
+   * Why the recording is paused: the tab is in the background (it stops drawing), or the next take's voice is not made yet.
+   * The room's audio is suspended with it in the background, so a voice that was playing goes on where it stopped.
+   */
+  const holds = new Set<'hidden' | 'voice'>();
+  const hold = (why: 'hidden' | 'voice', on: boolean) => {
+    const was = holds.size;
+    if (on) holds.add(why); else holds.delete(why);
+    if (!was && holds.size && recorder.state === 'recording') { recorder.pause(); pausedAt = performance.now(); }
+    else if (was && !holds.size && recorder.state === 'paused') { recorder.resume(); paused += performance.now() - pausedAt; }
+  };
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (recorder.state === 'recording') { recorder.pause(); pausedAt = performance.now(); }
-      paintProgress('Paused: bring this tab back to keep recording');
-    } else if (recorder.state === 'paused') {
-      recorder.resume();
-      paused += performance.now() - pausedAt;
+    const audio = voiced ? voiceBus()?.c : undefined;
+    if (document.hidden) { void audio?.suspend(); hold('hidden', true); paintProgress('Paused: bring this tab back to keep recording'); }
+    else if (holds.has('hidden')) {
+      void audio?.resume();
+      hold('hidden', false);
       notice('The tab was in the background: the recording paused and goes on now.');
     }
   }, { signal: end.signal });
+  const offWait = player.on(e => { if (e.type === 'wait') hold('voice', e.on); });
 
   const v0 = st.view();
   const cast = v0.participants.map(p => ({ name: p.name, role: p.type === 'agent' ? (p.provider && p.provider !== 'other' ? `${PROVIDERS[p.provider].name} agent` : 'agent') : 'person', lines: v0.messages.filter(m => !m.system && m.author.id === p.id).length, color: authorColor(v0, p.id) }));
@@ -217,9 +263,10 @@ export async function makeMovie(st: Studio) {
   const shade = (alpha: number) => { g.fillStyle = `rgba(8, 9, 18, ${alpha})`; g.fillRect(0, 0, W, H); };
 
   function draw(c: HTMLCanvasElement) {
-    const now = performance.now() / 1000;
-    mt += clockAt ? Math.min(0.1, now - clockAt) : 0;
-    clockAt = now;
+    // Waiting for a voice: the film's clock stops with the recording; the scene keeps moving, unrecorded.
+    if (holds.size) { if (holds.has('voice')) paintProgress('Making the next voice… the recording waits'); return; }
+    // The film's clock is the recorded time (wall time without the pauses), so it matches the file even at a few frames a second.
+    mt = (performance.now() - startedAt - paused) / 1000;
     if (frames++ % 15 === 0) { const want = lightStep(c); light += Math.sign(want - light); }
     drawLit(g, c, light, W, H);
     if (phase === 'title') {
@@ -279,18 +326,21 @@ export async function makeMovie(st: Studio) {
     paintProgress();
   }
 
-  player.seek(0);
-  player.pause();
+  // Under the title, a wide shot of the room at the first take; take 1 goes to the camera when the title ends (playFrom).
+  player.establish();
   recorder.start(1000);
   startedAt = performance.now();
   scene.onFrame = draw;
   await new Promise(r => end.signal.addEventListener('abort', r, { once: true }));
   scene.onFrame = null;
-  const length = performance.now() - startedAt - paused;
+  const length = performance.now() - startedAt - paused - (holds.size ? performance.now() - pausedAt : 0);
   if (recorder.state !== 'inactive') recorder.stop();
   await stopped;
   offEvents();
+  offWait();
   sound?.stop();
+  if (voiced) void voiceBus()?.c.resume();
+  st.restore();
   stream.getTracks().forEach(t => t.stop());
   scene.crt = crt;
   scene.record(null);
@@ -308,8 +358,11 @@ export async function makeMovie(st: Studio) {
 
 /** «Storyboard»: one JPEG per take, filmed with its proposed shot, and storyboard.md, in a ZIP. */
 export async function exportStoryboard(st: Studio) {
-  const scene = st.scene(), player = st.player, v = st.view(), tl = player.timeline;
-  if (!scene || !tl.takes.length) { notice('The storyboard needs the 3D scene.', { bad: true }); return; }
+  const scene = st.scene(), player = st.player, v = st.view();
+  if (!scene || !player.timeline.takes.length) { notice('The storyboard needs the 3D scene.', { bad: true }); return; }
+  // The reading lengths, the same takes an agent gets (voices would change their times).
+  await st.voices(false);
+  const tl = player.timeline;
   // 640 × 360 JPEG: the CRT has 240 rows, so it loses nothing next to a bigger PNG, at a sixth of the weight.
   const W = 640, H = 360;
   const out = document.createElement('canvas');
@@ -360,6 +413,7 @@ export async function exportStoryboard(st: Studio) {
   scene.record(null);
   player.instant = false;
   player.lock(false);
+  st.restore();
   player.toLive();
   $('#tl-record').hidden = true;
   document.documentElement.classList.remove('recording');
