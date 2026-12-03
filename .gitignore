@@ -9,3 +9,9 @@ web/captures/
 assets/characters/captures/
 design/sala-iso.html
 __pycache__/
+.css-sanitization/
+.scratch/
+docs/codemap/.staging/
+docs/codemap/.review/
+docs/codemap/.publication/
+docs/codemap/.publisher.lock

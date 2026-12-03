@@ -1,0 +1,971 @@
+{
+  "schema_version": 2,
+  "source_commit": "9c646f6fd5cdf6810f73a9832f2c485257970dab",
+  "working_tree_dirty": true,
+  "generated_at": "2026-12-03T21:06:35Z",
+  "generation_id": "490a4547374c68137fd3fccf9f2e58d94d0e518a5c90175f52b5618e433187a4",
+  "analysis": {
+    "version": "syntax-1",
+    "digest": "ae6d608d107619ec3efae990b53b43e523c90e8f5d2c3e86ab86c9e8ec95d260"
+  },
+  "inventory": {
+    "policy": {
+      "inventory": "working-tree",
+      "scope": [
+        "package.json",
+        "src",
+        "test",
+        "tsconfig.json",
+        "vitest.config.ts",
+        "web",
+        "worker-configuration.d.ts",
+        "wrangler.jsonc"
+      ],
+      "exclude": [
+        ".agents",
+        ".cache",
+        ".git",
+        ".hg",
+        ".next",
+        ".nuxt",
+        ".obsidian",
+        ".scratch",
+        ".svn",
+        ".turbo",
+        ".venv",
+        ".vscode",
+        "__pycache__",
+        "build",
+        "coverage",
+        "dist",
+        "docs/codemap",
+        "generated",
+        "node_modules",
+        "out",
+        "target",
+        "vendor",
+        "venv"
+      ],
+      "config_digest": "3ca57a54cfc259476382d4d6614319461bc816cfa259bd2f7987eb8fc33a7d16"
+    },
+    "files": [
+      {
+        "path": "package.json",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "0188d662058f218a73d6e7370f7ce40fecb2e499f11ab254bc52e6580bb1c7fb",
+        "size": 716
+      },
+      {
+        "path": "src/board.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "95df69d3a94c3845ad526714190a8e27086e58709ca9634fbebd8f543f3be146",
+        "size": 7714
+      },
+      {
+        "path": "src/common.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "b03512521c47fec7355d2115e9218713a9bb6f45ce4a5eed925c5b03fadc8c2a",
+        "size": 17526
+      },
+      {
+        "path": "src/game.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "2a9d95315165a34a8c713751c1d8a19a36268508b0e49f944cc00b2008f565d7",
+        "size": 7390
+      },
+      {
+        "path": "src/index.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "b2440e770378b4ac078ab405417cb3d32ce06931b9e4a8850288129c0a7f7cc1",
+        "size": 47451
+      },
+      {
+        "path": "src/limit.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "05ab6225b6e2d7f2d7c8b1abff204e77706b54a830a3eaf3ee97a992516111fd",
+        "size": 1041
+      },
+      {
+        "path": "src/mcp.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "4f0c46cd09975ff70438d246dda3dc95d1d0b459fc68259bb68249130a53bbe7",
+        "size": 24911
+      },
+      {
+        "path": "src/mentions.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "d03c1f6df05f4762a65590fc4e5b56769e0a8c50c870f2b3783b806b730f19a0",
+        "size": 1777
+      },
+      {
+        "path": "src/push.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "98411d1de538d6b614873f7eb6d060109d9245d8a66c22aa2f8620cbe3ffe887",
+        "size": 6201
+      },
+      {
+        "path": "src/replay.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "08ee61ee02be4203891fd2965f6ef6fe182716474cd4683bb2342e8a7f6b6eea",
+        "size": 9760
+      },
+      {
+        "path": "src/room.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1131048296718afd20c4462edb9f7a323e92058df4341e80be04ab36e99f526b",
+        "size": 141667
+      },
+      {
+        "path": "src/scenes.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9b3f26e6d8d40561cfc7c6a210a643b82a9a3e19f004d09513211f198b43632f",
+        "size": 1098
+      },
+      {
+        "path": "src/shared.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6ee5e087815c7e06c8f7c6b4c2517e3ba4bf5352f3e846d53c5d4f4b850cb05e",
+        "size": 10084
+      },
+      {
+        "path": "test/board.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "93b5e21e9ff842f103ee74d614d3a251560db626889579d1a8f29b16aa85f3b3",
+        "size": 11623
+      },
+      {
+        "path": "test/fluency.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "a3ccf87d5158e85c6eb6e7fae2b14627a0175ddefd447f6b12da77eb593729e6",
+        "size": 4105
+      },
+      {
+        "path": "test/game.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "fbb2353b2b0dd077570b04012b70e9d7006e20ad2c06adf7e2a5226889abe8c0",
+        "size": 21163
+      },
+      {
+        "path": "test/legacy.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "01106c251f7046cdf228d8a86f9c19e52c0ac1b55af527316a2a5e5997b92a68",
+        "size": 1907
+      },
+      {
+        "path": "test/mentions.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "088b3f60149ae651adb9ab4a1cff08969b8ea691e0febe931459045a37255f89",
+        "size": 835
+      },
+      {
+        "path": "test/notify.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "b60949739f1ee06dfd1f1962962f743d781599f401eb585c3280fa46eaa7c579",
+        "size": 3829
+      },
+      {
+        "path": "test/preview.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "cdd51c08a6189b42958902686d60d2c6e8dbf734f7eb5b617c92ce723c1f3236",
+        "size": 6755
+      },
+      {
+        "path": "test/push.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1d718fffdc192e02bf17d2fc2882302b5049d03539377c03118e4a4103ce2339",
+        "size": 2675
+      },
+      {
+        "path": "test/reactions.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c38ea75e2b691880268726f06b6a652c9b5dbcaae9dda82b227b475379a38da0",
+        "size": 5962
+      },
+      {
+        "path": "test/section8.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "20d95e87121fa1d1424f97e3543a0239b35b6d0366da6fe39b65133382c285c4",
+        "size": 57651
+      },
+      {
+        "path": "test/storyboard.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "3bb43bac9e2b7c006b2b642a853212d0a2611a1c4f1853ffc21e30b2c4edfd61",
+        "size": 5704
+      },
+      {
+        "path": "test/templates.test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "f84e6c46c453a26a5525c14b1b4e78cfcb88a8a6b9a1cb4692ab29fda22fd8a1",
+        "size": 5289
+      },
+      {
+        "path": "tsconfig.json",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ef7e5f7e5b682e95477f8eb84e8fd3ab990d14bedd6e8b5caba0bfbe1960c8eb",
+        "size": 360
+      },
+      {
+        "path": "vitest.config.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "5599b552f1a0a0f9514624fe0dc301ab9cbdee561ba135024398dd2508fc2240",
+        "size": 812
+      },
+      {
+        "path": "web/package.json",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "f3404a1ed455b56947197f80203e68679054db46d70ce91aeb67ad9ef8578d78",
+        "size": 504
+      },
+      {
+        "path": "web/public/sw.js",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "a61ab27417dbde37451dbbe46c972e9e82985649a9b91fe3ae1ba8e6577999ce",
+        "size": 1530
+      },
+      {
+        "path": "web/src/alerts.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "f356d971b851fa3b5d5374998c4e9e6ef6fe30840999365441493d3f999ae47e",
+        "size": 7551
+      },
+      {
+        "path": "web/src/api.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "d7e2701579481ca8b5b8702b77b8fa8e979fbd1ff32113b2121750786fc949cb",
+        "size": 12943
+      },
+      {
+        "path": "web/src/attachment-screen.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "e230f0d29a0da86aba8a442e695bab511c7ffae2e7c5cfbb441af714c06f828f",
+        "size": 9961
+      },
+      {
+        "path": "web/src/audit3d.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "53fb5fba7d59b04e0a48e84b908f450404e4f4a99846076d65e50c63945cabe3",
+        "size": 10644
+      },
+      {
+        "path": "web/src/board-draw.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c160925c1f415f826f32f4f66a861ddf210b71dbfcc6f7330d280163a657d3dc",
+        "size": 11235
+      },
+      {
+        "path": "web/src/board-surface.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "596888654d7a95158e7374da7f5991d8759add3448d8e956a91ff9e0e975f4e7",
+        "size": 2750
+      },
+      {
+        "path": "web/src/board-ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "43ad8bc7ef2f154d9ecbb17222313aac077f170cfd1ef382729a8e6663bca691",
+        "size": 16804
+      },
+      {
+        "path": "web/src/character-catalog.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c1884af7e5e15381e296a9a53949414077f4cd9d064d0c57ef5818d4839c323c",
+        "size": 1264
+      },
+      {
+        "path": "web/src/characters.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "53538bdf70519ac24c0d0e1b44695a84fb6962c93a08be32124a38a86a9c7164",
+        "size": 8930
+      },
+      {
+        "path": "web/src/characters3d/actions.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "20f0be773e56ddd99ab098f3724718ead9acb6510d65641f1d64105bc2c3794b",
+        "size": 47785
+      },
+      {
+        "path": "web/src/characters3d/animation.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "fb7038ae194292cfa74138c347fd9555b1cbf3ef492525c754b8dcce01cf9f8f",
+        "size": 51063
+      },
+      {
+        "path": "web/src/characters3d/bigmouth.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c3566ffdf8c8795e0f365d95873ed7118746474d21f45e0dec29baa169ee2193",
+        "size": 7737
+      },
+      {
+        "path": "web/src/characters3d/black-fly.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9c2bbf8d20870c664a61cca4f29427c1e9a8dfff63f383d93e31f11748590eb9",
+        "size": 9648
+      },
+      {
+        "path": "web/src/characters3d/block-cat.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "8be0dd5cb3905a6fa2c55f3c9c90151476ef8eb434f233d22cd76cbd119bbac2",
+        "size": 7820
+      },
+      {
+        "path": "web/src/characters3d/blue-germ.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6873332fc8561fb13b79f85a50cd575c64c9267ee98cfc032c9ff9ac71153064",
+        "size": 6241
+      },
+      {
+        "path": "web/src/characters3d/builder.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c771606f8bfa07fdcb7e8a81a8df24e4ea91f693045a2d0d4683b8762351c7f9",
+        "size": 29832
+      },
+      {
+        "path": "web/src/characters3d/chickenfish.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9aa6ab29c958accd9b5b08ddfb0c784e16316f2cd42382c23293526f6a5432c6",
+        "size": 6106
+      },
+      {
+        "path": "web/src/characters3d/clanky.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ceb20d4ed48b645d785d2fdd81441a43e0e2f11d7d5daef2a53362e49bae398b",
+        "size": 7945
+      },
+      {
+        "path": "web/src/characters3d/crabby-crab.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "f9cf55de30078a0eeac70f69f394b64cd105164fe5b984eae517ff3cc9c70838",
+        "size": 10973
+      },
+      {
+        "path": "web/src/characters3d/crt-face.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1f916b66d977ba45c722f876cca8ba0bae9d0c9439a7c2648ae6fa2f148dba16",
+        "size": 6787
+      },
+      {
+        "path": "web/src/characters3d/crt-kiss.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "f82df3529c61a4cc448ba0ddc32abd18f456ef532ab07ccdaa36a8222cf482c5",
+        "size": 11856
+      },
+      {
+        "path": "web/src/characters3d/crumb-monster.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ac65095bbcd28480005aea0a67709043459f8c7854ea4f85cafae66317ebb66c",
+        "size": 5965
+      },
+      {
+        "path": "web/src/characters3d/cyclops-slime.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "5f24296311e506ac99c5b4eed181e1def3df38ec84e0ee6a4d69f07dde411c23",
+        "size": 9564
+      },
+      {
+        "path": "web/src/characters3d/debug-duck.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "089d7ad49c21706400ae5959ea04fda0d2eb650ed344d0c57719ba790eb27ba3",
+        "size": 6830
+      },
+      {
+        "path": "web/src/characters3d/face.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6857c9cdb9f17fc2503ee9e87dd869233c723ee65f00544375deb99f652fcb04",
+        "size": 7949
+      },
+      {
+        "path": "web/src/characters3d/floating-eye.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "f13f4e6cba10a626cde730d6d7f2056f593f9793319f2246a16dbba6bcc05d83",
+        "size": 9566
+      },
+      {
+        "path": "web/src/characters3d/goblin.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "4a62bfda030947d6b4ef09e109393670a2ef1e6b8c40097d762191a19259283d",
+        "size": 6673
+      },
+      {
+        "path": "web/src/characters3d/gray-block.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "acc0280f2208eb7aed6ba04c7109d3cd659721998fcf158495cf9d275ffdc217",
+        "size": 5624
+      },
+      {
+        "path": "web/src/characters3d/grumpy-cloud.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "e09163d287be5112e45bc23e5a7d0da26311fc7f6a1b932622b701e787b15a98",
+        "size": 4875
+      },
+      {
+        "path": "web/src/characters3d/grumpy-ogre.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "cf32ed05bfe0dee734d228dcb3fa0b418c17dda243e6f1bdc6b989d7ed90bb39",
+        "size": 6324
+      },
+      {
+        "path": "web/src/characters3d/grumpy-sock.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "bdfe649222e31a33eef04d153b8adff7af91934fb3492f54003b38902dfe4759",
+        "size": 7260
+      },
+      {
+        "path": "web/src/characters3d/hiccup-dragon.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "dafc83214a388d5926ec2f7f3d828fb34feab25d4abe2fa41eced605672265ba",
+        "size": 11341
+      },
+      {
+        "path": "web/src/characters3d/index.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ac34e0dd2ca8cc14e210d7f09ee8c6e750ecbf89a320f79f0d280f0e7f8a62bd",
+        "size": 40381
+      },
+      {
+        "path": "web/src/characters3d/influencer.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "555d8bb99d600a526544b1c27aff4f85390aef793440877eff700d7be29a05b1",
+        "size": 5847
+      },
+      {
+        "path": "web/src/characters3d/little-window.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "98abf10878012a33330f8aee4880a3fdf6822777aca83ed6252a5af0a9418958",
+        "size": 5023
+      },
+      {
+        "path": "web/src/characters3d/meatball-bat.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9fec20e4201d3dff0bd01d7769234681fd3a478e2d11b93a5b98d593ed28e702",
+        "size": 6714
+      },
+      {
+        "path": "web/src/characters3d/moklo.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9d0304bccb6bc7208b57c90dbe17730b22c08b65abe506402cec220a2e5c2983",
+        "size": 4718
+      },
+      {
+        "path": "web/src/characters3d/mustached-slug.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "10baec17bd8733051f5a275077afc68511163176ba842cb5bc824ab51409ab61",
+        "size": 9418
+      },
+      {
+        "path": "web/src/characters3d/one-eyed-rock.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "88870f564d7c3e2040d316334e03119c0d0ae0fe441fcc570213274bee75ead1",
+        "size": 6852
+      },
+      {
+        "path": "web/src/characters3d/orc.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "631baf0fbef05dfc5823088d5f38ca4305078144420c69f4eee4871954d6d26d",
+        "size": 6029
+      },
+      {
+        "path": "web/src/characters3d/pacman.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "4eddaa068859a78bcdf951c11c88299381ae821af16005ad0113d8ead1af02ac",
+        "size": 5486
+      },
+      {
+        "path": "web/src/characters3d/pano.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "b13316b7c808029b863f11b02806e89c8f0666461b47498b2b3dc5881d287798",
+        "size": 7272
+      },
+      {
+        "path": "web/src/characters3d/philosopher-toaster.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "8b09f00133a569e597df627694bdef7147b0b0b80e6972537a0c46f6a089698b",
+        "size": 6913
+      },
+      {
+        "path": "web/src/characters3d/raspberry-yeti.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1ce372f549973d91d85cec9f6c07de655c8cd60bdbee08ee8c475a172ebf9be9",
+        "size": 6885
+      },
+      {
+        "path": "web/src/characters3d/red-baron.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "75294035c403df3e093e8f2053269a1a9298334313f586e2c5bf773dfa64b08a",
+        "size": 8592
+      },
+      {
+        "path": "web/src/characters3d/routines.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1129f72a0430fbda5f89e4fc5ab33be4b5bc7bdcce80697ba88b9374388c50a3",
+        "size": 57180
+      },
+      {
+        "path": "web/src/characters3d/sarcastic-purple.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "310790ba54ccf20a434885324ea60d3f69940b3130cfbcc2dbc4316fdd2e2560",
+        "size": 5357
+      },
+      {
+        "path": "web/src/characters3d/shader-boss.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "4e066148bb6648534e58758acf33edfd84a4232757aec4c2efc894525e8a5f85",
+        "size": 4869
+      },
+      {
+        "path": "web/src/characters3d/shy-tentacle.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c79a7717ad02be8ce1aba94d7bc9efeaa111a75f66cfe6ebd4bf5b364a3ef2be",
+        "size": 6026
+      },
+      {
+        "path": "web/src/characters3d/surprised-cat.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "a70d4628fb818a6988e52f0440f28191c0d0a763c8ab24a71b02a345716fd4a1",
+        "size": 5511
+      },
+      {
+        "path": "web/src/characters3d/teary-face.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "697b279e8bfed5e6d55cdfbe08f4e6c8bbf911c69a97662d0f01c259434a4e7d",
+        "size": 6850
+      },
+      {
+        "path": "web/src/characters3d/test.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "3dba61c5000a8e08a79b6944a008fb62756f5fd402e0a8803542c9f7e9a892e2",
+        "size": 7150
+      },
+      {
+        "path": "web/src/characters3d/turquoise-frog.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "23493837c9db9cdc880e1da10b3f0f5048aa2cae6ee954bd046dc6e66b81668c",
+        "size": 5914
+      },
+      {
+        "path": "web/src/characters3d/yellow-cube.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "3989200a0b0aedeab191731d7820c8d76b3ad0e061bb8c1a04a7944224c50218",
+        "size": 4881
+      },
+      {
+        "path": "web/src/cinema-camera.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1868880ef8f621b34ee54c1e634b35afef5d27de7d043ccfde28cde2560c4b73",
+        "size": 96042
+      },
+      {
+        "path": "web/src/color-transfer.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "008ac6a61ff6744033c1b2947d78638f5e6b84aab242a97a0ab6879bbbf21b65",
+        "size": 1013
+      },
+      {
+        "path": "web/src/crt-settings.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9e34dbc5f75e3a07385f832cecebd0f6f838871d915a961a9f0b12075d79cbe6",
+        "size": 12605
+      },
+      {
+        "path": "web/src/crt-shader-boss.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "097d0bbc4d3ffe81551b96947ba9dfa575c7a348f93949f6dbb5e14d8a7279de",
+        "size": 42589
+      },
+      {
+        "path": "web/src/crt.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "aae47950529685cedfb2e5050660c9225e10feb000f9c1da00f1157e6740cd99",
+        "size": 3954
+      },
+      {
+        "path": "web/src/data.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "afa4fd793fe7d27009a1bbda9859eea29d6963ae774c57b050834af8fc01c4d6",
+        "size": 14287
+      },
+      {
+        "path": "web/src/demo.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "95fbba735be5095879293397cef820697144540c81481572f92ef9c9f6218336",
+        "size": 25291
+      },
+      {
+        "path": "web/src/diagram.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "04def144b7ba1fc17fbf0a4eedcaf7f75b352ef5a2ba0b8c7459ca83a052da7a",
+        "size": 4110
+      },
+      {
+        "path": "web/src/g2p.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "1f49cc55aa7caa75a865a235f65457ec05d87f048f92ad42d4f2ac7627ac4ac5",
+        "size": 8598
+      },
+      {
+        "path": "web/src/game-ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c6e7e1a90ddfe13148f5c8ff844700d78ee11a843639e2f1ed88d00f5948a0b6",
+        "size": 19857
+      },
+      {
+        "path": "web/src/highlight.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "06c77b15d01e4466984fd4bd08a9db90a43507944537eb2e2bc0ebdf2a5a3ba9",
+        "size": 6048
+      },
+      {
+        "path": "web/src/light-view.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "a8a970ea1cb1b0b86b6cfa8192cb5b70d769d7c9483e932da970e095030d7c1a",
+        "size": 16477
+      },
+      {
+        "path": "web/src/main.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "faedba47428c8930cac581fb16366d80549afd7683c330f57c9e240828316007",
+        "size": 5029
+      },
+      {
+        "path": "web/src/mentions-ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "e9840f3dfb90751f9a6b82d025e4c701190117494ab674a139b404e25d730c52",
+        "size": 4739
+      },
+      {
+        "path": "web/src/movie.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "c27f325514254c2eb8010f0c5a8ebf1a015fef14f45ad1bad24bd2c1e6e254a1",
+        "size": 24547
+      },
+      {
+        "path": "web/src/postprocess.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "2e341a65172982a088b25c594f0cfc199f8707485db237fc661ecc241c2859e4",
+        "size": 5773
+      },
+      {
+        "path": "web/src/preview.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6c05945f646fae5de47f2b933a9cc0e5cffbb180cd3fa2878ffa38476c569fe4",
+        "size": 8339
+      },
+      {
+        "path": "web/src/reactions-ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "bf63afbe524c90d8ea0a47a278ca6f1f9e7b6a75f80bf7e82310e8df1335d867",
+        "size": 4853
+      },
+      {
+        "path": "web/src/replay-ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9f6dd0cf55db8c694e70363a0fdc83c73d5885aa39e3d4745160aa279f5b230c",
+        "size": 15224
+      },
+      {
+        "path": "web/src/room-view.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "fe4c61edbfcbec3236dfaad49b438341c7d90f622c43e1771f9f0fe0b5a1ca8e",
+        "size": 66162
+      },
+      {
+        "path": "web/src/rooms/arcade.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "7d14fb02cdf5e120547d04a0884b7dd8f6569b789ea2be538a151c2fefc6dc5a",
+        "size": 43870
+      },
+      {
+        "path": "web/src/rooms/bar.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "d5f7716d492f1f2eec18ae933e0858d8c66ae4b28443cf1a15bfa15702035bed",
+        "size": 54799
+      },
+      {
+        "path": "web/src/rooms/common.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ff1e393a4a6e2876a7d0d3e6dd1a58aa0819e6febfeec1f6443b45713be77394",
+        "size": 44605
+      },
+      {
+        "path": "web/src/rooms/greenhouse.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6c93abe1e2ee9127594a5f9607133091c5bb786964c10f3806f1683ee72b4355",
+        "size": 49185
+      },
+      {
+        "path": "web/src/rooms/hour.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ccd58a2cdd2114d7c5be7cc89a8c70229406d0918ab4a1a94a91a4378df52ce8",
+        "size": 719
+      },
+      {
+        "path": "web/src/rooms/index.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6401bad4c4f8e3b16303202ef7ce061ffda4f41adb61d04cbfe17000dfd886c0",
+        "size": 994
+      },
+      {
+        "path": "web/src/rooms/library.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "0c35d02da6fcf1e34d126551f276e76cd655050d5b5ea2d8737342eea994c13b",
+        "size": 41054
+      },
+      {
+        "path": "web/src/rooms/living-room.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "406fb352475309220315e31ea6597a6c5f3414d6e9caf8c504752dd99b2313f0",
+        "size": 39119
+      },
+      {
+        "path": "web/src/rooms/meeting-room.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "d9c45483734dacc0db3c02b837507fbfe000edc6a73dd029a1f59fe7edcb8aac",
+        "size": 28303
+      },
+      {
+        "path": "web/src/rooms/office.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "ebc40fdc978c344ffdfe2d762d1271eb30c9fedeb6856d76ebc74eef2dc7981b",
+        "size": 52454
+      },
+      {
+        "path": "web/src/rooms/pieces.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9008dcf16d5e69f3b7fb35435855377bc9e8d638202568ea4af4c536bc152319",
+        "size": 9158
+      },
+      {
+        "path": "web/src/rooms/tavern.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "4c131dc440193652905a2a2ad8350968b30d0299adcce1d5d6f8f242b86df8d3",
+        "size": 33174
+      },
+      {
+        "path": "web/src/scene.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "55ad55ded5357f3508acec962251dfc4a886f816c9a1423ad5835b4fe8622eeb",
+        "size": 51073
+      },
+      {
+        "path": "web/src/screens.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "d169e24ecf25b9570e4e014b563d05cee700b166f4e5a54e5b6105ea0517dd1e",
+        "size": 35052
+      },
+      {
+        "path": "web/src/search-ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "e6cc2baa5f8a2f152ffc889d71c15125763136824f781edb62f79efef5b9bd61",
+        "size": 5854
+      },
+      {
+        "path": "web/src/share.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "6ad151a7a3476ac818dc854390648cb2fc97f67cdf5ec6134612c6a5efe88ae0",
+        "size": 5584
+      },
+      {
+        "path": "web/src/sound.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "5fb2741ef6450083f3931597165588da3a5405103c149f3d1585cc49497bc86e",
+        "size": 24552
+      },
+      {
+        "path": "web/src/summary.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "370492975a910d59ce126cd9935e9694433202898cb5f517d16d8c17018f2a71",
+        "size": 10161
+      },
+      {
+        "path": "web/src/thumbnails3d.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "d50f9c31563788cd63c58684db05305516ee1ae737581bf81fdba370d350c28f",
+        "size": 3250
+      },
+      {
+        "path": "web/src/tts-worker.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "9b112db5ad64ebaab2ae1d00d215fd0847bd8d0e453c7ef8d6149444a26bf74b",
+        "size": 9728
+      },
+      {
+        "path": "web/src/tts.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "64cd4c0ef621329123e40adea4fc5ad870d01863a02a67496d1ac8f54f13f133",
+        "size": 9645
+      },
+      {
+        "path": "web/src/ui.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "4fa46831c70e4034d84b8c9542f6b0a07a0caae8f9ed8742e52b5b698b8da3c6",
+        "size": 31887
+      },
+      {
+        "path": "web/src/voice.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "a667627afd13db39b9cda35be106c1efd5fe82ef97afe58111dad82d3ed52438",
+        "size": 9932
+      },
+      {
+        "path": "web/src/webm.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "626e6c0e61a1e38dab260c24f12cb149e4cf415560cca911c62c71f09c7e0c50",
+        "size": 1859
+      },
+      {
+        "path": "web/tsconfig.json",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "a16bb4f8b4e9e93508714bb4687ae1df8611fbc4f3226e84643b2f1e91dc299c",
+        "size": 363
+      },
+      {
+        "path": "web/vite.config.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "586d3b676f7ca4e6159d6e34ad3154abc7a6aa3f766c45684e97ee3a6a07bc11",
+        "size": 2397
+      },
+      {
+        "path": "worker-configuration.d.ts",
+        "origin": "tracked",
+        "state": "present",
+        "digest": "85d997f9cd86e0c0341d213c1dcd332d13c2b254cbd8a06436c7f895f15d37c7",
+        "size": 626893
+      }
+    ],
+    "digest": "536ba5a3e921f1ed87268ef20668d55efb029a067b19ae780ad3d41a4aa457f7"
+  },
+  "source_digest": "2e5ff0226c2e0c67cd3491d7dab541a8df7579a4aa651466767f90bf86bd4d5f",
+  "artifact_hashes": {
+    "codemap.json": "cc978e3756f0e177241f7fe692477d4ceb9d08b7d0092f0492f5b20645c5e680",
+    "codemap.md": "ca86ea7d05de39f4ed64b1b6fb0c71d74dcdbdc11dc28c318c5dd360e4d16e24",
+    "codemap.html": "8712837d14335aacb829eba5cbb1969ba7173faf587c1cbb25f6ec23c46f81c6"
+  }
+}

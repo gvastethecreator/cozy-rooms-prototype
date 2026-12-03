@@ -1360,11 +1360,13 @@ export class Room extends DurableObject<Env> {
    */
   private wait<T>(check: () => T | null, waitMs: number, due?: () => number | null) {
     return new Promise<T | null>((resolve) => {
-      let again: ReturnType<typeof setTimeout> | null = null;
+      // Workers returns a numeric id. @types/node, pulled in by Vitest, types the same call as Timeout.
+      const later = (fn: () => void, ms: number) => setTimeout(fn, ms) as unknown as number;
+      let again: number | null = null;
       const arm = () => {
         clearTimeout(again);
         const ms = due?.();
-        if (ms != null && ms < waitMs) again = setTimeout(f, Math.max(1000, ms)); // at most once a second
+        if (ms != null && ms < waitMs) again = later(f, Math.max(1000, ms)); // at most once a second
       };
       const f = () => {
         let r: T | null = null;
@@ -1386,7 +1388,7 @@ export class Room extends DurableObject<Env> {
           }
         }
       };
-      const t = setTimeout(() => {
+      const t = later(() => {
         clearTimeout(again);
         this.waiting.delete(f);
         resolve(null);
