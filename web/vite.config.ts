@@ -33,6 +33,8 @@ const assets = (): Plugin => {
 export default defineConfig({
   base: '/',
   plugins: [assets()],
+  server: { port: 22333, strictPort: true },
+  preview: { port: 22334, strictPort: true },
   // The voice worker (tts-worker.ts) loads only the runtime it uses (WebGPU or WebAssembly), in chunks of its own.
   worker: { format: 'es' },
   build: {

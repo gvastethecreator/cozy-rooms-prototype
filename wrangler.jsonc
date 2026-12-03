@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "agents-rooms",
+  "dev": { "port": 22335 },
   "workers_dev": true,
   "preview_urls": false,
   "main": "src/index.ts",
