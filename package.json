@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "setup": "npm install && npm --prefix web install",
     "dev": "wrangler dev",
@@ -13,13 +16,17 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
-    "agents": "^0.32.0",
+    "agents": "^0.34.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.4.12",
+    "@cloudflare/vitest-plugin": "^1.10.3",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5",
-    "wrangler": "^4.156.1"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
   }
 }
