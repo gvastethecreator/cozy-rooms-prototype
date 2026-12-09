@@ -25,7 +25,7 @@ const CELL = 230, SEAT_HEIGHT = 0.45, SEP = 4;
 const ROOM_PIXEL = 11.2 / 240, STRIP = 60, SUPER = 4;
 
 document.title = `3D · ${id}`;
-document.querySelector<HTMLImageElement>('#sheet')!.src = `/assets/characters/${id}/source.webp`;
+document.querySelector<HTMLImageElement>('#sheet')!.src = `/assets/characters/${id}/sheet.png`;
 document.querySelector('#title')!.textContent = `${id} · ${withFile().join(', ')}`;
 const labels = document.querySelector('#labels')!;
 for (const f of ROWS) labels.insertAdjacentHTML('beforeend', `<span style="height:${CELL}px">${f.name}</span>`);

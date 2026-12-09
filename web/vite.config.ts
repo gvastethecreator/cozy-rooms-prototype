@@ -4,10 +4,9 @@ import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 
 // Characters and logos live in ../assets. In dev they are served at /assets;
 // the build copies them to dist/assets (the Worker serves them as static files). Compiled code goes to dist/build.
-// Only what the app uses is published (catalog, manifest and sheet of each character, logos): sources, the HD
-// registry, captures, references and tools stay out. The test3d.html bench uses the source in development only.
+// Only runtime assets are published (catalog, each character's manifest and sheet, and provider logos).
 const ASSETS = resolve(import.meta.dirname, '../assets');
-const SOURCE_ONLY = /^(captures|tools|source\..*|hd-registry\.json|reference.*|README.md)$/i;
+const SOURCE_ONLY = /^(captures|README\.md)$/i;
 const TYPES: Record<string, string> = { '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
 const assets = (): Plugin => {

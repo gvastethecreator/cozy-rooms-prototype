@@ -33,7 +33,7 @@ async function sheet(id: string) {
   const CELL = 170, T = 0.12;
   document.title = `audit · ${id}`;
   document.querySelector('#title')!.textContent = id;
-  document.querySelector<HTMLImageElement>('#sheet')!.src = `/assets/characters/${id}/source.webp`;
+  document.querySelector<HTMLImageElement>('#sheet')!.src = `/assets/characters/${id}/sheet.png`;
   document.querySelector('#labels')!.innerHTML = [...ROWS.map(f => f.name), 'room'].map(n => `<span style="height:${CELL}px">${n}</span>`).join('');
   document.querySelector('#views')!.innerHTML = VIEWS.map(v => `<span style="width:${CELL}px">${v[0]}</span>`).join('');
 

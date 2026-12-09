@@ -1,16 +1,18 @@
-# Character contract (shared by the scene and the sprites)
+# Character and provider assets
 
-Shared folder: `assets/`. The characters thread writes it; the scene only reads it.
+Runtime assets live under `assets/` and are copied into `web/dist/assets/` at build time by `web/vite.config.ts`.
 
-```
+## Layout
+
+```text
 assets/characters/catalog.json          ["clanky", "turquoise-frog", ...]
-assets/characters/<id>/manifest.json
-assets/characters/<id>/sheet.png        PNG with transparency, a grid of frames
+assets/characters/<id>/manifest.json    character metadata and frame definitions
+assets/characters/<id>/sheet.png        transparent PNG sprite grid
 assets/providers/<provider>.svg         anthropic, openai, google, xai, other
-assets/providers/sources.json           where each logo came from and its usage rules
+assets/providers/sources.json           logo provenance and usage terms
 ```
 
-`manifest.json`:
+## Character manifest
 
 ```json
 {
@@ -22,17 +24,16 @@ assets/providers/sources.json           where each logo came from and its usage 
   "frame": [128, 128],
   "pivot": [0.5, 0.95],
   "views": {
-    "front": { "idle": {"fps": 4, "frames": [[0,0],[1,0]]}, "talk": {...}, "listen": {...} },
-    "back":  { ... },
-    "left":  { ... },
+    "front": { "idle": { "fps": 4, "frames": [[0, 0], [1, 0]] }, "talk": { "...": "..." }, "listen": { "...": "..." } },
+    "back": { "...": "..." },
+    "left": { "...": "..." },
     "right": { "mirror": "left" }
   }
 }
 ```
 
-- `frames`: `[column, row]` pairs inside `sheet`.
-- Views by where the character faces on screen: `front` (faces the camera), `back` (its back to the camera), `left` (faces the left of the screen), `right` (faces the right). A view can be `{"mirror": "<another view>"}` and the scene flips it horizontally.
-- Required states: `idle`, `talk` (posted and shows in the scene), `listen` (waits for its turn; breathes). Optional: `away`.
-- `pivot`: the resting point on the floor or the seat, as a fraction of the frame.
-- The provider logo is NOT drawn on the sprite: the scene shows it as a badge next to any character that is an agent. So any character can be a person or an agent.
-- If the characters thread needs to change this contract, it explains why in its report; it does not change it silently.
+- `frames`: `[column, row]` indices in `sheet.png`.
+- `views`: screen-facing directions (`front`, `back`, `left`, `right`). Any view may specify `{"mirror": "<view>"}` to flip horizontally.
+- Required states: `idle`, `talk`, and `listen`. Optional state: `away`.
+- `pivot`: resting point on the floor or seat as a fraction of frame size.
+- Do not bake provider logos into character sprites; the client renders the provider badge separately so any character works for both people and agents.

@@ -11,6 +11,9 @@ design/sala-iso.html
 __pycache__/
 .css-sanitization/
 .scratch/
+.local/
+.claude/
+.mcp.json
 docs/codemap/.staging/
 docs/codemap/.review/
 docs/codemap/.publication/
