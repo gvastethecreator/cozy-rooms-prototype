@@ -1,44 +1,100 @@
-# Project tracker
+# Project tracker: GitHub plus local mirrors
 
-This repository has no GitHub remote. Project work lives as Markdown in `.scratch/cozy-rooms/`.
+GitHub Issues and the linked GitHub Project hold live work state. Local Markdown files hold synchronized briefs, decisions, evidence, and handoffs.
 
-## Layout
+## Identity
 
-- Spec: `.scratch/cozy-rooms/spec.md` (`PRD.md` remains a compatible name).
-- Tickets: `.scratch/cozy-rooms/issues/<NN>-<slug>.md`, from `01`, in dependency order. One file per ticket. Never `tickets.md`. Never under `docs/`.
+- Repository: `gvastethecreator/cozy-rooms`
+- Project owner: `gvastethecreator`
+- Project number: `39`
+- Project title: `Cozy Rooms`
+- Project URL: `https://github.com/users/gvastethecreator/projects/39`
+- Local root: `.scratch/cozy-rooms/`
+
+## Authority
+
+- GitHub owns open or closed state, assignees, comments, native dependencies, labels, and Project field values.
+- Local files own expanded task context, decisions, verification evidence, and offline handoff notes.
+- Shared fields must match: title, category, triage state, execution state, source, dependencies, acceptance criteria, and outcome.
+- Do not copy full GitHub comment history into local files. Record durable decisions and proof under `## Sync log`.
+
+## Local layout
+
+- Spec: `.scratch/cozy-rooms/spec.md` (`PRD.md` remains compatible).
+- Ticket mirrors: `.scratch/cozy-rooms/issues/<NN>-<slug>.md`. Never under `docs/`.
 - Rejected requests: `.scratch/cozy-rooms/out-of-scope/<concept>.md`.
-- `.scratch/planning/` is execution state, not a feature directory.
-- `.scratch/wayfinder/` is for decision maps, not ordinary tickets.
-- `.scratch/archive/` is for unique stale docs moved off the tree. Not tickets.
+- Execution state: `.scratch/planning/`.
+- Wayfinding mirrors: `.scratch/wayfinder/<effort-slug>/`.
+- Hygiene archive: `.scratch/archive/<YYYY-MM-DD>-<slug>/`. Unique leftover docs, not tickets.
 
 `.scratch/` is gitignored.
 
-## Fields
+Each mirrored ticket starts with these fields:
 
-Near the top of each ticket: `Category:` and `Status:` from `docs/agents/triage-labels.md`. `Execution:` is `queued`, `active`, `blocked`, or `finished`. Comments go under `## Comments`.
+```markdown
+# <NN>: <title>
 
-## Writes
+GitHub issue: <url-or-pending>
+GitHub project: https://github.com/users/gvastethecreator/projects/39
+Sync: pending | synced | conflict
+Last synced: <ISO-8601-or-never>
+Remote updated: <ISO-8601-or-unknown>
+Category: bug | enhancement
+Status: needs-triage | needs-info | ready-for-agent | ready-for-human | wontfix
+Project status: Todo | In Progress | Done
+Execution: queued | active | blocked | finished
+Type: AFK | HITL
+Source: <spec path, issue URL, or conversation>
+Blocked by: <GitHub issue numbers or None>
+```
 
-Create the local file first. If a write stops early, keep that file and finish the same path on retry. Search `issues/` for the slug before creating a file. Do not add a second file for the same work.
+## Sync protocol
 
-A remote issue URL is source only. Record it as `Source: <url>`. Do not create, edit, label, comment on, or close a remote issue from this workflow.
+1. Read the Issue, Project item, and local mirror before any mutation.
+2. If both surfaces changed after `Last synced`, set `Sync: conflict` and stop.
+3. Write the local draft with `Sync: pending` before remote creation.
+4. Create or update the GitHub Issue. Use native parent and blocking relationships when available.
+5. Add the Issue to Project `39` under `gvastethecreator`.
+6. Set Project `Status` to the configured value (`Todo`, `In Progress`, or `Done`).
+7. Update local identifiers, shared fields, timestamps, and `Sync: synced`.
+8. If a step fails, record the failed step under `## Sync log`. Retry from the stored Issue URL.
 
-## Publish and fetch
+Never create a second Issue because Project insertion, field editing, or local patching failed.
 
-When a skill says to publish to the tracker, write under `.scratch/cozy-rooms/`. `/to-spec` writes `spec.md`. `/to-tickets` writes one `issues/<NN>-<slug>.md` per approved ticket. Do not write project artifacts under `.scratch/planning/`.
+## GitHub commands
 
-When a skill says to fetch a ticket, read the local file. If the user gives a remote URL, read it as source and update the matching local file before planning.
+Use exact identities from this file. Pass `-R gvastethecreator/cozy-rooms` on every issue command.
 
-## Wayfinding
+Requires `gh` 2.97.0+ for by-name `item-edit --field --value` and `item-list --field`; `--parent`, `--blocked-by`, `--add-blocked-by`, and `--add-sub-issue` require 2.94.0+ (verified on `gh` 2.106.1). If an older CLI lacks those flags, record relationships in the issue body and note the fallback.
 
-Used by `/wayfinder`.
+```powershell
+gh issue view <number> -R gvastethecreator/cozy-rooms --json number,title,state,body,labels,assignees,comments,updatedAt,url
+gh project view 39 --owner gvastethecreator --format json
+gh project field-list 39 --owner gvastethecreator --format json
+gh project item-list 39 --owner gvastethecreator --limit 200 --format json --field Status
+gh project item-add 39 --owner gvastethecreator --url <issue-url>
+gh project item-edit 39 --owner gvastethecreator --url <issue-url> --field Status --value <Todo|In Progress|Done>
+gh issue create -R gvastethecreator/cozy-rooms --title <title> --body-file <path> --parent <parent-number> --blocked-by <number,number>
+gh issue edit <issue-number> -R gvastethecreator/cozy-rooms --parent <parent-number> --add-blocked-by <number>
+gh api repos/gvastethecreator/cozy-rooms/issues/<number> --jq .issue_dependencies_summary.blocked_by
+gh issue comment <number> -R gvastethecreator/cozy-rooms --body-file <path>
+gh issue close <number> -R gvastethecreator/cozy-rooms
+```
 
-- Map: `.scratch/wayfinder/<effort-slug>/map.md` with Destination, Notes, Decisions So Far, Not Yet Specified, Out Of Scope.
-- Child ticket: `.scratch/wayfinder/<effort-slug>/tickets/<NNN>-<slug>.md` with `Type: research|prototype|grilling|task`, `Status: ready-for-agent|ready-for-human`, `Execution: queued|active|blocked|finished|out-of-scope`, `Blocked by:`.
-- A ticket is unblocked when every id in `Blocked by` has `Execution: finished`.
-- Frontier: queued tickets with no unresolved blocker and no active claim, in numeric order.
-- Set `Execution: active` before work. On resolve, fill `## Answer`, set `Execution: finished`, and add a one-line pointer to the map's Decisions So Far.
+- Open blockers: `issue_dependencies_summary.blocked_by` counts open blockers only (`0` means startable). `total_blocked_by` and `gh issue view --json blockedBy` include closed blockers.
+- Closing: post proof or reason with `gh issue comment`, then close.
 
-## Upgrade
+## Triage and implementation
 
-If writable GitHub Issues and a linked Project become available, rerun `/setup-project`. Migrate only open work. Keep finished local files as history.
+- Triage changes update one category label, one triage label, and their local fields together.
+- Starting work assigns the Issue, sets Project `Status` to `In Progress` and local `Execution: active`, and updates the local mirror.
+- Verified completion posts proof, closes the Issue, sets Project `Status` to `Done` and local `Execution: finished`, and updates the local mirror.
+- A blocker keeps the Issue open. Record the blocker on GitHub and set local `Execution: blocked`.
+
+## Wayfinding operations
+
+- Create the map as a GitHub Issue with `wayfinder:map`. Mirror at `.scratch/wayfinder/<effort-slug>/map.md`.
+- Create decision tickets as native sub-issues. Mirror under `.scratch/wayfinder/<effort-slug>/tickets/`.
+- Use native blocked-by relationships. Mirror the same Issue numbers in `Blocked by:`.
+- Claim a ticket with an assignee, `In Progress` Project status, and local `Execution: active`.
+- Resolve a ticket with a GitHub comment and close, `Done` Project status, and a local `## Answer` plus `## Sync log`.

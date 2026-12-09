@@ -8,7 +8,7 @@ Scripts live in `package.json`. Worker config is `wrangler.jsonc`. Client is `we
 
 ### Issue tracker
 
-Project work lives as Markdown in `.scratch/cozy-rooms/`. See `docs/agents/issue-tracker.md`.
+GitHub Issues and the linked GitHub Project hold live state. `.scratch/cozy-rooms/` holds synchronized local mirrors. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

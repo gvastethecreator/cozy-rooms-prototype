@@ -1,9 +1,9 @@
 {
   "schema_version": 2,
-  "source_commit": "9c646f6fd5cdf6810f73a9832f2c485257970dab",
+  "source_commit": "8ccd9638886659b5b9b7097e1efb9789ee454a22",
   "working_tree_dirty": true,
-  "generated_at": "2026-12-03T21:06:35Z",
-  "generation_id": "490a4547374c68137fd3fccf9f2e58d94d0e518a5c90175f52b5618e433187a4",
+  "generated_at": "2026-12-09T18:29:32Z",
+  "generation_id": "a6f36c13ddd423fdb877503d21bd9424a33651060c0141bc5c2e06ecab08d12b",
   "analysis": {
     "version": "syntax-1",
     "digest": "ae6d608d107619ec3efae990b53b43e523c90e8f5d2c3e86ab86c9e8ec95d260"
@@ -53,36 +53,36 @@
         "path": "package.json",
         "origin": "tracked",
         "state": "present",
-        "digest": "0188d662058f218a73d6e7370f7ce40fecb2e499f11ab254bc52e6580bb1c7fb",
-        "size": 716
+        "digest": "5b46b809c9f12f8deb118c1f84e52f14ca32c4b7488a6572e6db0c1333e86562",
+        "size": 922
       },
       {
         "path": "src/board.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "95df69d3a94c3845ad526714190a8e27086e58709ca9634fbebd8f543f3be146",
-        "size": 7714
+        "digest": "a6b3260f5939b93f2a732c36ff4c1cefc507168d4ccec505acbfb634625f1de6",
+        "size": 7700
       },
       {
         "path": "src/common.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "b03512521c47fec7355d2115e9218713a9bb6f45ce4a5eed925c5b03fadc8c2a",
-        "size": 17526
+        "digest": "1e35c40ef25e8ba6ae477d7c0d073dab5d4f918b509dd71d1fe18be80318500f",
+        "size": 17490
       },
       {
         "path": "src/game.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "2a9d95315165a34a8c713751c1d8a19a36268508b0e49f944cc00b2008f565d7",
-        "size": 7390
+        "digest": "f0ec8c997cc040c8fc73a1204ea390a3304d5f76111db157c55739acfc1d5c03",
+        "size": 7383
       },
       {
         "path": "src/index.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "b2440e770378b4ac078ab405417cb3d32ce06931b9e4a8850288129c0a7f7cc1",
-        "size": 47451
+        "digest": "d5d582acf46f236acf791c4ffe05ad7811298ba1a3936a55fd3eb1c763bb43cc",
+        "size": 47443
       },
       {
         "path": "src/limit.ts",
@@ -95,8 +95,8 @@
         "path": "src/mcp.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "4f0c46cd09975ff70438d246dda3dc95d1d0b459fc68259bb68249130a53bbe7",
-        "size": 24911
+        "digest": "9deebcdd10548e54ac215ed122846a198b465e0d7c7ed42f7e518c873fe80e95",
+        "size": 24861
       },
       {
         "path": "src/mentions.ts",
@@ -116,15 +116,15 @@
         "path": "src/replay.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "08ee61ee02be4203891fd2965f6ef6fe182716474cd4683bb2342e8a7f6b6eea",
-        "size": 9760
+        "digest": "2776b7d25cdc52c84682db7ccdfc0f00a91f3d737772b9eb484a16d02c569007",
+        "size": 9746
       },
       {
         "path": "src/room.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "1131048296718afd20c4462edb9f7a323e92058df4341e80be04ab36e99f526b",
-        "size": 141667
+        "digest": "4a7391de9f2884d7ff42efd8d7e2f53acf21c3ff273c1131041d6227ff8c8ad8",
+        "size": 141625
       },
       {
         "path": "src/scenes.ts",
@@ -137,29 +137,36 @@
         "path": "src/shared.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "6ee5e087815c7e06c8f7c6b4c2517e3ba4bf5352f3e846d53c5d4f4b850cb05e",
-        "size": 10084
+        "digest": "a58ec90ed50cb1af084b5b71b8afe4e97e5e64f9a733e8026aee7adb963881c3",
+        "size": 10077
       },
       {
         "path": "test/board.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "93b5e21e9ff842f103ee74d614d3a251560db626889579d1a8f29b16aa85f3b3",
-        "size": 11623
+        "digest": "e38fa5412e976e04c7d0615cf812b1b9014c85dbb0447c4e40a6de25babb43fc",
+        "size": 9656
+      },
+      {
+        "path": "test/client.ts",
+        "origin": "untracked",
+        "state": "present",
+        "digest": "2fc7714de80c52107faa9b4ef68179216559623e220b6ec2f55c344f63d1f036",
+        "size": 1588
       },
       {
         "path": "test/fluency.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "a3ccf87d5158e85c6eb6e7fae2b14627a0175ddefd447f6b12da77eb593729e6",
-        "size": 4105
+        "digest": "89c18afc93d9bc6ddf975000308535459282e6514d94813fa83a8197c22ac964",
+        "size": 3429
       },
       {
         "path": "test/game.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "fbb2353b2b0dd077570b04012b70e9d7006e20ad2c06adf7e2a5226889abe8c0",
-        "size": 21163
+        "digest": "c19ad2f2f66cb716ccfee9a8e9ba5b699e25514af231a3651bbda8e8fc68491c",
+        "size": 18750
       },
       {
         "path": "test/legacy.test.ts",
@@ -179,8 +186,8 @@
         "path": "test/notify.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "b60949739f1ee06dfd1f1962962f743d781599f401eb585c3280fa46eaa7c579",
-        "size": 3829
+        "digest": "abbd5fec5a25c92470d1b26282e8bac5970648d02c3d1d4a1c5f566f1f2c3462",
+        "size": 3373
       },
       {
         "path": "test/preview.test.ts",
@@ -200,29 +207,29 @@
         "path": "test/reactions.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "c38ea75e2b691880268726f06b6a652c9b5dbcaae9dda82b227b475379a38da0",
-        "size": 5962
+        "digest": "da0ed1936ccb861fd4479bce58e89c928c1b18cf6adf4b0d408b8c50fb4aed57",
+        "size": 4910
       },
       {
         "path": "test/section8.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "20d95e87121fa1d1424f97e3543a0239b35b6d0366da6fe39b65133382c285c4",
-        "size": 57651
+        "digest": "2a8b1937d08a5b3b052aac47dd5fd0e29a64249473da9efb9b3bdc03385c091e",
+        "size": 57616
       },
       {
         "path": "test/storyboard.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "3bb43bac9e2b7c006b2b642a853212d0a2611a1c4f1853ffc21e30b2c4edfd61",
-        "size": 5704
+        "digest": "9c570beacb4ef4aec935fe06eb13a1752150e544389becb6594cff629ee63a59",
+        "size": 5100
       },
       {
         "path": "test/templates.test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "f84e6c46c453a26a5525c14b1b4e78cfcb88a8a6b9a1cb4692ab29fda22fd8a1",
-        "size": 5289
+        "digest": "ae41981acf4a23033a836e0adc0e79c3ce660bfc549d0bfacf2acfcd33a7103d",
+        "size": 4558
       },
       {
         "path": "tsconfig.json",
@@ -242,7 +249,7 @@
         "path": "web/package.json",
         "origin": "tracked",
         "state": "present",
-        "digest": "f3404a1ed455b56947197f80203e68679054db46d70ce91aeb67ad9ef8578d78",
+        "digest": "126c1b57e706bcdb76411f5c22f8a0a4d3efa8baa7ca2d46ede4c39afd073290",
         "size": 504
       },
       {
@@ -277,8 +284,8 @@
         "path": "web/src/audit3d.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "53fb5fba7d59b04e0a48e84b908f450404e4f4a99846076d65e50c63945cabe3",
-        "size": 10644
+        "digest": "cba7fc72df6002bc2a6da917508af1bec471a7f264ef065c4fd0cc32a85a5f2c",
+        "size": 10642
       },
       {
         "path": "web/src/board-draw.ts",
@@ -613,8 +620,8 @@
         "path": "web/src/characters3d/test.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "3dba61c5000a8e08a79b6944a008fb62756f5fd402e0a8803542c9f7e9a892e2",
-        "size": 7150
+        "digest": "99f30dba3a3ddc08c69c5bb5ab7f1f6df19736f634ba051ff3cba1f72b171ccb",
+        "size": 7148
       },
       {
         "path": "web/src/characters3d/turquoise-frog.ts",
@@ -858,8 +865,8 @@
         "path": "web/src/scene.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "55ad55ded5357f3508acec962251dfc4a886f816c9a1423ad5835b4fe8622eeb",
-        "size": 51073
+        "digest": "35444dc2c8156762cbb004201f6387468f250c41e38b1c305e9b90c45b2913db",
+        "size": 50994
       },
       {
         "path": "web/src/screens.ts",
@@ -949,23 +956,23 @@
         "path": "web/vite.config.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "586d3b676f7ca4e6159d6e34ad3154abc7a6aa3f766c45684e97ee3a6a07bc11",
-        "size": 2397
+        "digest": "d6cf4e267fd6d42c9f2b3f39cf33642ee401739f3fcec414b5ca5c03d9a70280",
+        "size": 2323
       },
       {
         "path": "worker-configuration.d.ts",
         "origin": "tracked",
         "state": "present",
-        "digest": "85d997f9cd86e0c0341d213c1dcd332d13c2b254cbd8a06436c7f895f15d37c7",
-        "size": 626893
+        "digest": "5a845aa6229c17b08445495ae85ea6c5418b2ab5ba9199d1d836695bb2d6d3ec",
+        "size": 655776
       }
     ],
-    "digest": "536ba5a3e921f1ed87268ef20668d55efb029a067b19ae780ad3d41a4aa457f7"
+    "digest": "0d7b8f5652304e9490a1ebaa6cca9bdbf6c455631da5b1017fd354352e33b2c7"
   },
-  "source_digest": "2e5ff0226c2e0c67cd3491d7dab541a8df7579a4aa651466767f90bf86bd4d5f",
+  "source_digest": "a8748bd11900929ee5619962491f39b979063af708ed61742262c11741617862",
   "artifact_hashes": {
-    "codemap.json": "cc978e3756f0e177241f7fe692477d4ceb9d08b7d0092f0492f5b20645c5e680",
-    "codemap.md": "ca86ea7d05de39f4ed64b1b6fb0c71d74dcdbdc11dc28c318c5dd360e4d16e24",
-    "codemap.html": "8712837d14335aacb829eba5cbb1969ba7173faf587c1cbb25f6ec23c46f81c6"
+    "codemap.json": "1e29bf6ee05f9149f60cb6728ef399daefa084fbc0c5dcd966275f76f29c49d7",
+    "codemap.md": "5f26aa44a47944175fce99eba88047b1e9978d8e9b8faa970e46518bb469ae63",
+    "codemap.html": "27e9869de45b173143c191cdd8375f86fc8fe8be6b03993e3ea6104c1343daa8"
   }
 }

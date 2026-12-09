@@ -1,32 +1,40 @@
-# Triage labels
+# Triage fields
 
-No GitHub labels or Project exist. Ticket files record the same vocabulary.
+GitHub Issues carry one category label and one triage label. Local mirrors record the same values.
 
 ## Categories
 
-| Category | Meaning |
-| --- | --- |
-| `bug` | Existing behavior is wrong |
-| `enhancement` | New behavior or an improvement |
+| Canonical category | GitHub label | Meaning |
+| --- | --- | --- |
+| `bug` | `bug` | Existing behavior is wrong |
+| `enhancement` | `enhancement` | New behavior or improvement |
 
 ## Statuses
 
-| Status | Meaning |
+| Canonical status | GitHub label | Meaning |
+| --- | --- | --- |
+| `needs-triage` | `needs-triage` | Maintainer evaluation required |
+| `needs-info` | `needs-info` | Waiting for missing information |
+| `ready-for-agent` | `ready-for-agent` | Fully specified, ready for an AFK agent |
+| `ready-for-human` | `ready-for-human` | Requires human implementation or judgment |
+| `wontfix` | `wontfix` | Deliberately not actioned |
+
+## Project status
+
+Exact `Status` values on Project `39` (`Cozy Rooms`):
+
+| Workflow state | Project value |
 | --- | --- |
-| `needs-triage` | Maintainer evaluation required |
-| `needs-info` | Waiting on missing information |
-| `ready-for-agent` | Fully specified, ready for an agent |
-| `ready-for-human` | Needs a person to implement or judge |
-| `wontfix` | Deliberately not actioned |
+| Queued | `Todo` |
+| Active | `In Progress` |
+| Finished | `Done` |
 
-One category and one status per ticket.
+Update the GitHub label and local `Category:` or `Status:` field together. When work starts or finishes, update the Project item and local `Project status:` field together.
 
-## Execution
+Local `Execution:` is separate from triage `Status:`. Use `queued`, `active`, `blocked`, or `finished`.
 
-`Execution:` is separate from `Status:`. Use `queued`, `active`, `blocked`, or `finished`. There is no Project status to mirror.
+## Workflow labels
 
-When a skill changes a role, update `Category:` or `Status:` on the local file. When work starts or finishes, update `Execution:`.
-
-## Wayfinding types
-
-Use these only on wayfinding tickets: `spec`, `wayfinder:map`, `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling`, `wayfinder:task`.
+- `spec`: parent specification for implementation tickets.
+- `wayfinder:map`: parent decision map.
+- `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling`, `wayfinder:task`: wayfinding sub-issue types (create lazily when used).

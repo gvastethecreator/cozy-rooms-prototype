@@ -1,13 +1,13 @@
 # Code map: cozy-rooms
 
-Generated: 2026-12-03T21:06:35Z | Commit: `9c646f6fd5cd` | Schema: 2
-Generation: `490a4547374c68137fd3fccf9f2e58d94d0e518a5c90175f52b5618e433187a4`
+Generated: 2026-12-09T18:29:32Z | Commit: `8ccd96388866` | Schema: 2
+Generation: `a6f36c13ddd423fdb877503d21bd9424a33651060c0141bc5c2e06ecab08d12b`
 Scope: package.json, src, test, tsconfig.json, vitest.config.ts, web, worker-configuration.d.ts, wrangler.jsonc | Inventory: working-tree
-Nodes: 144 | Edges: 687 | Flows: 0
+Nodes: 145 | Edges: 701 | Flows: 0
 
 ## Coverage
 
-- Analysis: **partial**; 128 analyzed of 130 included files.
+- Analysis: **partial**; 129 analyzed of 131 included files.
 - Configuration files: 2; omitted untracked files: 0.
 - Unresolved references and analysis limits: 208.
 - Static references and call paths do not prove runtime execution or test coverage.
@@ -18,7 +18,7 @@ Nodes: 144 | Edges: 687 | Flows: 0
 - `external:javascript:@modelcontextprotocol/server` | external | External | callers: src/mcp.ts | callees: none | tests: 0 | entry: none
 - `external:javascript:agents` | external | External | callers: src/mcp.ts, src/mcp.ts | callees: none | tests: 0 | entry: none
 - `external:javascript:cloudflare:test` | external | External | callers: test/legacy.test.ts, test/legacy.test.ts, test/notify.test.ts, test/notify.test.ts | callees: none | tests: 4 | entry: none
-- `external:javascript:cloudflare:workers` | external | External | callers: src/limit.ts, src/room.ts, test/board.test.ts, test/fluency.test.ts | callees: none | tests: 10 | entry: none
+- `external:javascript:cloudflare:workers` | external | External | callers: src/limit.ts, src/room.ts, test/board.test.ts, test/client.ts | callees: none | tests: 10 | entry: none
 - `external:javascript:cmu-pronouncing-dictionary` | external | External | callers: web/src/g2p.ts | callees: none | tests: 0 | entry: none
 - `external:javascript:mermaid` | external | External | callers: web/src/diagram.ts | callees: none | tests: 0 | entry: none
 - `external:javascript:node:fs` | external | External | callers: web/vite.config.ts, web/vite.config.ts | callees: none | tests: 0 | entry: none
@@ -34,7 +34,7 @@ Nodes: 144 | Edges: 687 | Flows: 0
 - `src/game.ts` | module | Repository | callers: src/room.ts, src/room.ts, test/game.test.ts, test/game.test.ts | callees: none | tests: 1 | entry: none
 - `src/index.ts` | module | Repository | callers: worker-configuration.d.ts | callees: src/board.ts, src/common.ts, src/common.ts, src/limit.ts | tests: 0 | entry: none
 - `src/limit.ts` | module | Repository | callers: src/index.ts | callees: external:javascript:cloudflare:workers | tests: 0 | entry: none
-- Showing 20 of 144 nodes. Query `impact --module <path>` or open the HTML hierarchy for the rest.
+- Showing 20 of 145 nodes. Query `impact --module <path>` or open the HTML hierarchy for the rest.
 
 ## Edges
 
@@ -87,8 +87,8 @@ Nodes: 144 | Edges: 687 | Flows: 0
 - `test/board.test.ts` -> `src/board.ts` | imports
 - `test/board.test.ts` -> `src/common.ts` | calls
 - `test/board.test.ts` -> `src/common.ts` | imports
-- `test/fluency.test.ts` -> `external:javascript:cloudflare:workers` | imports
-- Showing 50 of 687 edges; JSON contains every edge and its evidence.
+- `test/board.test.ts` -> `test/client.ts` | calls
+- Showing 50 of 701 edges; JSON contains every edge and its evidence.
 
 ## Unknown
 
@@ -97,13 +97,13 @@ Nodes: 144 | Edges: 687 | Flows: 0
 - `src/index.ts:409`: object-member-call-not-resolved (KEY)
 - `src/index.ts:412`: object-member-call-not-resolved (LINK_KINDS)
 - `src/index.ts:704`: object-member-call-not-resolved (ROOM_ID)
+- `src/mcp.ts:66`: object-member-call-not-resolved (z)
+- `src/mcp.ts:67`: object-member-call-not-resolved (z)
+- `src/mcp.ts:68`: object-member-call-not-resolved (z)
 - `src/mcp.ts:69`: object-member-call-not-resolved (z)
 - `src/mcp.ts:70`: object-member-call-not-resolved (z)
-- `src/mcp.ts:71`: object-member-call-not-resolved (z)
 - `src/mcp.ts:72`: object-member-call-not-resolved (z)
 - `src/mcp.ts:73`: object-member-call-not-resolved (z)
-- `src/mcp.ts:75`: object-member-call-not-resolved (z)
-- `src/mcp.ts:76`: object-member-call-not-resolved (z)
 
 ## Flows
 
@@ -111,7 +111,7 @@ Nodes: 144 | Edges: 687 | Flows: 0
 
 ## Architecture changes
 
-- Nodes: +3 / -0; edges: +5 / -0.
+- Nodes: +1 / -0; edges: +15 / -1.
 - Boundary changes: 0; new cycles: 0.
 
 ## Read next
