@@ -124,7 +124,7 @@ export const duration = (minutes: number) =>
 export const megabytes = (b: number) => (b < 1024 * 1024 ? `${Math.ceil(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
 /** «## Decisions and tasks» for `history.md`: each with who, when and its message number. Empty without marks. */
-export function marksMd(v: { marks?: Mark[]; messages: { n: number; text: string; author: { name: string } }[] }, date: (t: number) => string) {
+function marksMd(v: { marks?: Mark[]; messages: { n: number; text: string; author: { name: string } }[] }, date: (t: number) => string) {
   if (!v.marks?.length) return [];
   const line = (k: Mark) => {
     const m = v.messages.find((x) => x.n === k.n);

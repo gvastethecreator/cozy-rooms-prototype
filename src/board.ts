@@ -22,8 +22,8 @@ export const STROKES = [3, 6, 12] as const;
 export const TEXT_SIZES = [24, 34, 52] as const;
 export const TOKEN_RADIUS = 36;
 
-export const SHAPE_KINDS = ["pen", "line", "arrow", "rect", "circle", "text", "token"] as const;
-export type ShapeKind = (typeof SHAPE_KINDS)[number] | "bg";
+const SHAPE_KINDS = ["pen", "line", "arrow", "rect", "circle", "text", "token"] as const;
+type ShapeKind = (typeof SHAPE_KINDS)[number] | "bg";
 /**
  * One shape, as agents write it and as it is stored (without `id`). `p`: the pen's points, x and y in turn. `s`: a text, or a
  * centered label in a box or a circle. `of`: whose token (stored as the participant id; agents read and write the name).

@@ -91,7 +91,7 @@ export const rollText = (by: string, r: Roll) =>
 /** A character sheet: every field is optional, and only the ones set travel. */
 export type Sheet = { name?: string; class?: string; level?: number; hp?: number; max?: number; stats?: Record<string, string | number> };
 
-export const SHEET = { text: 40, stats: 8, key: 16, value: 24, level: 99, hp: 9999 } as const;
+const SHEET = { text: 40, stats: 8, key: 16, value: 24, level: 99, hp: 9999 } as const;
 
 /**
  * Checks a sheet change and merges it into `old`: a field left out stays. Text fields set to "" are cleared; `stats` merges

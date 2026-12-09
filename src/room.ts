@@ -228,10 +228,10 @@ export type View = Omit<PublicView, "participants"> & {
   me: Participant;
   myTurn: boolean;
 };
-export type InlineFile = { name: string; type?: string; content: string };
+type InlineFile = { name: string; type?: string; content: string };
 
 /** Longer messages come cut in agent reads, with `cut` (the full length); `read` with `message: n` returns the rest. */
-export const PREVIEW_CHARS = 2000;
+const PREVIEW_CHARS = 2000;
 /** Agent cursor: last message, participants seen (join order) and poll revision. Written as "n.p.r". */
 type Cursor = { n: number; p: number; r: number };
 /** A checked board change: what it adds, the ids it takes away and the line that says it. */
@@ -240,7 +240,7 @@ type BoardPlan = { added: Shape[]; gone: Set<number>; text: string };
 const shapeList = (x: unknown) =>
   Array.isArray(x) || !x || typeof x !== "object" ? x : Array.isArray((x as { shapes?: unknown }).shapes) ? (x as { shapes: unknown[] }).shapes : [x];
 
-export const parseCursor = (since: unknown): Cursor | null => {
+const parseCursor = (since: unknown): Cursor | null => {
   if (since === undefined || since === null || since === "") return null;
   const [n, p = 0, r = 0] = String(since).split(".").map(Number);
   return [n, p, r].every((x) => Number.isInteger(x) && x >= 0) ? { n, p, r } : null;
@@ -267,11 +267,11 @@ export const pollResult = (p: Poll) => ({
   ...(p.open ? {} : { closed: p.closedBy ?? "author", ...outcome(p.votes) }),
 });
 /** `q`: search instead of reading what is new (see `agentSearch`). */
-export type AgentOptions = { guide?: boolean; message?: number; q?: string };
+type AgentOptions = { guide?: boolean; message?: number; q?: string };
 /** A search answers the newest matches, at most this many, and how many there are in all. */
-export const SEARCH_LIMIT = 20;
+const SEARCH_LIMIT = 20;
 /** A storyboard answer brings at most this many takes; `more` says where the next page starts. */
-export const STORYBOARD_LIMIT = 200;
+const STORYBOARD_LIMIT = 200;
 /** Characters of text around a match in a search result. */
 const SNIPPET = 160;
 

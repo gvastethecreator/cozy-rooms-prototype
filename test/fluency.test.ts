@@ -2,20 +2,10 @@
 import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
+import { createClient } from "./client";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-let id = 0;
-async function mcp(tool: string, args: Record<string, unknown>) {
-  const r = await exports.default.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "CF-Connecting-IP": "fluency", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: tool, arguments: args } }),
-  });
-  let body = await r.text();
-  if (r.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).at(-1)!;
-  const text: string = JSON.parse(body).result.content[0].text;
-  return text.startsWith("{") ? JSON.parse(text) : { error: text };
-}
+const { mcp } = createClient("fluency");
 
 it("typing, thinking, replyTo and one quiet repost", async () => {
   const room = await mcp("create_room", { title: "Fluency", name: "Ana", type: "person" });

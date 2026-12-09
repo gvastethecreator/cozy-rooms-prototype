@@ -442,7 +442,7 @@ async function web(req: Request, env: Env, url: URL, roomId: string, rest: strin
     const q = url.searchParams;
     const mine = q.has("mine") && key ? personalLink(url.origin, roomId, key) : undefined;
     const l = share(r.keys, r.admin ? keys.admin : undefined);
-    return Response.json({ ...l, prompt: agentPrompt(url.origin, roomId, { join: l.invitation, title: r.title, guide: r.guide, role: q.get("role") ?? undefined, mine }) });
+    return Response.json({ ...l, prompt: agentPrompt(url.origin, { join: l.invitation, title: r.title, guide: r.guide, role: q.get("role") ?? undefined, mine }) });
   }
   // Admin actions: the `admin` cookie (from the admin link, through api/session).
   const admin = /^POST \/api\/admin\/(end|remove|edit|renew|gm|clear)$/.exec(route);

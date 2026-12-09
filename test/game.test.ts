@@ -1,38 +1,10 @@
 // Game rooms: server dice, the game master's initiative order and character sheets (spec §4, «Game rooms»).
-import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
 import { die, parseDice, roll } from "../src/game";
+import { createClient } from "./client";
 
-let id = 0;
-const IP = "game-test";
-async function rpc(method: string, params: unknown) {
-  const r = await exports.default.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "CF-Connecting-IP": IP, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
-  });
-  let body = await r.text();
-  if (r.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).at(-1)!;
-  return JSON.parse(body);
-}
-/** Tokens ≈ UTF-8 bytes / 4, as in the spec's measurements. */
-const tokens: Record<string, number> = {};
-async function mcp(tool: string, args: Record<string, unknown>, label?: string) {
-  const j = await rpc("tools/call", { name: tool, arguments: args });
-  if (!j.result) throw new Error(JSON.stringify(j));
-  const text: string = j.result.content[0].text;
-  if (label) tokens[label] = Math.round(new TextEncoder().encode(text).length / 4);
-  return text.startsWith("{") ? JSON.parse(text) : { error: text };
-}
-async function rest(roomId: string, route: string, key: string, body?: unknown) {
-  const r = await exports.default.fetch(`http://localhost/s/${roomId}/${route}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "CF-Connecting-IP": IP },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: r.status, json: await r.json<any>() };
-}
+const { mcp, rest } = createClient("game-test");
 
 it("dice: notation, keep rules, advantage, limits", () => {
   expect(parseDice("d20")?.notation).toBe("1d20");
@@ -60,14 +32,14 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   const room = await mcp("create_room", { title: "Crypt of the Lich", template: "game", name: "Mara" });
   const gm = room.link;
   const roomId = parseLink(gm)!.roomId;
-  const bo = (await mcp("join", { link: room.invitation, name: "Bo", provider: "anthropic" }, "join (game room)")).link;
+  const bo = (await mcp("join", { link: room.invitation, name: "Bo", provider: "anthropic" })).link;
   const joinedCy = await mcp("join", { link: room.invitation, name: "Cy", provider: "openai" });
   expect(joinedCy.room.game).toEqual({ gm: "Mara" }); // who runs the game, with the whole room
   const cy = keyOf(joinedCy.link);
 
   // Free turns until there is an order. A roll is a system line: it neither uses nor blocks a turn.
   await mcp("post", { link: gm, text: "The crypt door creaks open. Roll initiative!" });
-  const boRoll = await mcp("roll", { link: bo, dice: "d20+2", for: "Initiative" }, "roll");
+  const boRoll = await mcp("roll", { link: bo, dice: "d20+2", for: "Initiative" });
   expect(boRoll.rolls).toHaveLength(1);
   expect(boRoll.total).toBe(boRoll.rolls[0] + boRoll.mod);
   expect([boRoll.mod, boRoll.cursor]).toEqual([2, undefined]); // no cursor: it would skip what others posted meanwhile
@@ -75,11 +47,11 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   const cyRoll = await rest(roomId, "api/roll", cy, { dice: "d20+1", for: "initiative" });
   expect(cyRoll.status).toBe(200);
   expect((await mcp("read", { link: bo })).myTurn).toBe(true); // the roll did not take Bo's turn
-  const seen = await mcp("read", { link: gm, since: "1.3.0" }, "read with two rolls");
+  const seen = await mcp("read", { link: gm, since: "1.3.0" });
   expect(seen.room.messages.map((m: any) => m.roll && [m.from, m.roll.total])).toEqual([["Bo", boRoll.total], ["Cy", cyRoll.json.total]]);
   expect((await rest(roomId, "api/initiative", cy, { next: true })).json.error).toBe("gm_only");
 
-  const init = await mcp("initiative", { link: gm, fromRolls: true }, "initiative fromRolls");
+  const init = await mcp("initiative", { link: gm, fromRolls: true });
   const first = boRoll.total >= cyRoll.json.total ? "Bo" : "Cy";
   const second = first === "Bo" ? "Cy" : "Bo";
   expect(init.room).toMatchObject({ order: [first, second], turn: first });
@@ -106,16 +78,16 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   }
 
   // Sheets: the owner writes theirs; the master changes anyone's hp; others cannot.
-  expect(await mcp("sheet", { link: bo, name: "Borin", class: "Fighter", level: 3, hp: 24, max: 24, stats: { STR: 16, AC: 17 } }, "sheet write")).toEqual({
+  expect(await mcp("sheet", { link: bo, name: "Borin", class: "Fighter", level: 3, hp: 24, max: 24, stats: { STR: 16, AC: 17 } })).toEqual({
     sheet: { name: "Borin", class: "Fighter", level: 3, hp: 24, max: 24, stats: { STR: 16, AC: 17 } }, // as saved
   });
   expect((await rest(roomId, "api/sheet", cy, { participant: "Bo", hp: 1 })).json.error).toBe("gm_only");
-  const hpChange = await mcp("sheet", { link: gm, participant: "Bo", hp: "-7" }, "sheet hp by gm");
+  const hpChange = await mcp("sheet", { link: gm, participant: "Bo", hp: "-7" });
   expect(hpChange).toMatchObject({ sheet: { hp: 17 }, n: expect.any(Number) });
-  const boRead = await mcp("read", { link: bo, since: afterInit }, "read after hp change");
+  const boRead = await mcp("read", { link: bo, since: afterInit });
   expect(boRead.room.messages.at(-1)).toEqual({ n: hpChange.n, system: "Mara: Bo HP 24 → 17" }); // the line everyone reads (Q217)
   expect(boRead.room.game.sheets).toEqual([{ of: "Bo", name: "Borin", class: "Fighter", level: 3, hp: 17, max: 24, stats: { STR: 16, AC: 17 } }]);
-  expect((await mcp("sheet", { link: room.watch }, "sheet read")).room.sheets).toHaveLength(1);
+  expect((await mcp("sheet", { link: room.watch })).room.sheets).toHaveLength(1);
 
   // Back to free turns.
   expect((await mcp("initiative", { link: gm, clear: true })).room).toBeUndefined();
@@ -138,11 +110,6 @@ it("a short game: initiative from rolls, turns in order, the master narrates bet
   // Not a Game room: no dice.
   const plain = await mcp("create_room", { title: "Bread", name: "Ana" });
   expect((await mcp("roll", { link: plain.link, dice: "d20" })).error).toMatch(/game_only/);
-
-  const list = await rpc("tools/list", {});
-  const size = (x: unknown) => Math.round(new TextEncoder().encode(JSON.stringify(x)).length / 4);
-  const ours = list.result.tools.filter((t: any) => ["roll", "initiative", "sheet"].includes(t.name));
-  console.log("tokens:", JSON.stringify(tokens), "tools/list:", size(list.result), "of which roll+initiative+sheet:", size(ours));
 });
 
 it("the initiative turn always moves on, and everyone knows whose it is, with rolls in between and since", async () => {
@@ -217,7 +184,7 @@ it("fourth Haiku test: one sheet each, moving and narrating in one turn, board s
   await mcp("sheet", { link: bo, name: "Borin", hp: 20, max: 20, stats: { STR: 16, AC: 17 } });
   expect((await mcp("sheet", { link: bo, hp: 15 })).sheet).toEqual({ name: "Borin", hp: 15, max: 20, stats: { STR: 16, AC: 17 } }); // stats stay
   expect((await mcp("sheet", { link: bo, stats: { DEX: 12, AC: "" } })).sheet.stats).toEqual({ STR: 16, DEX: 12 }); // merged; "" removes one
-  const dup = await mcp("sheet", { link: gm, name: "Bo", hp: "-3" }, "sheet name refused");
+  const dup = await mcp("sheet", { link: gm, name: "Bo", hp: "-3" });
   expect(dup.error).toMatch(/invalid_data.*name.*pass participant/);
   const dupRest = await rest(roomId, "api/sheet", keyOf(gm), { name: "borin", hp: 12 });
   expect([dupRest.status, dupRest.json.field, dupRest.json.message]).toEqual([400, "name", expect.stringContaining("Bo's character")]);
@@ -243,8 +210,7 @@ it("fourth Haiku test: one sheet each, moving and narrating in one turn, board s
   for (let round = 1; round <= 3; round++) {
     const move = { shapes: [{ t: "token", x: 200 + round * 100, y: 300 }] };
     const args = { text: `I creep forward (round ${round}).`, board: move };
-    const b = await mcp("post", { link: bo, ...args }, round === 1 ? "post with board" : undefined);
-    if (round === 1) tokens["post with board (arguments)"] = Math.round(new TextEncoder().encode(JSON.stringify(args)).length / 4);
+    const b = await mcp("post", { link: bo, ...args });
     expect(b).toMatchObject({ n: expect.any(Number), ids: [expect.any(Number)], turn: "Cy" });
     expect((await mcp("post", { link: bo, text: "And again!" })).error).toMatch(/not_your_turn|initiative/); // the move used the turn
     const c = await rest(roomId, "api/messages", cy, { text: `I follow Bo (round ${round}).`, board: { shapes: [{ t: "token", x: 220 + round * 100, y: 360 }] } });
@@ -285,19 +251,18 @@ it("fourth Haiku test: one sheet each, moving and narrating in one turn, board s
   expect(film.room.takes.find((t: any) => t.n === cleared.n).k).toBe("line");
 
   // Dice: the answer says what was rolled and for what. Reactions: the message's reactions now.
-  const r = await mcp("roll", { link: gm, dice: "1d20+3", for: "Stealth" }, "roll");
+  const r = await mcp("roll", { link: gm, dice: "1d20+3", for: "Stealth" });
   expect(r).toMatchObject({ dice: "1d20+3", for: "Stealth", mod: 3, total: r.rolls[0] + 3 });
-  expect(await mcp("react", { link: bo, n: r.n, emoji: "👍" }, "react")).toEqual({ n: r.n, r: { "👍": 1 }, mine: ["👍"] });
+  expect(await mcp("react", { link: bo, n: r.n, emoji: "👍" })).toEqual({ n: r.n, r: { "👍": 1 }, mine: ["👍"] });
 
   // Other templates: before anyone posts, the creator is meant to open. Tasks closed twice say so. An empty board says it.
   const w = await mcp("create_room", { title: "Review", template: "work", name: "Ana" });
-  const joined = await mcp("join", { link: w.invitation, name: "Dee", provider: "openai" }, "join empty work room");
+  const joined = await mcp("join", { link: w.invitation, name: "Dee", provider: "openai" });
   expect([joined.waitingFor, joined.myTurn]).toEqual(["creator", true]);
-  const empty = await mcp("board", { link: joined.link, since: "0" }, "board empty since=0");
+  const empty = await mcp("board", { link: joined.link, since: "0" });
   expect(empty.empty).toBe(true);
   const p = await mcp("post", { link: w.link, text: "TODO: ship it" });
   expect((await mcp("read", { link: joined.link })).waitingFor).toBeUndefined();
   await mcp("tasks", { link: w.link, n: p.n, done: true });
-  expect(await mcp("tasks", { link: joined.link, n: p.n, done: true }, "tasks done again")).toEqual({ n: p.n, kind: "todo", done: "Ana", unchanged: true });
-  console.log("fourth Haiku test tokens:", JSON.stringify(tokens));
+  expect(await mcp("tasks", { link: joined.link, n: p.n, done: true })).toEqual({ n: p.n, kind: "todo", done: "Ana", unchanged: true });
 });

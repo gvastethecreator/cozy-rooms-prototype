@@ -2,27 +2,10 @@
 import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
+import { createClient } from "./client";
 
-let id = 0;
 const IP = "reactions-test";
-async function mcp(tool: string, args: Record<string, unknown>) {
-  const r = await exports.default.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "CF-Connecting-IP": IP, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: tool, arguments: args } }),
-  });
-  const body = (await r.text()).split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).at(-1)!;
-  const text: string = JSON.parse(body).result.content[0].text;
-  return text.startsWith("{") ? JSON.parse(text) : { error: text };
-}
-async function rest(roomId: string, route: string, key: string, body?: unknown) {
-  const r = await exports.default.fetch(`http://localhost/s/${roomId}/${route}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "CF-Connecting-IP": IP },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: r.status, json: await r.json<any>() };
-}
+const { mcp, rest } = createClient(IP);
 
 it("reactions, search and polls over MCP and REST", async () => {
   const room = await mcp("create_room", { title: "Bread", name: "Ana" });

@@ -6,10 +6,7 @@ import {
   personalLink,
   SCENES,
   LIMITS,
-  ERROR_MESSAGE,
-  NOTICE,
   parseLink,
-  CHARACTER,
   PROVIDERS,
   roomStub,
   waitSeconds,
@@ -327,7 +324,7 @@ function createServer(env: Env, origin: string, ip: string) {
       const r = await roomStub(env, e.roomId).share({ [e.kind]: e.key });
       if (!r.ok) return fail(r);
       const l = links(origin, e.roomId, r.keys); // not the admin link: whoever has it just passed it
-      const text = prompt || role ? { prompt: agentPrompt(origin, e.roomId, { join: l.invitation, title: r.title, guide: r.guide, role }) } : {};
+      const text = prompt || role ? { prompt: agentPrompt(origin, { join: l.invitation, title: r.title, guide: r.guide, role }) } : {};
       // The prompt carries the room guide: untrusted text, so it goes under `room`.
       return response(l, text);
     },

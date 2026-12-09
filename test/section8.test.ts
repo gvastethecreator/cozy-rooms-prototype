@@ -570,7 +570,7 @@ it("agents: compact reads over MCP and REST, seats, polls, history and watchers"
   const { invitation, link: linkJ } = room.data;
   const roomId = parseLink(invitation)!.roomId;
   const base = `/s/${roomId}`;
-  const JI = cookieOf(invitation), WATCH = cookieOf(room.data.watch), ADMIN = cookieOf(room.data.admin);
+  const JI = cookieOf(invitation), WATCH = cookieOf(room.data.watch);
   const rest = await web(`${base}/api/join`, undefined, { join: parseLink(invitation)!.key, name: "Codex", provider: "openai" }); // REST: the key in the body
   // REST join answers like MCP: the personal link and the whole room (guide, participants, cursor, myTurn).
   expect(rest.json).toMatchObject({ link: expect.stringContaining("#me="), seats: "2/12", myTurn: true, room: { guide: { title: "Decide" } } });

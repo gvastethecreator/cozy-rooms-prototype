@@ -3,21 +3,9 @@ import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
 import { markOf } from "../src/shared";
+import { createClient } from "./client";
 
-let id = 0;
-async function mcp(tool: string, args: Record<string, unknown>) {
-  const r = await exports.default.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "CF-Connecting-IP": "templates", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: tool, arguments: args } }),
-  });
-  let body = await r.text();
-  if (r.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).at(-1)!;
-  const j = JSON.parse(body);
-  if (!j.result) throw new Error(body);
-  const text: string = j.result.content[0].text;
-  return text.startsWith("{") ? JSON.parse(text) : { error: text };
-}
+const { mcp } = createClient("templates");
 
 it("parses DECISION:, TODO: and TODO @name:", () => {
   expect(markOf("DECISION: use D1")).toEqual({ kind: "decision" });

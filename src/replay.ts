@@ -8,14 +8,14 @@
  */
 export type Shot = "wide" | "two" | "close" | "medium" | "screen";
 /** What happens in the take: a message, a poll that opens, a roll, a message with a file or a diagram, a board drawing, or a system line. */
-export type TakeKind = "say" | "poll" | "roll" | "file" | "diagram" | "board" | "line";
+type TakeKind = "say" | "poll" | "roll" | "file" | "diagram" | "board" | "line";
 /** `at` and `dur` in seconds of the condensed timeline. `who`: who speaks (a roll: who rolled; a system line: nobody). `to`: whom they answer. */
 export type Take = { n: number; at: number; dur: number; who: string | null; to?: string; kind: TakeKind; shot: Shot };
 /** Moments between takes: a reaction (the gesture of whoever reacted) or a poll that closes. */
 export type Beat = { at: number; n: number; kind: "react"; who: string; emoji: string } | { at: number; n: number; kind: "close"; poll: number };
 export type Timeline = { takes: Take[]; beats: Beat[]; total: number };
 
-export type ReplayInput = {
+type ReplayInput = {
   /** The room's scene: some shots are hard to film in some rooms (`HARD`). */
   scene?: string;
   messages: {

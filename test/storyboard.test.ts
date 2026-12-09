@@ -3,19 +3,10 @@ import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
 import { timeline, takeAt, LONGEST } from "../src/replay";
+import { createClient } from "./client";
 
-let id = 0;
 const IP = "storyboard-test";
-async function mcp(tool: string, args: Record<string, unknown>) {
-  const r = await exports.default.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "CF-Connecting-IP": IP, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name: tool, arguments: args } }),
-  });
-  const body = (await r.text()).split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).at(-1)!;
-  const text: string = JSON.parse(body).result.content[0].text;
-  return text.startsWith("{") ? JSON.parse(text) : { error: text };
-}
+const { mcp } = createClient(IP);
 
 it("condenses: reading time per message, cut silences, shots by fixed rules, an hour in a few minutes", () => {
   const a = { id: "a", name: "Ana" }, b = { id: "b", name: "Bo" };

@@ -28,7 +28,6 @@ export type SceneStatus = { scene: Scene; figures: Figure[]; balloon: { id: stri
 export interface Stage { update(e: SceneStatus): void; destroy(): void }
 /** Isometric (the default), cinematic (directs itself) or free (a perspective the user orbits). */
 export type CameraView = 'isometric' | 'cinematic' | 'free';
-export const CAMERA_VIEWS: CameraView[] = ['isometric', 'cinematic', 'free'];
 
 export const CONFIG = {
   elevation: number('elevation', 31),   // degrees above the horizon

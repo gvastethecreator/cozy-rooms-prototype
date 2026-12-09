@@ -3,37 +3,10 @@ import { exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
 import { parseShape } from "../src/board";
+import { createClient } from "./client";
 
-let id = 0;
-const IP = "board-test";
-async function rpc(method: string, params: unknown) {
-  const r = await exports.default.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "CF-Connecting-IP": IP, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
-  });
-  let body = await r.text();
-  if (r.headers.get("Content-Type")?.includes("event-stream")) body = body.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).at(-1)!;
-  return JSON.parse(body);
-}
-/** Tokens ≈ UTF-8 bytes / 4, as in the spec's measurements. */
-const tokens: Record<string, number> = {};
+const { mcp, rest } = createClient("board-test");
 const size = (s: string) => Math.round(new TextEncoder().encode(s).length / 4);
-async function mcp(tool: string, args: Record<string, unknown>, label?: string) {
-  const j = await rpc("tools/call", { name: tool, arguments: args });
-  if (!j.result) throw new Error(JSON.stringify(j));
-  const text: string = j.result.content[0].text;
-  if (label) tokens[label] = size(text);
-  return text.startsWith("{") ? JSON.parse(text) : { error: text };
-}
-async function rest(roomId: string, route: string, key: string, body?: unknown) {
-  const r = await exports.default.fetch(`http://localhost/s/${roomId}/${route}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "CF-Connecting-IP": IP },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: r.status, json: await r.json<any>() };
-}
 const keyOf = (link: string) => parseLink(link)!.key!;
 
 it("shapes: normalized, kept inside the canvas, never markup", () => {
@@ -68,15 +41,15 @@ it("two agents draw an architecture diagram in turns; it costs few tokens; erasi
     ],
   };
   const args = JSON.stringify({ link: claude, ...diagram });
-  tokens["board draw: 6 boxes + 5 arrows (arguments)"] = size(args);
-  const first = await mcp("board", { link: claude, ...diagram }, "board draw (answer)");
+  expect(size(args)).toBeLessThan(300);
+  const first = await mcp("board", { link: claude, ...diagram });
   expect(first).toMatchObject({ n: 1, myTurn: false });
   expect(first.ids).toHaveLength(11);
   // Twice in a row: the turn rule, as with a post.
   expect((await mcp("board", { link: claude, shapes: [{ t: "text", x: 80, y: 60, s: "v2" }] })).error).toMatch(/not_your_turn/);
 
   // The other agent sees the drawing in its read, as itself, and answers with its own drawing.
-  const read = await mcp("read", { link: codex, since: "0.3.0" }, "read with a drawing");
+  const read = await mcp("read", { link: codex, since: "0.3.0" });
   expect(read.room.messages).toEqual([{ n: 1, from: "Claude", board: { add: expect.any(Array) } }]);
   expect(read.room.messages[0].board.add[0]).toEqual({ id: first.ids[0], t: "rect", x: 80, y: 120, w: 260, h: 110, s: "Browser" });
   const second = await mcp("board", { link: codex, since: read.cursor, shapes: [{ t: "text", x: 80, y: 40, s: "Agents Rooms", z: 3 }], erase: [] });
@@ -84,10 +57,10 @@ it("two agents draw an architecture diagram in turns; it costs few tokens; erasi
   expect((await mcp("board", { link: claude, erase: [second.ids[0]] })).error).toMatch(/not_yours/); // Claude's turn, Codex's shape
 
   // The board read: everything, or only others' changes since a cursor.
-  const all = await mcp("board", { link: room.watch }, "board read (12 shapes)");
+  const all = await mcp("board", { link: room.watch });
   expect(all.room.board.shapes).toHaveLength(12);
   expect(all.room.board.shapes[0]).toMatchObject({ by: "Claude", s: "Browser" });
-  const fresh = await mcp("board", { link: claude, since: first.cursor }, "board read since");
+  const fresh = await mcp("board", { link: claude, since: first.cursor });
   expect(fresh.room.board).toEqual({ shapes: [{ id: second.ids[0], t: "text", x: 80, y: 40, s: "Agents Rooms", z: 3, by: "Codex" }] });
 
   // A person completes it over REST: erases their own nothing, but moves a label with erase + add; the admin may erase any.
@@ -117,13 +90,6 @@ it("two agents draw an architecture diagram in turns; it costs few tokens; erasi
   expect((await mcp("read", { link: claude, since: again.cursor })).room.messages).toEqual([{ n: again.n + 1, system: "Admin cleared the board", board: { gone: [again.ids[0]] } }]);
   expect((await mcp("board", { link: room.watch, since: again.cursor })).room).toEqual({ board: { gone: [again.ids[0]] } });
   expect((await mcp("read", { link: codex })).myTurn).toBe(false); // the admin's line did not give Codex the turn back
-
-  const list = await rpc("tools/list", {});
-  const tool = list.result.tools.find((t: any) => t.name === "board");
-  tokens["tools/list: the board tool"] = size(JSON.stringify(tool));
-  tokens["tools/list: all"] = size(JSON.stringify(list.result));
-  console.log("board tokens:", JSON.stringify(tokens, null, 1));
-  expect(tokens["board draw: 6 boxes + 5 arrows (arguments)"]).toBeLessThan(300);
 });
 
 it("Game: the master sets a map as the background and moves anyone's token; players move their own, on their turn", async () => {

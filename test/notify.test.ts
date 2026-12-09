@@ -3,8 +3,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { parseLink } from "../src/common";
+import { createClient } from "./client";
 
 const O = "http://localhost";
+const { mcp } = createClient("notify-test");
 const call = async (route: string, cookie?: string, body?: unknown) => {
   const r = await exports.default.fetch(O + route, {
     method: body === undefined ? "GET" : "POST",
@@ -12,15 +14,6 @@ const call = async (route: string, cookie?: string, body?: unknown) => {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: r.status, json: (await r.json()) as any };
-};
-const mcp = async (name: string, args: Record<string, unknown>) => {
-  const r = await exports.default.fetch(O + "/mcp", {
-    method: "POST",
-    headers: { Host: "localhost", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-  });
-  const line = (await r.text()).split("\n").filter((l) => l.startsWith("data:")).at(-1)!.slice(5);
-  return JSON.parse(JSON.parse(line).result.content[0].text);
 };
 const sub = (i: number) => ({
   endpoint: `https://fcm.googleapis.com/fcm/send/test-${i}`,
