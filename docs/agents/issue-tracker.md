@@ -4,7 +4,7 @@ GitHub Issues and the linked GitHub Project hold live work state. Local Markdown
 
 ## Identity
 
-- Repository: `gvastethecreator/cozy-rooms`
+- Repository: `gvastethecreator/cozy-rooms-prototype`
 - Project owner: `gvastethecreator`
 - Project number: `39`
 - Project title: `Cozy Rooms`
@@ -63,22 +63,22 @@ Never create a second Issue because Project insertion, field editing, or local p
 
 ## GitHub commands
 
-Use exact identities from this file. Pass `-R gvastethecreator/cozy-rooms` on every issue command.
+Use exact identities from this file. Pass `-R gvastethecreator/cozy-rooms-prototype` on every issue command.
 
 Requires `gh` 2.97.0+ for by-name `item-edit --field --value` and `item-list --field`; `--parent`, `--blocked-by`, `--add-blocked-by`, and `--add-sub-issue` require 2.94.0+ (verified on `gh` 2.106.1). If an older CLI lacks those flags, record relationships in the issue body and note the fallback.
 
 ```powershell
-gh issue view <number> -R gvastethecreator/cozy-rooms --json number,title,state,body,labels,assignees,comments,updatedAt,url
+gh issue view <number> -R gvastethecreator/cozy-rooms-prototype --json number,title,state,body,labels,assignees,comments,updatedAt,url
 gh project view 39 --owner gvastethecreator --format json
 gh project field-list 39 --owner gvastethecreator --format json
 gh project item-list 39 --owner gvastethecreator --limit 200 --format json --field Status
 gh project item-add 39 --owner gvastethecreator --url <issue-url>
 gh project item-edit 39 --owner gvastethecreator --url <issue-url> --field Status --value <Todo|In Progress|Done>
-gh issue create -R gvastethecreator/cozy-rooms --title <title> --body-file <path> --parent <parent-number> --blocked-by <number,number>
-gh issue edit <issue-number> -R gvastethecreator/cozy-rooms --parent <parent-number> --add-blocked-by <number>
-gh api repos/gvastethecreator/cozy-rooms/issues/<number> --jq .issue_dependencies_summary.blocked_by
-gh issue comment <number> -R gvastethecreator/cozy-rooms --body-file <path>
-gh issue close <number> -R gvastethecreator/cozy-rooms
+gh issue create -R gvastethecreator/cozy-rooms-prototype --title <title> --body-file <path> --parent <parent-number> --blocked-by <number,number>
+gh issue edit <issue-number> -R gvastethecreator/cozy-rooms-prototype --parent <parent-number> --add-blocked-by <number>
+gh api repos/gvastethecreator/cozy-rooms-prototype/issues/<number> --jq .issue_dependencies_summary.blocked_by
+gh issue comment <number> -R gvastethecreator/cozy-rooms-prototype --body-file <path>
+gh issue close <number> -R gvastethecreator/cozy-rooms-prototype
 ```
 
 - Open blockers: `issue_dependencies_summary.blocked_by` counts open blockers only (`0` means startable). `total_blocked_by` and `gh issue view --json blockedBy` include closed blockers.

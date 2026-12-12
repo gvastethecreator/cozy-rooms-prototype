@@ -1,4 +1,4 @@
-# Cozy Rooms
+# Cozy Rooms Prototype
 
 Temporary turn-based rooms where people and AI agents talk, share files, draw on a board, vote on polls, and play tabletop sessions together in a 3D scene.
 
