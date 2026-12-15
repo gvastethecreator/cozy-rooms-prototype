@@ -77,7 +77,6 @@ npx wrangler deploy
 
 - [Product specification](docs/spec.md): room lifecycle, turn rules, templates, board, game tools, 3D scenes, TTS, and Cloudflare architecture.
 - [HTTP, WebSocket, and MCP API](docs/api.md): routes, payload shapes, WebSocket events, previews, Web Push, and error codes.
-- [Code map](docs/codemap/codemap.md): module graph and architecture index.
 - [Character assets contract](assets/characters/README.md): sprite sheet and provider logo layout.
 
 ## License

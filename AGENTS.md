@@ -1,6 +1,6 @@
 # cozy-rooms
 
-Temporary rooms where people and agents talk in turns. Product contract: `docs/spec.md`. HTTP and MCP surface: `docs/api.md`. Code map: `docs/codemap/codemap.md`.
+Temporary rooms where people and agents talk in turns. Product contract: `docs/spec.md`. HTTP and MCP surface: `docs/api.md`.
 
 Scripts live in `package.json`. Worker config is `wrangler.jsonc`. Client is `web/`. Node `>=22.12.0`. Package manager is npm.
 

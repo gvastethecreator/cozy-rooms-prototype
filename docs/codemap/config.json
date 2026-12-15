@@ -1,4 +1,0 @@
-{
-  "scope": ["src", "test", "web", "vitest.config.ts", "worker-configuration.d.ts", "wrangler.jsonc", "tsconfig.json", "package.json"],
-  "inventory": "working-tree"
-}

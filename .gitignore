@@ -14,8 +14,4 @@ __pycache__/
 .local/
 .claude/
 .mcp.json
-docs/codemap/.staging/
-docs/codemap/.review/
-docs/codemap/.publication/
-docs/codemap/.publisher.lock
 .cursor/hooks/state/continual-learning.json
